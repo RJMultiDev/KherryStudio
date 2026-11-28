@@ -9,12 +9,6 @@ import io.ktor.utils.io.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
-internal data class Provider(
-    val endpoint: String = "https://api.openai.com/v1",
-    val model: String = "gpt-4o-mini",
-    val key: String = "",
-)
-
 @Serializable
 internal data class Message(val role: String, val content: String, val incomplete: Boolean = false)
 
@@ -30,11 +24,23 @@ internal fun io.ktor.client.HttpClientConfig<*>.configureChatHttp() {
 
 private val client by lazy { createHttpClient() }
 
-internal suspend fun streamReply(provider: Provider, messages: List<Message>, emit: (String) -> Unit) {
-    val endpoint = Url(provider.endpoint.trim().trimEnd('/'))
-    require(endpoint.protocol == URLProtocol.HTTPS && endpoint.host.isNotEmpty() &&
-        endpoint.user == null && endpoint.password == null &&
-        endpoint.parameters.isEmpty() && endpoint.fragment.isEmpty()) {
+internal fun apiEndpoint(value: String): Url? {
+    val text = value.trim().trimEnd('/')
+    if (!text.startsWith("https://", ignoreCase = true)) return null
+    val url = runCatching { Url(text) }.getOrNull() ?: return null
+    return url.takeIf {
+        it.protocol == URLProtocol.HTTPS && it.host.isNotBlank() &&
+            it.user == null && it.password == null && it.parameters.isEmpty() && it.fragment.isEmpty()
+    }
+}
+
+internal suspend fun streamReply(
+    provider: ProviderProfile,
+    key: String,
+    messages: List<Message>,
+    emit: (String) -> Unit,
+) {
+    val endpoint = requireNotNull(apiEndpoint(provider.endpoint)) {
         "请输入不含凭据、查询参数或片段的 HTTPS API 根地址。"
     }
     require(provider.model.isNotBlank()) { "请填写模型 ID。" }
@@ -54,7 +60,7 @@ internal suspend fun streamReply(provider: Provider, messages: List<Message>, em
     client.preparePost(endpoint.toString().trimEnd('/') + "/chat/completions") {
         contentType(ContentType.Application.Json)
         accept(ContentType.Text.EventStream)
-        if (provider.key.isNotBlank()) bearerAuth(provider.key.trim())
+        if (key.isNotBlank()) bearerAuth(key)
         setBody(payload.toString())
     }.execute { response ->
         if (!response.status.isSuccess()) {

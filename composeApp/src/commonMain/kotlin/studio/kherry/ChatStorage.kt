@@ -1,6 +1,7 @@
 package studio.kherry
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -17,6 +18,8 @@ internal data class SavedConversation(
 internal data class SavedStudio(
     val conversations: List<SavedConversation> = listOf(SavedConversation(0)),
     val activeId: Int = 0,
+    val providers: List<ProviderProfile> = listOf(ProviderPreset.OPENAI.profile(0)),
+    val providerId: Int = 0,
 )
 
 private val storageJson = Json { ignoreUnknownKeys = true }

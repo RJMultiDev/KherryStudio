@@ -16,8 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -89,7 +89,16 @@ private fun ChatStudio(initial: SavedStudio) {
     var active by remember {
         mutableStateOf(conversations.firstOrNull { it.id == initial.activeId } ?: conversations.first())
     }
-    var provider by remember { mutableStateOf(Provider()) }
+    val providers = remember {
+        mutableStateListOf<ProviderProfile>().apply {
+            addAll(initial.providers.ifEmpty { listOf(ProviderPreset.OPENAI.profile(0)) })
+        }
+    }
+    var providerId by remember {
+        mutableIntStateOf(providers.firstOrNull { it.id == initial.providerId }?.id ?: providers.first().id)
+    }
+    val provider = providers.firstOrNull { it.id == providerId } ?: providers.first()
+    val sessionKeys = remember { mutableStateMapOf<Int, String>() }
     var showSettings by remember { mutableStateOf(false) }
     var showConversations by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
@@ -97,7 +106,9 @@ private fun ChatStudio(initial: SavedStudio) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(saveAttempt) {
-        snapshotFlow { SavedStudio(conversations.map { it.snapshot() }, active.id) }
+        snapshotFlow {
+            SavedStudio(conversations.map { it.snapshot() }, active.id, providers.toList(), providerId)
+        }
             .conflate()
             .collect { snapshot ->
                 try {
@@ -120,12 +131,13 @@ private fun ChatStudio(initial: SavedStudio) {
 
     fun requestReply(chat: Conversation) {
         val selectedProvider = provider
+        val selectedKey = sessionKeys[selectedProvider.id].orEmpty()
         val history = chat.messages.filterNot { it.incomplete }
         chat.error = null
         chat.request = scope.launch(start = CoroutineStart.LAZY) {
             val reply = StringBuilder()
             try {
-                streamReply(selectedProvider, history) { delta ->
+                streamReply(selectedProvider, selectedKey, history) { delta ->
                     val firstDelta = reply.isEmpty()
                     reply.append(delta)
                     val partial = Message("assistant", reply.toString(), incomplete = true)
@@ -185,7 +197,7 @@ private fun ChatStudio(initial: SavedStudio) {
                             Text("Kherry Studio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(16.dp))
                             ConversationList(conversations, active, { active = it }, ::newConversation, Modifier.weight(1f))
-                            TextButton(onClick = { showSettings = true }) { Text("模型服务设置") }
+                            TextButton(onClick = { showSettings = true }) { Text("模型供应商") }
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -197,8 +209,11 @@ private fun ChatStudio(initial: SavedStudio) {
                                 TextButton(onClick = { showConversations = true }) { Text("对话") }
                             }
                             Text(active.title, Modifier.weight(1f), maxLines = 1, style = MaterialTheme.typography.titleMedium)
-                            TextButton(onClick = { showSettings = true }) {
-                                Text(provider.model.ifBlank { "设置模型" }, maxLines = 1)
+                            TextButton(
+                                onClick = { showSettings = true },
+                                modifier = Modifier.widthIn(max = if (wide) 360.dp else 156.dp),
+                            ) {
+                                Text("${provider.name} · ${provider.model}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         HorizontalDivider()
@@ -258,10 +273,32 @@ private fun ChatStudio(initial: SavedStudio) {
                     )
                 }
                 if (showSettings) {
-                    ProviderDialog(provider, { showSettings = false }, {
-                        provider = it
-                        showSettings = false
-                    })
+                    ProviderSettings(
+                        profiles = providers,
+                        selectedId = providerId,
+                        sessionKeys = sessionKeys,
+                        select = { providerId = it },
+                        save = { profile, apiKey ->
+                            val index = providers.indexOfFirst { it.id == profile.id }
+                            if (index == -1) {
+                                providers.add(profile)
+                                providerId = profile.id
+                            } else {
+                                providers[index] = profile
+                            }
+                            if (apiKey.isBlank()) sessionKeys.remove(profile.id)
+                            else sessionKeys[profile.id] = apiKey
+                        },
+                        delete = { id ->
+                            val fallback = providers.firstOrNull { it.id != id }
+                            if (fallback != null) {
+                                if (providerId == id) providerId = fallback.id
+                                providers.removeAll { it.id == id }
+                                sessionKeys.remove(id)
+                            }
+                        },
+                        close = { showSettings = false },
+                    )
                 }
             }
         }
@@ -357,28 +394,4 @@ private fun MessageList(chat: Conversation, modifier: Modifier) {
         }
         if (waiting) item { Text("正在等待回复…") }
     }
-}
-
-@Composable
-private fun ProviderDialog(provider: Provider, close: () -> Unit, save: (Provider) -> Unit) {
-    var draft by remember { mutableStateOf(provider) }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("模型服务设置") },
-        text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(draft.endpoint, { draft = draft.copy(endpoint = it) }, label = { Text("OpenAI 兼容地址") }, singleLine = true)
-                OutlinedTextField(draft.model, { draft = draft.copy(model = it) }, label = { Text("模型 ID") }, singleLine = true)
-                OutlinedTextField(
-                    draft.key,
-                    { draft = draft.copy(key = it) },
-                    label = { Text("API Key") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { save(draft) }) { Text("应用") } },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } },
-    )
 }
