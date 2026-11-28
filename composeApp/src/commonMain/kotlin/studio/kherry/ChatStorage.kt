@@ -32,11 +32,22 @@ internal data class SavedStudio(
 internal data class ChatPreferences(
     val theme: StudioTheme = StudioTheme.SYSTEM,
     val systemPrompt: String = "",
+    val accent: StudioAccent = StudioAccent.LEAF,
+    val compact: Boolean = false,
+    val showSidebar: Boolean = true,
 )
 
 @Serializable
 internal enum class StudioTheme(val label: String) {
     SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色"),
+}
+
+@Serializable
+internal enum class StudioAccent(val label: String, val light: Long, val dark: Long) {
+    LEAF("绿", 0xFF30674B, 0xFFAADBBD),
+    OCEAN("蓝", 0xFF285A87, 0xFFA4CBF6),
+    VIOLET("紫", 0xFF694C89, 0xFFD7BAF5),
+    ROSE("玫红", 0xFF873D59, 0xFFF8B2C9),
 }
 
 private val storageJson = Json { ignoreUnknownKeys = true }

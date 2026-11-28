@@ -70,6 +70,9 @@ internal data class StudioSettingsRow(
     val providerId: Int,
     val theme: String,
     val systemPrompt: String,
+    @ColumnInfo(defaultValue = "'LEAF'") val accent: String,
+    @ColumnInfo(defaultValue = "0") val compact: Boolean,
+    @ColumnInfo(defaultValue = "1") val showSidebar: Boolean,
 )
 
 @Entity(tableName = "library_items")
@@ -78,6 +81,7 @@ internal data class LibraryRow(
     val kind: String,
     val title: String,
     val body: String,
+    @ColumnInfo(defaultValue = "''") val collection: String,
 )
 
 @Dao
@@ -167,10 +171,13 @@ internal abstract class StudioDao {
             preferences = ChatPreferences(
                 theme = StudioTheme.entries.firstOrNull { it.name == settings.theme } ?: StudioTheme.SYSTEM,
                 systemPrompt = settings.systemPrompt,
+                accent = StudioAccent.entries.firstOrNull { it.name == settings.accent } ?: StudioAccent.LEAF,
+                compact = settings.compact,
+                showSidebar = settings.showSidebar,
             ),
             library = library().mapNotNull { row ->
                 LibraryKind.entries.firstOrNull { it.name == row.kind }?.let { kind ->
-                    LibraryItem(row.id, kind, row.title, row.body)
+                    LibraryItem(row.id, kind, row.title, row.body, row.collection)
                 }
             }.sortedBy { it.title },
         )
@@ -218,7 +225,7 @@ internal abstract class StudioDao {
         val libraryIds = studio.library.map { it.id }.toSet()
         previousLibrary.keys.filterNot { it in libraryIds }.forEach { deleteLibraryItem(it) }
         val changedItems = studio.library.filter { it != previousLibrary[it.id] }
-            .map { LibraryRow(it.id, it.kind.name, it.title, it.body) }
+            .map { LibraryRow(it.id, it.kind.name, it.title, it.body, it.collection) }
         if (changedItems.isNotEmpty()) putLibrary(changedItems)
 
         if (previous == null || previous.activeId != studio.activeId || previous.providerId != studio.providerId ||
@@ -230,6 +237,9 @@ internal abstract class StudioDao {
                     providerId = studio.providerId,
                     theme = studio.preferences.theme.name,
                     systemPrompt = studio.preferences.systemPrompt,
+                    accent = studio.preferences.accent.name,
+                    compact = studio.preferences.compact,
+                    showSidebar = studio.preferences.showSidebar,
                 ),
             )
         }
@@ -238,7 +248,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class],
-    version = 2,
+    version = 3,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -263,8 +273,17 @@ internal val studioMigration1To2 = object : Migration(1, 2) {
     }
 }
 
+internal val studioMigration2To3 = object : Migration(2, 3) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE library_items ADD COLUMN collection TEXT NOT NULL DEFAULT ''")
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN accent TEXT NOT NULL DEFAULT 'LEAF'")
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN compact INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN showSidebar INTEGER NOT NULL DEFAULT 1")
+    }
+}
+
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2)
+    .addMigrations(studioMigration1To2, studioMigration2To3)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

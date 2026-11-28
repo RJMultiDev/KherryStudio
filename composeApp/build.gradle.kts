@@ -36,6 +36,8 @@ kotlin {
             implementation(libs.ksoup)
             implementation(libs.okio)
             implementation(libs.markdown.code)
+            implementation(libs.mermaid.renderer)
+            implementation(libs.latex.renderer)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

@@ -1,21 +1,35 @@
 # Kherry Studio
 
-Kherry Studio 是一个使用 Kotlin 和 Compose Multiplatform 开发的 AI 聊天客户端，项目目标是将 [Cherry Studio](https://github.com/CherryHQ/cherry-studio) 的工作区体验带到 iOS、Windows 和 Linux。
+Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，面向 iOS、Windows 和 Linux。功能以 [Cherry Studio 社区版](https://github.com/CherryHQ/cherry-studio#-key-features) 为参考。
 
-## 聊天与供应商
+## 已实现的工作区功能
 
-- 创建和切换对话。Room KMP 使用打包的 SQLite 驱动，将对话内容、草稿和当前对话保存在设备本地。首次启动会导入旧版 JSON 文件中的历史和供应商配置。
-- 助手回复逐段显示，支持停止生成和重新生成。中断时保留已收到的文本，并标记为未完成。
-- 助手消息支持 Markdown，包括标题、列表、链接、表格和代码块。
-- 从「模型供应商」添加、编辑、删除和切换配置。内置 OpenAI、DeepSeek、Google Gemini 和 OpenRouter 预设，也可填写自定义 OpenAI 兼容的 HTTPS API 根地址。
-- 供应商可以维护多个模型 ID，通过兼容的 `/models` 接口测试连接并导入模型，也可以手动填写。供应商、模型和当前选择会保存到本地。
-- 「聊天与外观」可保存系统提示词和主题。API Key 默认只保留在当前会话，勾选「记住 API Key」后以明文保存在设备的 SQLite 数据库。
+| 区域 | 可用功能 |
+| --- | --- |
+| 对话 | SQLite 历史和草稿、全文搜索、重命名、置顶、删除、消息复制、编辑分支、标签页、流式回复、停止和重新生成、Markdown 导出 |
+| 模型 | OpenAI 兼容和 Anthropic Messages、多个供应商、模型列表、Ollama 和 LM Studio、并行比较 2 至 4 个模型并选用回复 |
+| 富文本 | GFM、代码高亮、Mermaid 围栏、LaTeX 独立公式块和公式围栏 |
+| 资料库 | Markdown 笔记、提示词模板、图片和 WAV 文件、知识集合、目录导入、按相关性在聊天中引用本地片段 |
+| 文档 | 提取文本、文字型 PDF、DOCX、XLSX 和 PPTX，对图片使用当前视觉模型识别文字 |
+| 创作工具 | 文档文本翻译、图片生成与编辑、麦克风录音、音频文件转写、语音合成和播放。媒体功能取决于所选供应商和模型 |
+| 网页 | Brave 搜索、公开 HTTPS 页面正文提取、把网页存为知识资料和网页应用快捷方式 |
+| 工作区 | 应用内快速问答、颜色和布局设置、Windows 和 Linux 独立对话窗口及窗口置顶 |
+| 数据与集成 | 本地 JSON 和 HTTPS WebDAV 备份恢复、本机 OpenAI 兼容文本网关 |
+
+在「工作区工具」打开独立功能。在对话的「更多」菜单中管理当前对话、提取附件文字或对比草稿。桌面端可用 Ctrl+K 打开快速问答。
+
+## 数据与兼容范围
+
+Room KMP 使用打包的 SQLite 驱动，自动升级已有数据库或首次导入旧版 JSON。备份包含历史、资料库、布局和供应商配置，排除 API Key。勾选「记住 API Key」后，密钥以明文存于本机 SQLite。
+
+从图片提取文字、翻译和媒体生成会把所选输入发送给当前供应商。对聊天启用知识集合时，只把检索出的本地片段附到对应请求。PDF 提取适用于文字层，扫描型 PDF 可将页面导成图片后识别。Office 导入和翻译使用提取出的纯文本。网页应用在系统浏览器打开，快速问答快捷键作用于应用窗口内。主题采用 Compose 的配色和布局选项。
 
 ## 开发与构建
 
 使用 JDK 21。Gradle Wrapper 及用于本项目的 Kotlin、Compose、Material 3 和协程版本与 `Orbit-new` 一致。
 
 - 桌面运行：`./gradlew :composeApp:run`（Windows 可使用 `gradlew.bat`）。
+- 桌面测试：`./gradlew :composeApp:desktopTest`。
 - Linux 安装包：在 Linux 上安装 `fakeroot` 后运行 `./gradlew :composeApp:packageDeb`。
 - Windows 安装包：在 Windows 上运行 `gradlew.bat :composeApp:packageMsi`，需要 WiX 3。
 - iOS：在 macOS 上安装 Xcode 和 XcodeGen 后，进入 `iosApp` 运行 `xcodegen generate`，用 Xcode 打开生成的项目，选择模拟器运行。

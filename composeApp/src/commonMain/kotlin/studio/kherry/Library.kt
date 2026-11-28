@@ -14,6 +14,7 @@ internal data class LibraryItem(
     val kind: LibraryKind,
     val title: String,
     val body: String,
+    val collection: String = "",
 )
 
 /** Ranks local passages by query term matches and keeps the context bounded. */

@@ -2,6 +2,17 @@ package studio.kherry
 
 import com.fleeksoft.ksoup.Ksoup
 import com.fleeksoft.ksoup.parser.Parser
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.openDirectoryPicker
+import io.github.vinceglb.filekit.isDirectory
+import io.github.vinceglb.filekit.isRegularFile
+import io.github.vinceglb.filekit.list
+import io.github.vinceglb.filekit.name
+import io.github.vinceglb.filekit.readBytes
+import io.github.vinceglb.filekit.size
+import kotlinx.coroutines.CancellationException
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
@@ -15,6 +26,10 @@ private val documentFormats = arrayOf("txt", "md", "markdown", "csv", "log", "pd
 
 internal suspend fun pickDocument(provider: ProviderProfile, key: String): Pair<String, String>? {
     val file = pickMediaFile(16_000_000, *documentFormats) ?: return null
+    return file.name to extractDocument(file, provider, key)
+}
+
+private suspend fun extractDocument(file: MediaFile, provider: ProviderProfile, key: String): String {
     val extension = file.name.substringAfterLast('.').lowercase()
     val extracted = when (extension) {
         "png", "jpg", "jpeg", "webp" -> recognizeImage(provider, key, file)
@@ -28,7 +43,47 @@ internal suspend fun pickDocument(provider: ProviderProfile, key: String): Pair<
     }
     check(extracted.isNotBlank()) { "没有提取到可读文本。扫描件可以先导出为图片再识别。" }
     check(extracted.length <= MAX_TEXT) { "提取结果超过 100,000 个字符，请拆分文档。" }
-    return file.name to extracted
+    return extracted
+}
+
+internal data class FolderImport(val files: List<LibraryItem>, val skipped: Int)
+
+internal suspend fun pickKnowledgeFolder(provider: ProviderProfile, key: String): FolderImport? {
+    val root = FileKit.openDirectoryPicker() ?: return null
+    val candidates = withContext(Dispatchers.IO) {
+        val files = mutableListOf<PlatformFile>()
+        fun collect(folder: PlatformFile, depth: Int) {
+            if (depth > 4 || files.size >= 24) return
+            for (entry in folder.list().sortedBy { it.name }) {
+                if (files.size >= 24) break
+                val extension = entry.name.substringAfterLast('.', "").lowercase()
+                when {
+                    entry.isDirectory() -> collect(entry, depth + 1)
+                    entry.isRegularFile() && extension in documentFormats &&
+                        extension !in setOf("png", "jpg", "jpeg", "webp") -> files.add(entry)
+                }
+            }
+        }
+        collect(root, 0)
+        files.toList()
+    }
+    val imported = mutableListOf<LibraryItem>()
+    var skipped = 0
+    for (entry in candidates) {
+        try {
+            val input = withContext(Dispatchers.IO) {
+                require(entry.size() in 1..16_000_000) { "文件过大或为空。" }
+                MediaFile(entry.name, entry.readBytes())
+            }
+            val content = extractDocument(input, provider, key)
+            imported.add(LibraryItem(Uuid.random().toString(), LibraryKind.SOURCE, entry.name, content, root.name))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            skipped++
+        }
+    }
+    return FolderImport(imported, skipped)
 }
 
 internal expect fun extractPdf(bytes: ByteArray): String

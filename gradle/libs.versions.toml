@@ -12,7 +12,11 @@ filekit = "0.17.1"
 ksoup = "0.2.6"
 okio = "3.15.0"
 pdfbox = "3.0.8"
+mermaid = "0.1.0"
+orcex = "0.5.0"
 [libraries]
+mermaid-renderer = { module = "dev.sebastiano.maradona:maradona", version.ref = "mermaid" }
+latex-renderer = { module = "ru.wertik.orcex:orcex-render-compose", version.ref = "orcex" }
 ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }

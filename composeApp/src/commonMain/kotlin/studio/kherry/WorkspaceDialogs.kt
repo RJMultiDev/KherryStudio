@@ -32,6 +32,7 @@ internal fun WorkspaceLibrary(
     var editing by remember { mutableStateOf<LibraryItem?>(null) }
     var deleting by remember { mutableStateOf<LibraryItem?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val toDelete = deleting
     val editor = editing
@@ -90,6 +91,13 @@ internal fun WorkspaceLibrary(
                         draft.title, { draft = draft.copy(title = it) },
                         modifier = Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true,
                     )
+                    if (editor.kind == LibraryKind.SOURCE) {
+                        OutlinedTextField(
+                            draft.collection, { draft = draft.copy(collection = it) },
+                            modifier = Modifier.fillMaxWidth(), label = { Text("知识集合") }, singleLine = true,
+                            supportingText = { Text("同名集合可在对话中一起检索。") },
+                        )
+                    }
                     if (editor.kind == LibraryKind.NOTE) {
                         TextButton(onClick = { preview = !preview }) { Text(if (preview) "编辑正文" else "Markdown 预览") }
                     }
@@ -105,7 +113,7 @@ internal fun WorkspaceLibrary(
             },
             confirmButton = {
                 TextButton(enabled = draft.title.isNotBlank() && draft.body.isNotBlank(), onClick = {
-                    save(draft.copy(title = draft.title.trim()))
+                    save(draft.copy(title = draft.title.trim(), collection = draft.collection.trim()))
                     editing = null
                 }) { Text("保存") }
             },
@@ -126,7 +134,7 @@ internal fun WorkspaceLibrary(
                         query, { query = it }, modifier = Modifier.fillMaxWidth(),
                         label = { Text("搜索标题和正文") }, singleLine = true,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (section != LibraryKind.FILE) TextButton(onClick = {
                             editing = LibraryItem(Uuid.random().toString(), section, "", "")
                         }) { Text("新建") }
@@ -161,16 +169,37 @@ internal fun WorkspaceLibrary(
                             }) { Text("导入文档或识别图片") }
                         }
                     }
+                    if (section == LibraryKind.SOURCE) {
+                        TextButton(enabled = !importing, onClick = {
+                            importing = true
+                            status = null
+                            scope.launch {
+                                try {
+                                    val imported = pickKnowledgeFolder(provider, apiKey) ?: return@launch
+                                    imported.files.forEach(save)
+                                    status = "已导入 ${imported.files.size} 份资料，跳过 ${imported.skipped} 份。每次最多读取 24 份文档。"
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    status = error.message ?: "目录导入失败。"
+                                } finally {
+                                    importing = false
+                                }
+                            }
+                        }) { Text("导入目录到集合") }
+                    }
+                    if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
                     status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     val results = items.filter { item ->
                         item.kind == section && (item.title.contains(query, true) ||
-                            (item.kind != LibraryKind.FILE && item.body.contains(query, true)))
+                            item.collection.contains(query, true) || (item.kind != LibraryKind.FILE && item.body.contains(query, true)))
                     }.sortedBy { it.title }
                     if (results.isEmpty()) Text("暂无匹配内容", style = MaterialTheme.typography.bodySmall)
                     LazyColumn(Modifier.heightIn(max = 300.dp)) {
                         items(results, key = { it.id }) { item ->
                             Column(Modifier.fillMaxWidth()) {
                                 Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (item.collection.isNotBlank()) Text(item.collection, style = MaterialTheme.typography.bodySmall)
                                 FlowRow {
                                     TextButton(onClick = { editing = item }) { Text("打开") }
                                     if (item.kind == LibraryKind.PROMPT) {

@@ -47,7 +47,7 @@ class StudioStorageTest {
                     ),
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
                     savedKeys = mapOf(7 to "local-test-key"),
-                    preferences = ChatPreferences(StudioTheme.DARK, "使用简体中文回答。"),
+                    preferences = ChatPreferences(StudioTheme.DARK, "使用简体中文回答。", StudioAccent.OCEAN, compact = true, showSidebar = false),
                 )
                 storage.save(changed)
                 changed
@@ -110,7 +110,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)

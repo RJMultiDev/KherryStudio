@@ -254,6 +254,24 @@ internal fun StudioPreferences(current: ChatPreferences, save: (ChatPreferences)
                         Text(theme.label)
                     }
                 }
+                Text("强调色", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StudioAccent.entries.forEach { accent ->
+                        FilterChip(
+                            selected = draft.accent == accent,
+                            onClick = { draft = draft.copy(accent = accent) },
+                            label = { Text(accent.label) },
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = draft.showSidebar, onCheckedChange = { draft = draft.copy(showSidebar = it) })
+                    Text("宽窗口显示侧边栏")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = draft.compact, onCheckedChange = { draft = draft.copy(compact = it) })
+                    Text("紧凑聊天布局")
+                }
                 OutlinedTextField(
                     draft.systemPrompt, { draft = draft.copy(systemPrompt = it) },
                     modifier = Modifier.fillMaxWidth(),

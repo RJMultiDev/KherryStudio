@@ -30,6 +30,12 @@ internal enum class ProviderPreset(
     DEEPSEEK("DeepSeek", "https://api.deepseek.com", "deepseek-flash"),
     GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+    QWEN("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
+    MOONSHOT("Moonshot", "https://api.moonshot.cn/v1", "kimi-k2.5"),
+    SILICONFLOW("硅基流动", "https://api.siliconflow.cn/v1", ""),
+    MISTRAL("Mistral", "https://api.mistral.ai/v1", "mistral-small-latest"),
+    XAI("xAI", "https://api.x.ai/v1", ""),
+    GROQ("Groq", "https://api.groq.com/openai/v1", ""),
     CUSTOM("自定义", "", "");
 
     fun profile(id: Int) = ProviderProfile(id, title, endpoint, suggestedModel, protocol = protocol)
