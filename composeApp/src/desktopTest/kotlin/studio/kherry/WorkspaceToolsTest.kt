@@ -94,6 +94,8 @@ class WorkspaceToolsTest {
         assertNull(apiEndpoint("http://example.com/v1"))
         assertNull(apiEndpoint("https://name:secret@example.com/v1"))
         assertNull(publicWebUrl("https://127.0.0.1/a"))
+        assertTrue(isEmbeddedPageAllowed("http://127.0.0.1:9876/mini/example?view=all#history"))
+        assertFalse(isEmbeddedPageAllowed("file:///tmp/something.html"))
     }
 
     @Test

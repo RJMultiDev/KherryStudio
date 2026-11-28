@@ -1,5 +1,6 @@
 package studio.kherry
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import java.nio.file.Path
 fun main() = application {
     var closeRequested by remember { mutableStateOf(false) }
     var quickRequests by remember { mutableStateOf(0) }
+    var focusRequests by remember { mutableStateOf(0) }
     val windowState = rememberWindowState(width = 1100.dp, height = 760.dp)
     if (java.awt.SystemTray.isSupported()) {
         Tray(
@@ -32,11 +34,12 @@ fun main() = application {
             tooltip = "Kherry Studio",
             onAction = {
                 windowState.isMinimized = false
+                focusRequests++
                 quickRequests++
             },
             menu = {
-                Item("打开工作区", onClick = { windowState.isMinimized = false })
-                Item("快速问答", onClick = { windowState.isMinimized = false; quickRequests++ })
+                Item("打开工作区", onClick = { windowState.isMinimized = false; focusRequests++ })
+                Item("快速问答", onClick = { windowState.isMinimized = false; focusRequests++; quickRequests++ })
                 Item("退出", onClick = { closeRequested = true })
             },
         )
@@ -46,6 +49,12 @@ fun main() = application {
         title = "Kherry Studio",
         state = windowState,
     ) {
+        LaunchedEffect(focusRequests) {
+            if (focusRequests > 0) {
+                window.toFront()
+                window.requestFocus()
+            }
+        }
         Studio(closeRequested, quickRequests) { saved ->
             if (saved) {
                 stopEmbeddedWebEngine()

@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 
 @Composable
 internal expect fun EmbeddedPage(url: String, modifier: Modifier, failed: (String) -> Unit)
@@ -42,5 +44,10 @@ internal fun MiniAppWindow(title: String, url: String, close: () -> Unit) {
     }
 }
 
-internal fun isEmbeddedPageAllowed(url: String): Boolean =
-    publicWebUrl(url) != null || apiEndpoint(url)?.let { it.host == "127.0.0.1" } == true
+internal fun isEmbeddedPageAllowed(url: String): Boolean {
+    if (publicWebUrl(url) != null) return true
+    if (!url.startsWith("http://", ignoreCase = true)) return false
+    val address = runCatching { Url(url) }.getOrNull() ?: return false
+    return address.protocol == URLProtocol.HTTP && address.host == "127.0.0.1" &&
+        address.user == null && address.password == null
+}
