@@ -5,7 +5,7 @@ import kotlin.io.encoding.Base64
 
 @Serializable
 internal enum class LibraryKind(val label: String) {
-    NOTE("笔记"), SOURCE("知识资料"), PROMPT("提示词"), FILE("文件库"), MINI_APP("网页应用"),
+    NOTE("笔记"), SOURCE("知识资料"), PROMPT("提示词"), FILE("文件库"), MINI_APP("网页应用"), VECTOR_INDEX("向量索引"), CHAT_PRESET("对话预设"),
 }
 
 @Serializable

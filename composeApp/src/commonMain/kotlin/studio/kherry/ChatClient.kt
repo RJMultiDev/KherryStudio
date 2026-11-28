@@ -63,6 +63,7 @@ internal suspend fun streamReply(
     provider: ProviderProfile,
     key: String,
     messages: List<Message>,
+    temperature: Double? = null,
     emit: suspend (String) -> Unit,
 ) {
     val endpoint = requireNotNull(apiEndpoint(provider.endpoint)) {
@@ -73,6 +74,7 @@ internal suspend fun streamReply(
     val payload = buildJsonObject {
         put("model", provider.model.trim())
         put("stream", true)
+        temperature?.takeIf { it in 0.0..1.0 }?.let { put("temperature", it) }
         if (anthropic) {
             put("max_tokens", 4096)
             val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }

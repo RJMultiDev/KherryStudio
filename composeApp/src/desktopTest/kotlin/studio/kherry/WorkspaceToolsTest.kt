@@ -91,6 +91,18 @@ class WorkspaceToolsTest {
         assertNull(publicWebUrl("https://127.0.0.1/a"))
     }
 
+    @Test
+    fun ranksSemanticKnowledgeAndKeepsMathInsideCodeAsLiteral() {
+        val passages = listOf(
+            IndexedPassage("Other", "Second text", listOf(0f, 1f)),
+            IndexedPassage("Relevant", "First text", listOf(1f, 0f)),
+        )
+        assertTrue(semanticPassages(listOf(1f, 0f), passages).startsWith("资料：Relevant"))
+        val marker = "$$"
+        val parts = splitDisplayMath("before\n$marker a^2 $marker\n```txt\n$marker b^2 $marker\n```")
+        assertEquals(listOf(MarkdownPart("before"), MarkdownPart("a^2", true), MarkdownPart("```txt\n$marker b^2 $marker\n```")), parts)
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->

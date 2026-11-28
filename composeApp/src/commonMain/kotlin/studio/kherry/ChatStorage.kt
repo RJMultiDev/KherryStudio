@@ -15,6 +15,7 @@ internal data class SavedConversation(
     val draft: String = "",
     val messages: List<Message> = emptyList(),
     val pinned: Boolean = false,
+    val presetId: String? = null,
 )
 
 @Serializable

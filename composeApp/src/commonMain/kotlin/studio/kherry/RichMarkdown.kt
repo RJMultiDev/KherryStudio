@@ -8,7 +8,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -18,8 +17,7 @@ import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.compose.elements.highlightedCodeBlock
 import com.mikepenz.markdown.compose.elements.highlightedCodeFence
 import com.mikepenz.markdown.m3.Markdown
-import dev.maradona.render.MaradonaDiagram
-import dev.maradona.render.MaradonaTheme
+import com.swithun.cmpmermaid.compose.MermaidDiagram
 import org.intellij.markdown.MarkdownTokenTypes
 import ru.wertik.orcex.core.LatexParser
 import ru.wertik.orcex.layout.MathLayoutEngine
@@ -38,9 +36,7 @@ internal fun RichMarkdown(text: String) {
                     when {
                         code.length > 16_000 -> Text(code)
                         language == "mermaid" -> {
-                            val theme = if (MaterialTheme.colorScheme.surface.luminance() < 0.35f) MaradonaTheme.dark()
-                                else MaradonaTheme.light()
-                            MaradonaDiagram(code, theme = theme, modifier = Modifier.fillMaxWidth().height(260.dp))
+                            MermaidDiagram(code, modifier = Modifier.fillMaxWidth().height(260.dp))
                         }
                         else -> DisplayMath(code)
                     }

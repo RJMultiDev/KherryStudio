@@ -84,3 +84,5 @@ internal suspend fun exportMedia(file: MediaFile): Boolean {
     destination.write(file.bytes)
     return true
 }
+
+internal expect fun clipboardText(): String?

@@ -65,3 +65,5 @@ internal actual fun DetachedWorkspaceWindow(
     close: () -> Unit,
     content: @androidx.compose.runtime.Composable () -> Unit,
 ) = Unit
+
+internal actual fun clipboardText(): String? = platform.UIKit.UIPasteboard.generalPasteboard.string

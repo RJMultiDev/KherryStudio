@@ -138,6 +138,8 @@ internal fun QuickChatDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var lastPrompt by remember { mutableStateOf("") }
+    var clipboard by remember { mutableStateOf("") }
+    var action by remember { mutableStateOf("回答") }
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = close,
@@ -147,6 +149,25 @@ internal fun QuickChatDialog(
                 Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("问题") },
                     enabled = !busy, minLines = 2, maxLines = 7)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = !busy, onClick = {
+                        val text = clipboardText()
+                        if (text.isNullOrBlank()) error = "剪贴板没有文字。" else {
+                            clipboard = text.take(100_000)
+                            error = null
+                        }
+                    }) { Text("使用剪贴板") }
+                    if (clipboard.isNotBlank()) TextButton(enabled = !busy, onClick = { clipboard = "" }) { Text("移除剪贴板文字") }
+                }
+                if (clipboard.isNotBlank()) {
+                    Text(clipboard, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("回答", "总结", "解释", "改写").forEach { operation ->
+                            FilterChip(selected = action == operation, enabled = !busy,
+                                onClick = { action = operation }, label = { Text(operation) })
+                        }
+                    }
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (reply.isNotEmpty()) {
@@ -156,8 +177,11 @@ internal fun QuickChatDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && prompt.isNotBlank(), onClick = {
-                lastPrompt = prompt.trim()
+            TextButton(enabled = !busy && (prompt.isNotBlank() || clipboard.isNotBlank()), onClick = {
+                val instruction = if (clipboard.isBlank()) prompt.trim() else {
+                    listOf("$action 以下文字。", prompt.trim(), clipboard).filter { it.isNotBlank() }.joinToString("\n\n")
+                }
+                lastPrompt = instruction
                 reply = ""
                 error = null
                 busy = true

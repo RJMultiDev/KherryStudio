@@ -15,6 +15,7 @@ internal data class ConversationRow(
     val title: String,
     val draft: String,
     @ColumnInfo(defaultValue = "0") val pinned: Boolean,
+    val presetId: String?,
 )
 
 @Entity(
@@ -151,6 +152,7 @@ internal abstract class StudioDao {
                     chat.draft,
                     allMessages[chat.id].orEmpty().map { Message(it.role, it.content, it.incomplete, it.modelLabel) },
                     chat.pinned,
+                    chat.presetId,
                 )
             },
             activeId = settings.activeId,
@@ -191,8 +193,8 @@ internal abstract class StudioDao {
         oldChats.filter { it.id !in currentChatIds }.forEach { deleteConversation(it.id) }
         studio.conversations.forEachIndexed { index, chat ->
             val old = chatsById[chat.id]
-            if (old == null || old.index != index || old.value.title != chat.title || old.value.draft != chat.draft || old.value.pinned != chat.pinned) {
-                putConversation(ConversationRow(chat.id, index, chat.title, chat.draft, chat.pinned))
+            if (old == null || old.index != index || old.value.title != chat.title || old.value.draft != chat.draft || old.value.pinned != chat.pinned || old.value.presetId != chat.presetId) {
+                putConversation(ConversationRow(chat.id, index, chat.title, chat.draft, chat.pinned, chat.presetId))
             }
             val previousMessages = old?.value?.messages.orEmpty()
             if (previousMessages.size > chat.messages.size) trimMessages(chat.id, chat.messages.size)
@@ -248,7 +250,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class],
-    version = 3,
+    version = 4,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -282,8 +284,14 @@ internal val studioMigration2To3 = object : Migration(2, 3) {
     }
 }
 
+internal val studioMigration3To4 = object : Migration(3, 4) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE conversations ADD COLUMN presetId TEXT")
+    }
+}
+
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

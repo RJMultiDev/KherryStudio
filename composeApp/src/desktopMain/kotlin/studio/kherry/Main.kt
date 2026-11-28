@@ -6,6 +6,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -17,12 +24,29 @@ import java.nio.file.Path
 
 fun main() = application {
     var closeRequested by remember { mutableStateOf(false) }
+    var quickRequests by remember { mutableStateOf(0) }
+    val windowState = rememberWindowState(width = 1100.dp, height = 760.dp)
+    if (java.awt.SystemTray.isSupported()) {
+        Tray(
+            icon = WorkspaceTrayIcon,
+            tooltip = "Kherry Studio",
+            onAction = {
+                windowState.isMinimized = false
+                quickRequests++
+            },
+            menu = {
+                Item("打开工作区", onClick = { windowState.isMinimized = false })
+                Item("快速问答", onClick = { windowState.isMinimized = false; quickRequests++ })
+                Item("退出", onClick = { closeRequested = true })
+            },
+        )
+    }
     Window(
         onCloseRequest = { closeRequested = true },
         title = "Kherry Studio",
-        state = rememberWindowState(width = 1100.dp, height = 760.dp),
+        state = windowState,
     ) {
-        Studio(closeRequested) { saved ->
+        Studio(closeRequested, quickRequests) { saved ->
             if (saved) exitApplication()
             else closeRequested = false
         }
@@ -93,4 +117,23 @@ internal actual fun DetachedWorkspaceWindow(
         onCloseRequest = close, title = title, alwaysOnTop = pinned,
         state = rememberWindowState(width = 700.dp, height = 580.dp),
     ) { content() }
+}
+
+internal actual fun clipboardText(): String? = runCatching {
+    java.awt.Toolkit.getDefaultToolkit().systemClipboard
+        .getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String
+}.getOrNull()
+
+private object WorkspaceTrayIcon : Painter() {
+    override val intrinsicSize = Size(32f, 32f)
+
+    override fun DrawScope.onDraw() {
+        drawRoundRect(Color(0xFF30674B), cornerRadius = CornerRadius(size.minDimension * 0.23f))
+        val x = size.width * 0.31f
+        val y = size.height * 0.5f
+        val spacing = size.width * 0.19f
+        repeat(3) { index ->
+            drawCircle(Color.White, radius = size.minDimension * 0.07f, center = Offset(x + index * spacing, y))
+        }
+    }
 }
