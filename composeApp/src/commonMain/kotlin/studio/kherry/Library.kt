@@ -49,6 +49,7 @@ internal fun conversationMarkdown(chat: SavedConversation): String = buildString
         appendLine("## $label$state")
         appendLine()
         appendLine(message.content)
+        message.image?.let { appendLine("\n图片附件：${it.name.replace('\n', ' ')}") }
     }
 }
 

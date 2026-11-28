@@ -1,12 +1,12 @@
 # Kherry Studio
 
-Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，面向 iOS、Windows 和 Linux。功能以 [Cherry Studio 社区版](https://github.com/CherryHQ/cherry-studio#-key-features) 为参考。
+Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，面向 Android、iOS、Windows 和 Linux。功能以 [Cherry Studio 社区版](https://github.com/CherryHQ/cherry-studio#-key-features) 为参考。
 
 ## 已实现的工作区功能
 
 | 区域 | 可用功能 |
 | --- | --- |
-| 对话 | SQLite 历史和草稿、全文搜索、重命名、置顶、删除、消息复制、编辑分支、标签页、可复用的对话预设、流式回复、停止和重新生成、Markdown 导出 |
+| 对话 | SQLite 历史和草稿、全文搜索、重命名、置顶、删除、消息复制、图片问答、编辑分支、标签页、可复用的对话预设、流式回复、停止和重新生成、Markdown 导出 |
 | 模型 | OpenAI 兼容和 Anthropic Messages、多个供应商、模型列表、Ollama 和 LM Studio、并行比较 2 至 4 个模型并选用回复 |
 | 富文本 | GFM、代码高亮、Mermaid 围栏、LaTeX 独立公式块和公式围栏 |
 | 资料库 | Markdown 笔记、提示词模板、图片和 WAV 文件、知识集合、目录导入、关键词检索和可选的向量索引、在聊天中引用本地片段 |
@@ -22,7 +22,7 @@ Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，�
 
 Room KMP 使用打包的 SQLite 驱动，自动升级已有数据库或首次导入旧版 JSON。备份包含历史、资料库、布局和供应商配置，排除 API Key。勾选「记住 API Key」后，密钥以明文存于本机 SQLite。
 
-从图片提取文字、翻译和媒体生成会把所选输入发送给当前供应商。对聊天启用知识集合时，只把检索出的本地片段附到聊天请求。向量索引须手动构建，会将文本段发送给所选 Embedding 模型。PDF 提取适用于文字层，扫描型 PDF 可将页面导成图片后识别。Office 导入和翻译使用提取出的纯文本。网页应用可在内置浏览器打开，也可切换到系统浏览器。本地 HTML 由环回服务托管，快速问答可从支持系统托盘的桌面环境启动，快捷键作用于应用窗口内。主题采用 Compose 的配色和布局选项。
+图片问答、从图片提取文字、翻译和媒体生成会把所选输入发送给当前供应商。图片问答需要视觉模型，图片会随对话保存在本地。对聊天启用知识集合时，只把检索出的本地片段附到聊天请求。向量索引须手动构建，会将文本段发送给所选 Embedding 模型。PDF 提取适用于文字层，扫描型 PDF 可将页面导成图片后识别。Office 导入和翻译使用提取出的纯文本。网页应用可在内置浏览器打开，也可切换到系统浏览器。本地 HTML 由环回服务托管，快速问答可从支持系统托盘的桌面环境启动，快捷键作用于应用窗口内。主题采用 Compose 的配色和布局选项。
 
 ## 开发与构建
 
@@ -32,6 +32,7 @@ Room KMP 使用打包的 SQLite 驱动，自动升级已有数据库或首次导
 - 桌面测试：`./gradlew :composeApp:desktopTest`。
 - Linux 安装包：在 Linux 上安装 `fakeroot` 后运行 `./gradlew :composeApp:packageDeb`。
 - Windows 安装包：在 Windows 上运行 `gradlew.bat :composeApp:packageMsi`，需要 WiX 3。
+- Android（8.0 及以上）：设置 Android SDK 路径并安装平台 37.1 后运行 `./gradlew :androidApp:assembleDebug`。APK 位于 `androidApp/build/outputs/apk/debug/`，可用 `adb install -r` 安装。
 - iOS：在 macOS 上安装 Xcode 和 XcodeGen 后，进入 `iosApp` 运行 `xcodegen generate`，用 Xcode 打开生成的项目，选择模拟器运行。
 
-GitHub Actions 上传 Windows MSI、Linux DEB 和 iOS ARM64 模拟器应用。iOS 真机分发需要 Apple 签名配置。
+GitHub Actions 上传 Android Debug APK、Windows MSI、Linux DEB 和 iOS ARM64 模拟器应用。iOS 真机分发需要 Apple 签名配置。

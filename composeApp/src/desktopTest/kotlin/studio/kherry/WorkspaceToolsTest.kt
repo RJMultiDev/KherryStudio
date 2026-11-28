@@ -110,6 +110,17 @@ class WorkspaceToolsTest {
         assertEquals(listOf(MarkdownPart("before"), MarkdownPart("a^2", true), MarkdownPart("```txt\n$marker b^2 $marker\n```")), parts)
     }
 
+    @Test
+    fun encodesTextAndImageForBothChatProtocols() {
+        val message = Message("user", "What is in the photo?", image = ChatImage("photo.png", "image/png", "aW1hZ2U="))
+        val openAi = buildJsonObject { putMessageContent(message, anthropic = false) }.getValue("content").jsonArray
+        val claude = buildJsonObject { putMessageContent(message, anthropic = true) }.getValue("content").jsonArray
+        assertEquals("What is in the photo?", openAi[0].jsonObject.getValue("text").jsonPrimitive.content)
+        assertEquals("data:image/png;base64,aW1hZ2U=", openAi[1].jsonObject.getValue("image_url").jsonObject
+            .getValue("url").jsonPrimitive.content)
+        assertEquals("aW1hZ2U=", claude[1].jsonObject.getValue("source").jsonObject.getValue("data").jsonPrimitive.content)
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->

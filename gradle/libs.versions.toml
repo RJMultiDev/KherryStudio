@@ -15,7 +15,13 @@ pdfbox = "3.0.8"
 mermaid = "0.1.21"
 orcex = "0.5.0"
 javafx = "21.0.13.1"
+agp = "9.3.3"
+activityCompose = "1.13.0"
+androidPdfbox = "2.0.27.0"
 [libraries]
+android-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+android-pdfbox = { module = "com.tom-roush:pdfbox-android", version.ref = "androidPdfbox" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 mermaid-renderer = { module = "io.github.swithun-liu:mermaid-compose", version.ref = "mermaid" }
 latex-renderer = { module = "ru.wertik.orcex:orcex-render-compose", version.ref = "orcex" }
 ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
@@ -44,3 +50,5 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 room = { id = "androidx.room", version.ref = "room" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }

@@ -1,7 +1,9 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
@@ -24,6 +26,16 @@ val javafxVersion = libs.versions.javafx.get()
 kotlin {
     jvmToolchain(21)
     jvm("desktop")
+
+    android {
+        namespace = "studio.kherry.shared"
+        compileSdk {
+            version = release(37) { minorApiLevel = 1 }
+        }
+        minSdk = 26
+        androidResources.enable = true
+        compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+    }
 
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
@@ -51,6 +63,11 @@ kotlin {
             implementation(libs.mermaid.renderer)
             implementation(libs.latex.renderer)
         }
+        androidMain.dependencies {
+            implementation(libs.android.activity.compose)
+            implementation(libs.android.pdfbox)
+            implementation(libs.ktor.client.okhttp)
+        }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
@@ -75,6 +92,7 @@ kotlin {
 }
 
 dependencies {
+    add("kspAndroid", libs.room.compiler)
     add("kspDesktop", libs.room.compiler)
     add("kspIosArm64", libs.room.compiler)
     add("kspIosSimulatorArm64", libs.room.compiler)

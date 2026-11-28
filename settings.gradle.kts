@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "KherryStudio"
-include(":composeApp")
+include(":composeApp", ":androidApp")

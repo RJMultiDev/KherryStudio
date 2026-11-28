@@ -8,11 +8,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.jetbrains.skia.Image as SkiaImage
 
 @Composable
 internal fun ImageStudioDialog(
@@ -89,7 +88,7 @@ internal fun ImageStudioDialog(
 
 @Composable
 internal fun ImagePreview(bytes: ByteArray) {
-    val image = remember(bytes) { runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() }
+    val image = remember(bytes) { runCatching { decodeMediaImage(bytes) }.getOrNull() }
     if (image != null) Image(image, "图片预览", Modifier.fillMaxWidth().heightIn(max = 300.dp))
     else Text("无法预览此图片。")
 }
@@ -224,3 +223,5 @@ internal fun VoiceStudioDialog(
         dismissButton = { TextButton(onClick = close) { Text("关闭") } },
     )
 }
+
+internal expect fun decodeMediaImage(bytes: ByteArray): ImageBitmap?

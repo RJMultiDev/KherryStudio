@@ -42,12 +42,13 @@ private class Conversation(saved: SavedConversation) {
     val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
     var title by mutableStateOf(saved.title)
     var draft by mutableStateOf(saved.draft)
+    var draftImage by mutableStateOf(saved.draftImage)
     var pinned by mutableStateOf(saved.pinned)
     var presetId by mutableStateOf(saved.presetId)
     var request by mutableStateOf<Job?>(null)
     var error by mutableStateOf<String?>(null)
 
-    fun snapshot() = SavedConversation(id, title, draft, messages.toList(), pinned, presetId)
+    fun snapshot() = SavedConversation(id, title, draft, messages.toList(), pinned, presetId, draftImage)
 }
 
 @Composable
@@ -229,9 +230,14 @@ private fun ChatStudio(
         }
     }
 
-    fun openConversation(title: String = "新对话", messages: List<Message> = emptyList(), draft: String = "",
-                         presetId: String? = null) {
-        val chat = Conversation(SavedConversation(nextId++, title, draft, messages, presetId = presetId))
+    fun openConversation(
+        title: String = "新对话",
+        messages: List<Message> = emptyList(),
+        draft: String = "",
+        presetId: String? = null,
+        draftImage: ChatImage? = null,
+    ) {
+        val chat = Conversation(SavedConversation(nextId++, title, draft, messages, presetId = presetId, draftImage = draftImage))
         conversations.add(0, chat)
         selectConversation(chat)
     }
@@ -300,13 +306,36 @@ private fun ChatStudio(
         chat.request?.start()
     }
 
+    suspend fun addChatImage(chat: Conversation) {
+        try {
+            val image = pickChatImage() ?: return
+            if (chat in conversations && chat.request == null) chat.draftImage = image
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            workspaceError = error.message ?: "无法读取图片。"
+        }
+    }
+
+    fun draftMessage(chat: Conversation): Message? {
+        val image = chat.draftImage
+        val text = chat.draft.trim()
+        if (text.isEmpty() && image == null) return null
+        return Message("user", text.ifEmpty { "请分析这张图片。" }, image = image)
+    }
+
+    fun commitDraft(chat: Conversation, message: Message) {
+        if (chat.messages.isEmpty()) chat.title = message.content.take(32)
+        chat.messages.add(message)
+        chat.draft = ""
+        chat.draftImage = null
+    }
+
     fun send() {
         val chat = active
-        val prompt = chat.draft.trim()
-        if (chat.request != null || prompt.isEmpty()) return
-        chat.draft = ""
-        if (chat.messages.isEmpty()) chat.title = prompt.take(32)
-        chat.messages.add(Message("user", prompt))
+        if (chat.request != null) return
+        val message = draftMessage(chat) ?: return
+        commitDraft(chat, message)
         requestReply(chat)
     }
 
@@ -408,7 +437,7 @@ private fun ChatStudio(
                                     })
                                     DropdownMenuItem(text = { Text("删除对话") }, enabled = available, onClick = { panel(WorkspacePanel.DELETE) })
                                     HorizontalDivider()
-                                    DropdownMenuItem(text = { Text("多模型对比当前草稿") }, enabled = available && active.draft.isNotBlank(),
+                                    DropdownMenuItem(text = { Text("多模型对比当前草稿") }, enabled = available && (active.draft.isNotBlank() || active.draftImage != null),
                                         onClick = { panel(WorkspacePanel.COMPARE) })
                                     DropdownMenuItem(text = { Text("提取附件文本") }, enabled = available, onClick = {
                                         workspaceMenu = false
@@ -463,7 +492,20 @@ private fun ChatStudio(
                         }
                         val requesting = active.request != null
                         val last = active.messages.lastOrNull()
+                        val draftImage = active.draftImage
                         FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (draftImage == null) {
+                                TextButton(enabled = !requesting, onClick = {
+                                    val chat = active
+                                    scope.launch { addChatImage(chat) }
+                                }) { Text("添加图片") }
+                            } else {
+                                AssistChip(
+                                    enabled = !requesting,
+                                    onClick = { active.draftImage = null },
+                                    label = { Text("移除图片 · ${draftImage.name.take(24)}", maxLines = 1) },
+                                )
+                            }
                             if (library.any { it.kind == LibraryKind.SOURCE }) {
                                 Box {
                                     FilterChip(
@@ -510,7 +552,7 @@ private fun ChatStudio(
                             if (requesting) {
                                 OutlinedButton(onClick = { active.request?.cancel() }) { Text("停止") }
                             } else {
-                                Button(onClick = ::send, enabled = active.draft.isNotBlank()) { Text("发送") }
+                                Button(onClick = ::send, enabled = active.draft.isNotBlank() || active.draftImage != null) { Text("发送") }
                             }
                         }
                     }
@@ -531,7 +573,7 @@ private fun ChatStudio(
                 val editing = editIndex?.let { active.messages.getOrNull(it) }
                 if (editIndex != null && editing != null) {
                     EditTextDialog("编辑消息并另建分支", editing.content, 4, { editorIndex = null }) { text ->
-                        openConversation("${active.title} · 分支", active.messages.take(editIndex), text, active.presetId)
+                        openConversation("${active.title} · 分支", active.messages.take(editIndex), text, active.presetId, editing.image)
                         editorIndex = null
                     }
                 }
@@ -658,22 +700,24 @@ private fun ChatStudio(
                     }
                     WorkspacePanel.COMPARE -> {
                         val chat = active
-                        val prompt = remember(chat.id) { chat.draft.trim() }
-                        val history = remember(chat.id) {
-                            val group = knowledgeSelection
-                            val context = if (group == null) "" else relevantPassages(
-                                prompt, library.filter { group.isBlank() || it.collection == group },
-                            )
-                            val messages = chat.messages + Message("user", prompt)
-                            val limited = chatPreset?.contextMessages?.let { messages.takeLast(it) } ?: messages
-                            requestHistory(limited, chatPreset?.prompt?.takeIf { it.isNotBlank() } ?: preferences.systemPrompt, context)
+                        val message = remember(chat.id) { draftMessage(chat) }
+                        if (message != null) {
+                            val history = remember(chat.id, message) {
+                                val group = knowledgeSelection
+                                val context = if (group == null) "" else relevantPassages(
+                                    message.content, library.filter { group.isBlank() || it.collection == group },
+                                )
+                                val messages = chat.messages + message
+                                val limited = chatPreset?.contextMessages?.let { messages.takeLast(it) } ?: messages
+                                requestHistory(limited, chatPreset?.prompt?.takeIf { it.isNotBlank() }
+                                    ?: preferences.systemPrompt, context)
+                            }
+                            CompareDialog(providers.toList(), sessionKeys, history, adopt = { answer ->
+                                commitDraft(chat, message)
+                                chat.messages.add(answer)
+                                closePanel()
+                            }, close = closePanel)
                         }
-                        CompareDialog(providers.toList(), sessionKeys, history, adopt = { answer ->
-                            if (chat.messages.isEmpty()) chat.title = prompt.take(32)
-                            chat.messages.addAll(listOf(Message("user", prompt), answer))
-                            chat.draft = ""
-                            closePanel()
-                        }, close = closePanel)
                     }
                     WorkspacePanel.BACKUP -> BackupDialog(::snapshot, restore = { restored ->
                         conversations.forEach { it.request?.cancel() }
@@ -875,7 +919,13 @@ private fun MessageList(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.widthIn(max = 720.dp),
                 ) {
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        message.image?.let { attachment ->
+                            val bytes = remember(attachment) { runCatching { attachment.bytes() }.getOrNull() }
+                            Text(attachment.name, style = MaterialTheme.typography.labelMedium)
+                            if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)
+                        }
                         CompositionLocalProvider(LocalUriHandler provides webLinks) {
                             SelectionContainer {
                                 if (sent) Text(message.content) else RichMarkdown(message.content)

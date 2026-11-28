@@ -16,6 +16,7 @@ internal data class Message(
     val content: String,
     val incomplete: Boolean = false,
     val modelLabel: String? = null,
+    val image: ChatImage? = null,
 )
 
 internal expect fun createHttpClient(): HttpClient
@@ -84,7 +85,7 @@ internal suspend fun streamReply(
             messages.filterNot { anthropic && it.role == "system" }.forEach { message ->
                 addJsonObject {
                     put("role", message.role)
-                    put("content", message.content)
+                    putMessageContent(message, anthropic)
                 }
             }
         }

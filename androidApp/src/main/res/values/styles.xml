@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Kherry Studio</string>
+    <style name="Theme.KherryStudio" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#30674B</item>
+    </style>
+</resources>

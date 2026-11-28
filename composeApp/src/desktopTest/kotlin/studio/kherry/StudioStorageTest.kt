@@ -39,10 +39,12 @@ class StudioStorageTest {
                 assertEquals("草稿", imported.conversations.single().draft)
                 assertEquals(listOf("test-chat"), imported.providers.single().models)
 
+                val fixture = ChatImage("fixture.png", "image/png", "aW1hZ2U=")
                 val changed = imported.copy(
                     conversations = listOf(
                         imported.conversations.single().copy(
-                            messages = listOf(Message("user", "问题"), Message("assistant", "**部分回复**", true)),
+                            messages = listOf(Message("user", "问题", image = fixture), Message("assistant", "**部分回复**", true)),
+                            draftImage = fixture,
                         ),
                     ),
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
@@ -57,7 +59,7 @@ class StudioStorageTest {
                 val storage = StudioStorage(db.studioDao()) { error("JSON was imported a second time") }
                 assertEquals(updated, storage.load())
                 val trimmed = updated.copy(
-                    conversations = listOf(updated.conversations.single().copy(messages = emptyList())),
+                    conversations = listOf(updated.conversations.single().copy(messages = emptyList(), draftImage = null)),
                     providers = listOf(updated.providers.single().copy(models = listOf("test-chat"))),
                     savedKeys = emptyMap(),
                 )
@@ -110,7 +112,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)

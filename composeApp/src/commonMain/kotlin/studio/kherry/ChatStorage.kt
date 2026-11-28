@@ -16,6 +16,7 @@ internal data class SavedConversation(
     val messages: List<Message> = emptyList(),
     val pinned: Boolean = false,
     val presetId: String? = null,
+    val draftImage: ChatImage? = null,
 )
 
 @Serializable
