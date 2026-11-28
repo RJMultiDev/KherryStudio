@@ -128,3 +128,22 @@ private fun JsonObject.firstChoice(): JsonObject? {
     return choices.firstOrNull { (it["index"] as? JsonPrimitive)?.intOrNull == 0 }
         ?: choices.firstOrNull { "index" !in it }
 }
+
+internal suspend fun fetchAvailableModels(endpoint: String, key: String): List<String> {
+    val url = requireNotNull(apiEndpoint(endpoint)) { "请输入有效的 HTTPS API 根地址。" }
+    val response = client.get(url.toString().trimEnd('/') + "/models") {
+        accept(ContentType.Application.Json)
+        if (key.isNotBlank()) bearerAuth(key.trim())
+    }
+    val data = parseObject(response.bodyAsText())
+    if (!response.status.isSuccess()) {
+        error(data?.errorMessage() ?: "无法获取模型列表（HTTP ${response.status.value}）。")
+    }
+    val models = (data?.get("data") as? JsonArray).orEmpty()
+        .filterIsInstance<JsonObject>()
+        .mapNotNull { it.text("id")?.takeIf(String::isNotBlank) }
+        .distinct()
+        .sorted()
+    check(models.isNotEmpty()) { "服务未提供可用模型列表，请手动填写模型 ID。" }
+    return models
+}

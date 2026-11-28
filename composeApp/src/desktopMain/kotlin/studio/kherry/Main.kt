@@ -1,6 +1,7 @@
 package studio.kherry
 
 import androidx.compose.ui.unit.dp
+import androidx.room.Room
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -9,7 +10,6 @@ import io.ktor.client.engine.java.Java
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 
 fun main() = application {
     Window(
@@ -41,13 +41,7 @@ internal actual fun readStudioFile(): String? = try {
     null
 }
 
-internal actual fun writeStudioFile(contents: String) {
+internal actual fun studioDatabaseBuilder(): androidx.room.RoomDatabase.Builder<StudioDatabase> {
     Files.createDirectories(studioDirectory)
-    val temporary = Files.createTempFile(studioDirectory, "studio-", ".tmp")
-    try {
-        Files.writeString(temporary, contents)
-        Files.move(temporary, studioDirectory.resolve("studio.json"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } finally {
-        Files.deleteIfExists(temporary)
-    }
+    return Room.databaseBuilder<StudioDatabase>(studioDirectory.resolve("studio.db").toString())
 }

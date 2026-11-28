@@ -1,6 +1,7 @@
 package studio.kherry
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
@@ -98,7 +99,10 @@ private fun ChatStudio(initial: SavedStudio) {
         mutableIntStateOf(providers.firstOrNull { it.id == initial.providerId }?.id ?: providers.first().id)
     }
     val provider = providers.firstOrNull { it.id == providerId } ?: providers.first()
-    val sessionKeys = remember { mutableStateMapOf<Int, String>() }
+    val savedKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
+    val sessionKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
+    var preferences by remember { mutableStateOf(initial.preferences) }
+    var showPreferences by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showConversations by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
@@ -107,7 +111,10 @@ private fun ChatStudio(initial: SavedStudio) {
 
     LaunchedEffect(saveAttempt) {
         snapshotFlow {
-            SavedStudio(conversations.map { it.snapshot() }, active.id, providers.toList(), providerId)
+            SavedStudio(
+                conversations.map { it.snapshot() }, active.id, providers.toList(), providerId,
+                savedKeys.toMap(), preferences,
+            )
         }
             .conflate()
             .collect { snapshot ->
@@ -132,7 +139,10 @@ private fun ChatStudio(initial: SavedStudio) {
     fun requestReply(chat: Conversation) {
         val selectedProvider = provider
         val selectedKey = sessionKeys[selectedProvider.id].orEmpty()
-        val history = chat.messages.filterNot { it.incomplete }
+        val history = buildList {
+            if (preferences.systemPrompt.isNotBlank()) add(Message("system", preferences.systemPrompt))
+            addAll(chat.messages.filterNot { it.incomplete })
+        }
         chat.error = null
         chat.request = scope.launch(start = CoroutineStart.LAZY) {
             val reply = StringBuilder()
@@ -175,8 +185,17 @@ private fun ChatStudio(initial: SavedStudio) {
         if (chat.messages.lastOrNull()?.role == "user") requestReply(chat)
     }
 
+    val useDark = preferences.theme == StudioTheme.DARK ||
+        (preferences.theme == StudioTheme.SYSTEM && isSystemInDarkTheme())
     MaterialTheme(
-        colorScheme = lightColorScheme(
+        colorScheme = if (useDark) {
+            darkColorScheme(
+                primary = Color(0xFFAADBBD),
+                primaryContainer = Color(0xFF234D38),
+                onPrimaryContainer = Color(0xFFDDF2E4),
+                surfaceVariant = Color(0xFF26362D),
+            )
+        } else lightColorScheme(
             primary = Color(0xFF30674B),
             background = Color(0xFFFCFDFB),
             surface = Color(0xFFFCFDFB),
@@ -198,6 +217,7 @@ private fun ChatStudio(initial: SavedStudio) {
                             Spacer(Modifier.height(16.dp))
                             ConversationList(conversations, active, { active = it }, ::newConversation, Modifier.weight(1f))
                             TextButton(onClick = { showSettings = true }) { Text("模型供应商") }
+                            TextButton(onClick = { showPreferences = true }) { Text("聊天与外观") }
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -277,8 +297,20 @@ private fun ChatStudio(initial: SavedStudio) {
                         profiles = providers,
                         selectedId = providerId,
                         sessionKeys = sessionKeys,
+                        savedKeys = savedKeys,
+                        preferences = {
+                            showSettings = false
+                            showPreferences = true
+                        },
+                        pickModel = { id, model ->
+                            val index = providers.indexOfFirst { it.id == id }
+                            if (index >= 0) {
+                                providers[index] = providers[index].copy(model = model)
+                                providerId = id
+                            }
+                        },
                         select = { providerId = it },
-                        save = { profile, apiKey ->
+                        save = { profile, apiKey, rememberKey ->
                             val index = providers.indexOfFirst { it.id == profile.id }
                             if (index == -1) {
                                 providers.add(profile)
@@ -288,6 +320,8 @@ private fun ChatStudio(initial: SavedStudio) {
                             }
                             if (apiKey.isBlank()) sessionKeys.remove(profile.id)
                             else sessionKeys[profile.id] = apiKey
+                            if (rememberKey && apiKey.isNotBlank()) savedKeys[profile.id] = apiKey
+                            else savedKeys.remove(profile.id)
                         },
                         delete = { id ->
                             val fallback = providers.firstOrNull { it.id != id }
@@ -295,9 +329,20 @@ private fun ChatStudio(initial: SavedStudio) {
                                 if (providerId == id) providerId = fallback.id
                                 providers.removeAll { it.id == id }
                                 sessionKeys.remove(id)
+                                savedKeys.remove(id)
                             }
                         },
                         close = { showSettings = false },
+                    )
+                }
+                if (showPreferences) {
+                    StudioPreferences(
+                        current = preferences,
+                        save = {
+                            preferences = it
+                            showPreferences = false
+                        },
+                        close = { showPreferences = false },
                     )
                 }
             }

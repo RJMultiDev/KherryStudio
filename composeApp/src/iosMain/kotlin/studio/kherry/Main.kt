@@ -3,6 +3,7 @@
 package studio.kherry
 
 import androidx.compose.ui.window.ComposeUIViewController
+import androidx.room.Room
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import platform.Foundation.*
@@ -24,13 +25,12 @@ internal actual fun readStudioFile(): String? {
         ?: error("无法读取对话文件。")
 }
 
-internal actual fun writeStudioFile(contents: String) {
-    val directoryCreated = NSFileManager.defaultManager.createDirectoryAtPath(
+internal actual fun studioDatabaseBuilder(): androidx.room.RoomDatabase.Builder<StudioDatabase> {
+    val created = NSFileManager.defaultManager.createDirectoryAtPath(
         studioDirectory, withIntermediateDirectories = true, attributes = null, error = null,
     )
-    check(directoryCreated) { "无法创建对话目录。" }
-    val written = NSString.create(string = contents).writeToFile(
-        "$studioDirectory/studio.json", atomically = true, encoding = NSUTF8StringEncoding, error = null,
-    )
-    check(written) { "无法写入对话文件。" }
+    check(created) { "无法创建数据目录。" }
+    return Room.databaseBuilder<StudioDatabase>("$studioDirectory/studio.db") {
+        StudioDatabaseConstructor.initialize()
+    }
 }

@@ -8,6 +8,7 @@ internal data class ProviderProfile(
     val name: String,
     val endpoint: String,
     val model: String,
+    val models: List<String> = listOf(model),
 )
 
 internal enum class ProviderPreset(val title: String, val endpoint: String, val suggestedModel: String) {
