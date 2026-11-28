@@ -118,7 +118,7 @@ internal fun WorkspaceLibrary(
             text = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LibraryKind.entries.forEach { kind ->
+                        LibraryKind.entries.filter { it != LibraryKind.MINI_APP }.forEach { kind ->
                             FilterChip(selected = section == kind, onClick = { section = kind }, label = { Text(kind.label) })
                         }
                     }

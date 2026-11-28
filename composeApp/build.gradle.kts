@@ -28,6 +28,7 @@ kotlin {
             implementation(libs.coroutines.core)
             implementation(libs.serialization.json)
             implementation(libs.ktor.client.core)
+            implementation(libs.ktor.server.cio)
             implementation(libs.markdown.m3)
             implementation(libs.room.runtime)
             implementation(libs.sqlite.bundled)

@@ -1,0 +1,179 @@
+package studio.kherry
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.uuid.Uuid
+
+@Composable
+internal expect fun DetachedWorkspaceWindow(
+    title: String,
+    pinned: Boolean,
+    close: () -> Unit,
+    content: @Composable () -> Unit,
+)
+
+internal expect val canDetachWorkspaceWindow: Boolean
+
+@Composable
+internal fun <T> WorkspaceTabs(
+    tabs: List<T>,
+    active: T,
+    title: (T) -> String,
+    pick: (T) -> Unit,
+    close: (T) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { tab ->
+            key(tab) {
+                FilterChip(
+                    selected = active == tab,
+                    onClick = { pick(tab) },
+                    label = { Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) },
+                )
+                if (tabs.size > 1) TextButton(onClick = { close(tab) }) { Text("关闭") }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MiniAppsDialog(
+    entries: List<LibraryItem>,
+    save: (LibraryItem) -> Unit,
+    delete: (LibraryItem) -> Unit,
+    close: () -> Unit,
+) {
+    var editing by remember { mutableStateOf<LibraryItem?>(null) }
+    var deletion by remember { mutableStateOf<LibraryItem?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val uriHandler = LocalUriHandler.current
+    val removable = deletion
+    val draft = editing
+    when {
+        removable != null -> ConfirmAction("删除「${removable.title}」？", "删除", { deletion = null }) {
+            delete(removable)
+            deletion = null
+        }
+        draft != null -> {
+            val address = publicWebUrl(draft.body)
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                title = { Text("编辑网页应用") },
+                text = {
+                    Column {
+                        OutlinedTextField(draft.title, { editing = draft.copy(title = it) },
+                            Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
+                        OutlinedTextField(draft.body, { editing = draft.copy(body = it) },
+                            Modifier.fillMaxWidth(), label = { Text("HTTPS 地址") }, singleLine = true,
+                            isError = draft.body.isNotBlank() && address == null)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = address != null && draft.title.isNotBlank(), onClick = {
+                        save(draft.copy(title = draft.title.trim(), body = checkNotNull(address).toString()))
+                        editing = null
+                    }) { Text("保存") }
+                },
+                dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } },
+            )
+        }
+        else -> AlertDialog(
+            onDismissRequest = close,
+            title = { Text("网页应用") },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    TextButton(onClick = {
+                        editing = LibraryItem(Uuid.random().toString(), LibraryKind.MINI_APP, "", "")
+                    }) { Text("添加网页应用") }
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    entries.forEach { entry ->
+                        Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                        Text(entry.body, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FlowRow {
+                            TextButton(onClick = {
+                                try {
+                                    val address = requireNotNull(publicWebUrl(entry.body)) { "网页应用地址无效。" }
+                                    uriHandler.openUri(address.toString())
+                                } catch (failure: Exception) {
+                                    error = failure.message ?: "无法打开网页应用。"
+                                }
+                            }) { Text("在浏览器打开") }
+                            TextButton(onClick = { editing = entry }) { Text("编辑") }
+                            TextButton(onClick = { deletion = entry }) { Text("删除") }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = close) { Text("完成") } },
+        )
+    }
+}
+
+@Composable
+internal fun QuickChatDialog(
+    provider: ProviderProfile,
+    key: String,
+    accept: (String, String) -> Unit,
+    close: () -> Unit,
+) {
+    var prompt by remember { mutableStateOf("") }
+    var reply by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var lastPrompt by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("快速问答") },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("问题") },
+                    enabled = !busy, minLines = 2, maxLines = 7)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (reply.isNotEmpty()) {
+                    SelectionContainer { RichMarkdown(reply) }
+                    TextButton(enabled = !busy && error == null, onClick = { accept(lastPrompt, reply) }) { Text("存为新对话") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && prompt.isNotBlank(), onClick = {
+                lastPrompt = prompt.trim()
+                reply = ""
+                error = null
+                busy = true
+                scope.launch {
+                    try {
+                        streamReply(provider, key, listOf(Message("user", lastPrompt))) { reply += it }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "请求失败。"
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text("提交") }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
+    )
+}

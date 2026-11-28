@@ -24,7 +24,7 @@ internal actual suspend fun startMicrophone() {
     try {
         check(session.setCategory(AVAudioSessionCategoryPlayAndRecord, error = null)) { "无法配置录音会话。" }
         check(session.setActive(true, error = null)) { "无法启动录音会话。" }
-        val settings = mapOf(
+        val settings = mapOf<Any?, Any>(
             AVFormatIDKey to 0x6c70636d, // kAudioFormatLinearPCM
             AVSampleRateKey to 16_000,
             AVNumberOfChannelsKey to 1,

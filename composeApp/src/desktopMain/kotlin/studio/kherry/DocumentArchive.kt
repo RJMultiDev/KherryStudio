@@ -9,7 +9,12 @@ internal actual fun extractOffice(bytes: ByteArray, extension: String): String {
     val fs = FileSystem.SYSTEM
     try {
         fs.write(path, mustCreate = true) { write(bytes) }
-        return fs.openZip(path).use { readOffice(it, extension) }
+        val archive = fs.openZip(path)
+        return try {
+            readOffice(archive, extension)
+        } finally {
+            archive.close()
+        }
     } finally {
         fs.delete(path)
     }

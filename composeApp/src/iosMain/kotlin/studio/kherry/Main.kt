@@ -55,3 +55,13 @@ internal actual fun stopSpeech() {
     speechPlayer?.stop()
     speechPlayer = null
 }
+
+internal actual val canDetachWorkspaceWindow: Boolean = false
+
+@androidx.compose.runtime.Composable
+internal actual fun DetachedWorkspaceWindow(
+    title: String,
+    pinned: Boolean,
+    close: () -> Unit,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) = Unit

@@ -79,3 +79,18 @@ internal actual fun stopSpeech() {
     speechClip?.close()
     speechClip = null
 }
+
+internal actual val canDetachWorkspaceWindow: Boolean = true
+
+@androidx.compose.runtime.Composable
+internal actual fun DetachedWorkspaceWindow(
+    title: String,
+    pinned: Boolean,
+    close: () -> Unit,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) {
+    Window(
+        onCloseRequest = close, title = title, alwaysOnTop = pinned,
+        state = rememberWindowState(width = 700.dp, height = 580.dp),
+    ) { content() }
+}

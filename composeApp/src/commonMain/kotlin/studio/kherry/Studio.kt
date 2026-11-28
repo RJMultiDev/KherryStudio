@@ -17,6 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
@@ -28,6 +30,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -103,11 +106,18 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
     var providerId by remember {
         mutableIntStateOf(providers.firstOrNull { it.id == initial.providerId }?.id ?: providers.first().id)
     }
+    val tabs = remember { mutableStateListOf(active.id) }
+    var detachedId by remember { mutableStateOf<Int?>(null) }
+    var pinnedWindow by remember { mutableStateOf(false) }
     val provider = providers.firstOrNull { it.id == providerId } ?: providers.first()
     val savedKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
     val sessionKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
     var preferences by remember { mutableStateOf(initial.preferences) }
     val library = remember { mutableStateListOf<LibraryItem>().apply { addAll(initial.library) } }
+    val gatewayConfigs = remember { MutableStateFlow(GatewayConfiguration(emptyList(), emptyMap())) }
+    var gateway by remember { mutableStateOf<GatewayHandle?>(null) }
+    var gatewayBusy by remember { mutableStateOf(false) }
+    var gatewayError by remember { mutableStateOf<String?>(null) }
     var searchApiKey by remember { mutableStateOf("") }
     var workspaceMenu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
@@ -120,6 +130,33 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
     var saveError by remember { mutableStateOf(false) }
     var saveAttempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        snapshotFlow { GatewayConfiguration(providers.toList(), sessionKeys.toMap()) }
+            .collect { gatewayConfigs.value = it }
+    }
+
+    fun toggleGateway() {
+        if (gatewayBusy) return
+        gatewayBusy = true
+        gatewayError = null
+        scope.launch {
+            try {
+                val running = gateway
+                if (running == null) gateway = startGateway(gatewayConfigs)
+                else {
+                    running.stop()
+                    gateway = null
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                gatewayError = failure.message ?: "网关操作失败。"
+            } finally {
+                gatewayBusy = false
+            }
+        }
+    }
 
     fun snapshot() = SavedStudio(
         conversations.map { it.snapshot() }, active.id, providers.toList(), providerId, savedKeys.toMap(), preferences, library.toList(),
@@ -140,7 +177,9 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
     LaunchedEffect(saveAttempt, closeRequested) {
         if (closeRequested) {
             conversations.forEach { it.request?.cancel() }
-            finishClose(persist(snapshot()))
+            val saved = persist(snapshot())
+            if (saved) gateway?.stop()
+            finishClose(saved)
         } else {
             snapshotFlow { snapshot() }.conflate().collect {
                 persist(it)
@@ -149,10 +188,23 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
         }
     }
 
-    fun openConversation(title: String = "新对话", messages: List<Message> = emptyList(), draft: String = "") {
-        active = Conversation(SavedConversation(nextId++, title, draft, messages))
-        conversations.add(0, active)
+    fun selectConversation(chat: Conversation) {
+        active = chat
+        if (chat.id !in tabs) tabs.add(chat.id)
         showConversations = false
+    }
+
+    fun closeTab(id: Int) {
+        tabs.remove(id)
+        if (active.id == id) tabs.firstOrNull()?.let { replacement ->
+            conversations.firstOrNull { it.id == replacement }?.let(::selectConversation)
+        }
+    }
+
+    fun openConversation(title: String = "新对话", messages: List<Message> = emptyList(), draft: String = "") {
+        val chat = Conversation(SavedConversation(nextId++, title, draft, messages))
+        conversations.add(0, chat)
+        selectConversation(chat)
     }
 
     fun newConversation() = openConversation()
@@ -161,7 +213,9 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
         val removed = active
         if (removed.request != null) return
         conversations.remove(removed)
-        if (conversations.isEmpty()) newConversation() else active = conversations.first()
+        tabs.remove(removed.id)
+        if (detachedId == removed.id) detachedId = null
+        if (conversations.isEmpty()) newConversation() else selectConversation(conversations.first())
     }
 
     fun insertIntoDraft(text: String) {
@@ -251,7 +305,13 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
         ),
     ) {
         Surface(Modifier.fillMaxSize()) {
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) && event.key == Key.K) {
+                        dialog = WorkspacePanel.QUICK
+                        true
+                    } else false
+                }.focusable()) {
                 val wide = maxWidth >= 720.dp
                 Row(Modifier.fillMaxSize()) {
                     if (wide) {
@@ -261,7 +321,8 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                         ) {
                             Text("Kherry Studio", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(16.dp))
-                            ConversationList(conversations, active, { active = it }, ::newConversation, Modifier.weight(1f))
+                            ConversationList(conversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f))
+                            TextButton(onClick = { dialog = WorkspacePanel.TOOLS }) { Text("工作区工具") }
                             TextButton(onClick = { dialog = WorkspacePanel.LIBRARY }) { Text("资料库") }
                             TextButton(onClick = { showSettings = true }) { Text("模型供应商") }
                             TextButton(onClick = { showPreferences = true }) { Text("聊天与外观") }
@@ -330,14 +391,19 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                                             }
                                         }
                                     })
-                                    DropdownMenuItem(text = { Text("资料库") }, onClick = { panel(WorkspacePanel.LIBRARY) })
-                                    DropdownMenuItem(text = { Text("文本翻译") }, onClick = { panel(WorkspacePanel.TRANSLATE) })
-                                    DropdownMenuItem(text = { Text("网页搜索与阅读") }, onClick = { panel(WorkspacePanel.WEB) })
-                                    DropdownMenuItem(text = { Text("图像创作") }, onClick = { panel(WorkspacePanel.IMAGE) })
-                                    DropdownMenuItem(text = { Text("语音工具") }, onClick = { panel(WorkspacePanel.VOICE) })
-                                    DropdownMenuItem(text = { Text("备份与恢复") }, onClick = { panel(WorkspacePanel.BACKUP) })
+                                    if (canDetachWorkspaceWindow) {
+                                        DropdownMenuItem(text = { Text("在独立窗口查看") }, onClick = {
+                                            detachedId = active.id
+                                            workspaceMenu = false
+                                        })
+                                    }
+                                    DropdownMenuItem(text = { Text("工作区工具") }, onClick = { panel(WorkspacePanel.TOOLS) })
                                 }
                             }
+                        }
+                        if (tabs.size > 1) {
+                            val openChats = tabs.mapNotNull { id -> conversations.firstOrNull { it.id == id } }
+                            WorkspaceTabs(openChats, active, { it.title }, ::selectConversation, { closeTab(it.id) })
                         }
                         HorizontalDivider()
                         if (saveError) {
@@ -399,10 +465,7 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                         onDismissRequest = { showConversations = false },
                         title = { Text("对话") },
                         text = {
-                            ConversationList(conversations, active, {
-                                active = it
-                                showConversations = false
-                            }, ::newConversation, Modifier.heightIn(max = 330.dp))
+                            ConversationList(conversations, active, ::selectConversation, ::newConversation, Modifier.heightIn(max = 330.dp))
                         },
                         confirmButton = {
                             TextButton(onClick = { showConversations = false }) { Text("关闭") }
@@ -427,6 +490,34 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                 }
                 val closePanel = { dialog = null }
                 when (dialog) {
+                    WorkspacePanel.TOOLS -> AlertDialog(
+                        onDismissRequest = closePanel,
+                        title = { Text("工作区工具") },
+                        text = {
+                            Column(Modifier.fillMaxWidth()) {
+                                WorkspacePanel.tools.forEach { tool ->
+                                    TextButton(onClick = { dialog = tool }) { Text(tool.label) }
+                                }
+                            }
+                        },
+                        confirmButton = { TextButton(onClick = closePanel) { Text("关闭") } },
+                    )
+                    WorkspacePanel.QUICK -> QuickChatDialog(
+                        provider, sessionKeys[provider.id].orEmpty(), accept = { prompt, reply ->
+                            openConversation(prompt.take(32), listOf(
+                                Message("user", prompt),
+                                Message("assistant", reply, modelLabel = "${provider.name} · ${provider.model}"),
+                            ))
+                            closePanel()
+                        }, close = closePanel,
+                    )
+                    WorkspacePanel.GATEWAY -> GatewayDialog(gateway, gatewayBusy, gatewayError, ::toggleGateway, closePanel)
+                    WorkspacePanel.MINI_APPS -> MiniAppsDialog(
+                        library.filter { it.kind == LibraryKind.MINI_APP }, save = { app ->
+                            val index = library.indexOfFirst { it.id == app.id }
+                            if (index >= 0) library[index] = app else library.add(app)
+                        }, delete = { library.remove(it) }, close = closePanel,
+                    )
                     WorkspacePanel.RENAME -> EditTextDialog("重命名对话", active.title, close = closePanel) {
                         active.title = it
                         closePanel()
@@ -496,6 +587,9 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                         conversations.clear()
                         conversations.addAll(restored.conversations.map(::Conversation))
                         active = conversations.first { it.id == restored.activeId }
+                        tabs.clear()
+                        tabs.add(active.id)
+                        detachedId = null
                         nextId = conversations.maxOf { it.id } + 1
                         providers.clear()
                         providers.addAll(restored.providers)
@@ -561,10 +655,34 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                 }
             }
         }
+        val detached = detachedId?.let { id -> conversations.firstOrNull { it.id == id } }
+        if (canDetachWorkspaceWindow && detached != null) {
+            DetachedWorkspaceWindow(detached.title, pinnedWindow, close = { detachedId = null }) {
+                MaterialTheme {
+                    Surface(Modifier.fillMaxSize()) {
+                        Column(Modifier.fillMaxSize()) {
+                            FilterChip(
+                                selected = pinnedWindow, onClick = { pinnedWindow = !pinnedWindow },
+                                label = { Text("窗口置顶") }, modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                            MessageList(detached, edit = null, branch = null, modifier = Modifier.weight(1f).fillMaxWidth())
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
-private enum class WorkspacePanel { RENAME, DELETE, LIBRARY, TRANSLATE, COMPARE, BACKUP, WEB, IMAGE, VOICE }
+private enum class WorkspacePanel(val label: String = "") {
+    RENAME, DELETE, COMPARE, TOOLS, LIBRARY("资料库"), TRANSLATE("翻译"), BACKUP("备份与恢复"),
+    WEB("网页搜索与阅读"), IMAGE("图像创作"), VOICE("语音工具"), QUICK("快速问答"),
+    GATEWAY("本机 API 网关"), MINI_APPS("网页应用");
+
+    companion object {
+        val tools = listOf(QUICK, LIBRARY, TRANSLATE, WEB, IMAGE, VOICE, MINI_APPS, GATEWAY, BACKUP)
+    }
+}
 
 @Composable
 private fun ConversationList(
@@ -598,7 +716,7 @@ private fun ConversationList(
 }
 
 @Composable
-private fun MessageList(chat: Conversation, edit: (Int) -> Unit, branch: (Int) -> Unit, modifier: Modifier) {
+private fun MessageList(chat: Conversation, edit: ((Int) -> Unit)?, branch: ((Int) -> Unit)?, modifier: Modifier) {
     if (chat.messages.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
             Text("今天想聊些什么？", style = MaterialTheme.typography.headlineMedium)
@@ -664,8 +782,8 @@ private fun MessageList(chat: Conversation, edit: (Int) -> Unit, branch: (Int) -
                         TextButton(onClick = { copyText(message.content) }) {
                             Text("复制")
                         }
-                        if (sent) TextButton(onClick = { edit(index) }) { Text("编辑") }
-                        TextButton(onClick = { branch(index) }) { Text("分支") }
+                        if (sent && edit != null) TextButton(onClick = { edit(index) }) { Text("编辑") }
+                        if (branch != null) TextButton(onClick = { branch(index) }) { Text("分支") }
                     }
                 }
             }

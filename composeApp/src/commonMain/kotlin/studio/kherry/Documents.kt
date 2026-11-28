@@ -39,9 +39,12 @@ internal fun readOffice(archive: FileSystem, extension: String): String {
     fun xml(path: Path): String {
         val size = archive.metadata(path).size ?: error("无法读取 Office 文档。")
         require(size in 0..remainingBytes) { "Office 文档解包后太大，请拆分文档。" }
-        val data = archive.source(path).buffer().use { source ->
+        val source = archive.source(path).buffer()
+        val data = try {
             require(source.request(size) && !source.request(size + 1)) { "Office 文档内容损坏或过大。" }
             source.readUtf8()
+        } finally {
+            source.close()
         }
         remainingBytes -= size
         return data

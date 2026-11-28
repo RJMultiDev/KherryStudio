@@ -63,7 +63,7 @@ internal suspend fun streamReply(
     provider: ProviderProfile,
     key: String,
     messages: List<Message>,
-    emit: (String) -> Unit,
+    emit: suspend (String) -> Unit,
 ) {
     val endpoint = requireNotNull(apiEndpoint(provider.endpoint)) {
         "请输入 HTTPS 或局域网 HTTP API 根地址。"
@@ -141,7 +141,7 @@ internal suspend fun streamReply(
 }
 
 /** Reads SSE data fields, allowing comments and multiple data lines per event. */
-internal suspend fun readEventData(readLine: suspend () -> String?, receive: (String) -> Boolean) {
+internal suspend fun readEventData(readLine: suspend () -> String?, receive: suspend (String) -> Boolean) {
     val fields = mutableListOf<String>()
     while (true) {
         val line = readLine()
