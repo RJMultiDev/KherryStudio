@@ -68,7 +68,8 @@ jobs:
           if-no-files-found: error
 
   ios:
-    runs-on: macos-15
+    # Kotlin/Native's Release linker needs the standard Intel runner's larger memory budget.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -83,6 +84,9 @@ jobs:
           xcodegen generate
       - name: Archive iOS device Release
         working-directory: iosApp
+        env:
+          GRADLE_OPTS: >-
+            -Dorg.gradle.jvmargs="-Xmx9g -Dfile.encoding=UTF-8" -Dorg.gradle.workers.max=2
         run: |
           xcodebuild -project KherryStudio.xcodeproj -scheme KherryStudio \
             -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
