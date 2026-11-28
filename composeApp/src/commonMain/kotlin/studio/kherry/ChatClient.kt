@@ -1,5 +1,12 @@
 package studio.kherry
 
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import io.ktor.utils.io.*
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 internal data class Provider(
@@ -8,14 +15,32 @@ internal data class Provider(
     val key: String = "",
 )
 
-internal data class Message(val role: String, val content: String)
+@Serializable
+internal data class Message(val role: String, val content: String, val incomplete: Boolean = false)
 
-internal suspend fun complete(provider: Provider, messages: List<Message>): String {
-    val endpoint = provider.endpoint.trim().trimEnd('/')
-    require(endpoint.startsWith("https://")) { "服务地址必须使用 HTTPS。" }
+internal expect fun createHttpClient(): HttpClient
+
+internal fun io.ktor.client.HttpClientConfig<*>.configureChatHttp() {
+    followRedirects = false
+    install(HttpTimeout) {
+        connectTimeoutMillis = 20_000
+        socketTimeoutMillis = 120_000
+    }
+}
+
+private val client by lazy { createHttpClient() }
+
+internal suspend fun streamReply(provider: Provider, messages: List<Message>, emit: (String) -> Unit) {
+    val endpoint = Url(provider.endpoint.trim().trimEnd('/'))
+    require(endpoint.protocol == URLProtocol.HTTPS && endpoint.host.isNotEmpty() &&
+        endpoint.user == null && endpoint.password == null &&
+        endpoint.parameters.isEmpty() && endpoint.fragment.isEmpty()) {
+        "请输入不含凭据、查询参数或片段的 HTTPS API 根地址。"
+    }
     require(provider.model.isNotBlank()) { "请填写模型 ID。" }
     val payload = buildJsonObject {
         put("model", provider.model.trim())
+        put("stream", true)
         putJsonArray("messages") {
             messages.forEach { message ->
                 addJsonObject {
@@ -25,15 +50,75 @@ internal suspend fun complete(provider: Provider, messages: List<Message>): Stri
             }
         }
     }
-    val (status, body) = postJson("$endpoint/chat/completions", provider.key.trim(), payload.toString())
-    val response = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-    if (status !in 200..299) {
-        val message = ((response?.get("error") as? JsonObject)?.get("message") as? JsonPrimitive)?.contentOrNull
-        error(message ?: "请求失败（HTTP $status）。")
+
+    client.preparePost(endpoint.toString().trimEnd('/') + "/chat/completions") {
+        contentType(ContentType.Application.Json)
+        accept(ContentType.Text.EventStream)
+        if (provider.key.isNotBlank()) bearerAuth(provider.key.trim())
+        setBody(payload.toString())
+    }.execute { response ->
+        if (!response.status.isSuccess()) {
+            val details = parseObject(response.bodyAsText())?.errorMessage()
+            error(details ?: "请求失败（HTTP ${response.status.value}）。")
+        }
+
+        if (response.contentType()?.match(ContentType.Application.Json) == true) {
+            // Some compatible gateways return a full JSON response even with stream enabled.
+            val data = parseObject(response.bodyAsText())
+            data?.errorMessage()?.let { error(it) }
+            val choice = data?.firstChoice()
+            val text = (choice?.get("message") as? JsonObject)?.text("content")
+            emit(text?.takeIf { it.isNotBlank() } ?: error("服务未返回文本回复。"))
+            return@execute
+        }
+
+        val channel = response.bodyAsChannel()
+        var receivedText = false
+        var finished = false
+        readEventData({ channel.readLine() }) { event ->
+            if (event == "[DONE]") {
+                finished = true
+                return@readEventData false
+            }
+            val data = parseObject(event) ?: error("服务返回了无法解析的流式数据。")
+            data.errorMessage()?.let { error(it) }
+            val choice = data.firstChoice()
+            if (choice?.text("finish_reason") != null) finished = true
+            val text = (choice?.get("delta") as? JsonObject)?.text("content")
+            if (!text.isNullOrEmpty()) {
+                if (text.isNotBlank()) receivedText = true
+                emit(text)
+            }
+            true
+        }
+        check(finished) { "回复连接提前断开。" }
+        check(receivedText) { "服务未返回文本回复。" }
     }
-    val choice = (response?.get("choices") as? JsonArray)?.firstOrNull() as? JsonObject
-    val content = ((choice?.get("message") as? JsonObject)?.get("content") as? JsonPrimitive)?.contentOrNull
-    return content?.takeIf { it.isNotBlank() } ?: error("服务未返回文本回复。")
 }
 
-internal expect suspend fun postJson(url: String, key: String, body: String): Pair<Int, String>
+/** Reads SSE data fields, allowing comments and multiple data lines per event. */
+internal suspend fun readEventData(readLine: suspend () -> String?, receive: (String) -> Boolean) {
+    val fields = mutableListOf<String>()
+    while (true) {
+        val line = readLine()
+        if (line == null || line.isEmpty()) {
+            if (fields.isNotEmpty() && !receive(fields.joinToString("\n"))) return
+            fields.clear()
+            if (line == null) return
+        } else if (line == "data" || line.startsWith("data:")) {
+            fields.add(line.substringAfter(':', "").removePrefix(" "))
+        }
+    }
+}
+
+private fun parseObject(text: String) = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+
+private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+
+private fun JsonObject.errorMessage() = (get("error") as? JsonObject)?.text("message")
+
+private fun JsonObject.firstChoice(): JsonObject? {
+    val choices = (get("choices") as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+    return choices.firstOrNull { (it["index"] as? JsonPrimitive)?.intOrNull == 0 }
+        ?: choices.firstOrNull { "index" !in it }
+}

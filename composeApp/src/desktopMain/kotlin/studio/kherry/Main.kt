@@ -4,13 +4,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.java.Java
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 fun main() = application {
     Window(
@@ -22,17 +21,33 @@ fun main() = application {
     }
 }
 
-private val client = HttpClient.newBuilder()
-    .connectTimeout(Duration.ofSeconds(20))
-    .build()
+internal actual fun createHttpClient() = HttpClient(Java) { configureChatHttp() }
 
-internal actual suspend fun postJson(url: String, key: String, body: String): Pair<Int, String> =
-    runInterruptible(Dispatchers.IO) {
-        val request = HttpRequest.newBuilder(URI.create(url))
-            .timeout(Duration.ofSeconds(120))
-            .header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body))
-        if (key.isNotBlank()) request.header("Authorization", "Bearer $key")
-        val response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
-        response.statusCode() to response.body()
+private val studioDirectory: Path by lazy {
+    val home = Path.of(System.getProperty("user.home"))
+    val root = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let(Path::of)
+            ?: home.resolve("AppData/Local")
+    } else {
+        System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() }?.let(Path::of)
+            ?.takeIf { it.isAbsolute } ?: home.resolve(".local/share")
     }
+    root.resolve("KherryStudio")
+}
+
+internal actual fun readStudioFile(): String? = try {
+    Files.readString(studioDirectory.resolve("studio.json"))
+} catch (_: NoSuchFileException) {
+    null
+}
+
+internal actual fun writeStudioFile(contents: String) {
+    Files.createDirectories(studioDirectory)
+    val temporary = Files.createTempFile(studioDirectory, "studio-", ".tmp")
+    try {
+        Files.writeString(temporary, contents)
+        Files.move(temporary, studioDirectory.resolve("studio.json"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        Files.deleteIfExists(temporary)
+    }
+}

@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -24,11 +25,17 @@ kotlin {
             implementation(libs.compose.multiplatform.material3)
             implementation(libs.coroutines.core)
             implementation(libs.serialization.json)
+            implementation(libs.ktor.client.core)
+            implementation(libs.markdown.m3)
+        }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
         }
         named("desktopMain") {
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.coroutines.swing)
+                implementation(libs.ktor.client.java)
             }
         }
     }

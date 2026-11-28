@@ -1,6 +1,8 @@
 package studio.kherry
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,58 +19,148 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import com.mikepenz.markdown.m3.Markdown
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
-private class Conversation(val id: Int) {
-    val messages = mutableStateListOf<Message>()
-    var title by mutableStateOf("新对话")
-    var loading by mutableStateOf(false)
+private class Conversation(saved: SavedConversation) {
+    val id = saved.id
+    val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
+    var title by mutableStateOf(saved.title)
+    var draft by mutableStateOf(saved.draft)
+    var request by mutableStateOf<Job?>(null)
     var error by mutableStateOf<String?>(null)
-    var draft by mutableStateOf("")
+
+    fun snapshot() = SavedConversation(id, title, draft, messages.toList())
 }
 
 @Composable
 internal fun Studio() {
-    val conversations = remember { mutableStateListOf(Conversation(0)) }
-    var nextId by remember { mutableStateOf(1) }
-    var active by remember { mutableStateOf(conversations.first()) }
+    var loaded by remember { mutableStateOf<SavedStudio?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var loadAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(loadAttempt) {
+        loadError = null
+        try {
+            loaded = loadStudio()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            loadError = error.message ?: "无法读取对话。"
+        }
+    }
+
+    val data = loaded
+    if (data == null) {
+        MaterialTheme {
+            Surface(Modifier.fillMaxSize()) {
+                Box(Modifier.safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
+                    val error = loadError
+                    if (error == null) {
+                        CircularProgressIndicator()
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("无法载入本地对话。\n$error")
+                            TextButton(onClick = { loadAttempt++ }) { Text("重试") }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    ChatStudio(data)
+}
+
+@Composable
+private fun ChatStudio(initial: SavedStudio) {
+    val conversations = remember {
+        mutableStateListOf<Conversation>().apply {
+            addAll(initial.conversations.ifEmpty { listOf(SavedConversation(0)) }.map(::Conversation))
+        }
+    }
+    var nextId by remember { mutableIntStateOf(conversations.maxOf { it.id } + 1) }
+    var active by remember {
+        mutableStateOf(conversations.firstOrNull { it.id == initial.activeId } ?: conversations.first())
+    }
     var provider by remember { mutableStateOf(Provider()) }
     var showSettings by remember { mutableStateOf(false) }
     var showConversations by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf(false) }
+    var saveAttempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(saveAttempt) {
+        snapshotFlow { SavedStudio(conversations.map { it.snapshot() }, active.id) }
+            .conflate()
+            .collect { snapshot ->
+                try {
+                    saveStudio(snapshot)
+                    saveError = false
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    saveError = true
+                }
+                delay(200)
+            }
+    }
+
     fun newConversation() {
-        active = Conversation(nextId++)
+        active = Conversation(SavedConversation(nextId++))
         conversations.add(0, active)
         showConversations = false
+    }
+
+    fun requestReply(chat: Conversation) {
+        val selectedProvider = provider
+        val history = chat.messages.filterNot { it.incomplete }
+        chat.error = null
+        chat.request = scope.launch(start = CoroutineStart.LAZY) {
+            val reply = StringBuilder()
+            try {
+                streamReply(selectedProvider, history) { delta ->
+                    val firstDelta = reply.isEmpty()
+                    reply.append(delta)
+                    val partial = Message("assistant", reply.toString(), incomplete = true)
+                    if (firstDelta) chat.messages.add(partial)
+                    else chat.messages[chat.messages.lastIndex] = partial
+                }
+                if (reply.isNotEmpty()) {
+                    chat.messages[chat.messages.lastIndex] = Message("assistant", reply.toString())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                chat.error = error.message ?: "请求失败。"
+            } finally {
+                chat.request = null
+            }
+        }
+        chat.request?.start()
     }
 
     fun send() {
         val chat = active
         val prompt = chat.draft.trim()
-        if (chat.loading || prompt.isEmpty()) return
-        val selectedProvider = provider
+        if (chat.request != null || prompt.isEmpty()) return
         chat.draft = ""
-        chat.error = null
         if (chat.messages.isEmpty()) chat.title = prompt.take(32)
         chat.messages.add(Message("user", prompt))
-        val history = chat.messages.toList()
-        chat.loading = true
-        scope.launch {
-            try {
-                chat.messages.add(Message("assistant", complete(selectedProvider, history)))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                chat.messages.removeAt(chat.messages.lastIndex)
-                if (chat.messages.isEmpty()) chat.title = "新对话"
-                chat.draft = prompt
-                chat.error = error.message ?: "请求失败。"
-            } finally {
-                chat.loading = false
-            }
-        }
+        requestReply(chat)
+    }
+
+    fun retry() {
+        val chat = active
+        if (chat.request != null) return
+        if (chat.messages.lastOrNull()?.incomplete == true) chat.messages.removeAt(chat.messages.lastIndex)
+        if (chat.messages.lastOrNull()?.role == "user") requestReply(chat)
     }
 
     MaterialTheme(
@@ -110,11 +202,21 @@ internal fun Studio() {
                             }
                         }
                         HorizontalDivider()
+                        if (saveError) {
+                            TextButton(onClick = { saveAttempt++ }) { Text("保存对话失败，点此重试") }
+                        }
                         key(active.id) {
                             MessageList(active, Modifier.weight(1f).fillMaxWidth())
                         }
                         active.error?.let {
                             Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
+                        }
+                        val requesting = active.request != null
+                        val last = active.messages.lastOrNull()
+                        if (!requesting && (last?.role == "user" || last?.incomplete == true)) {
+                            TextButton(onClick = ::retry, modifier = Modifier.padding(horizontal = 16.dp)) {
+                                Text("重新生成")
+                            }
                         }
                         Row(
                             Modifier.fillMaxWidth().padding(16.dp),
@@ -127,13 +229,15 @@ internal fun Studio() {
                                 modifier = Modifier.weight(1f),
                                 placeholder = { Text("输入消息") },
                                 maxLines = 5,
-                                enabled = !active.loading,
+                                enabled = !requesting,
                                 shape = RoundedCornerShape(16.dp),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(onSend = { send() }),
                             )
-                            Button(onClick = ::send, enabled = !active.loading && active.draft.isNotBlank()) {
-                                Text("发送")
+                            if (requesting) {
+                                OutlinedButton(onClick = { active.request?.cancel() }) { Text("停止") }
+                            } else {
+                                Button(onClick = ::send, enabled = active.draft.isNotBlank()) { Text("发送") }
                             }
                         }
                     }
@@ -196,8 +300,27 @@ private fun MessageList(chat: Conversation, modifier: Modifier) {
         return
     }
     val state = rememberLazyListState()
-    LaunchedEffect(chat.messages.size, chat.loading) {
-        state.scrollToItem(chat.messages.lastIndex + if (chat.loading) 1 else 0)
+    val waiting = chat.request != null && chat.messages.lastOrNull()?.role == "user"
+    val tail = chat.messages.lastOrNull()
+    LaunchedEffect(chat.messages.size, waiting) {
+        state.scrollToItem(chat.messages.lastIndex + if (waiting) 1 else 0)
+        state.scrollBy(Float.MAX_VALUE)
+    }
+    LaunchedEffect(tail?.content?.length) {
+        if (chat.request != null && state.layoutInfo.visibleItemsInfo.lastOrNull()?.index == chat.messages.lastIndex) {
+            withFrameNanos { }
+            state.scrollBy(Float.MAX_VALUE)
+        }
+    }
+    val uriHandler = LocalUriHandler.current
+    val webLinks = remember(uriHandler) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                if (uri.startsWith("https://", ignoreCase = true) || uri.startsWith("http://", ignoreCase = true)) {
+                    runCatching { uriHandler.openUri(uri) }
+                }
+            }
+        }
     }
     LazyColumn(
         modifier,
@@ -209,7 +332,11 @@ private fun MessageList(chat: Conversation, modifier: Modifier) {
             val sent = message.role == "user"
             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (sent) Alignment.End else Alignment.Start) {
                 Text(
-                    if (sent) "你" else "助手",
+                    when {
+                        sent -> "你"
+                        message.incomplete -> "助手 · 未完成"
+                        else -> "助手"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
@@ -218,13 +345,17 @@ private fun MessageList(chat: Conversation, modifier: Modifier) {
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.widthIn(max = 720.dp),
                 ) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(message.content, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        CompositionLocalProvider(LocalUriHandler provides webLinks) {
+                            SelectionContainer {
+                                if (sent) Text(message.content) else Markdown(message.content)
+                            }
+                        }
                     }
                 }
             }
         }
-        if (chat.loading) item { Text("正在等待回复…") }
+        if (waiting) item { Text("正在等待回复…") }
     }
 }
 
