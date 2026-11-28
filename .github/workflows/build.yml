@@ -46,10 +46,18 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: "platforms;android-37.1 build-tools;37.0.0"
       - name: Build Android APK
         run: ./gradlew :androidApp:assembleDebug
+      - name: Verify APK signature and manifest
+        run: |
+          sdk_bin="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path missing}}/build-tools/37.0.0"
+          apk="androidApp/build/outputs/apk/debug/androidApp-debug.apk"
+          "$sdk_bin/apksigner" verify --verbose "$apk"
+          "$sdk_bin/aapt" dump badging "$apk" | sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p'
       - uses: actions/upload-artifact@v4
         with:
           name: KherryStudio-Android
