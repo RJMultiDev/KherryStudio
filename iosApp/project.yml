@@ -1,0 +1,24 @@
+name: KherryStudio
+options:
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  KherryStudio:
+    type: application
+    platform: iOS
+    sources:
+      - KherryStudioApp.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rjmultidev.kherrystudio
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        FRAMEWORK_SEARCH_PATHS: "$(inherited) $(SRCROOT)/../composeApp/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: "$(inherited) -framework KherryKit"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    preBuildScripts:
+      - name: Build Kotlin framework
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :composeApp:embedAndSignAppleFrameworkForXcode
