@@ -30,8 +30,9 @@ kotlin {
     android {
         namespace = "studio.kherry.shared"
         compileSdk {
-            version = release(37) { minorApiLevel = 1 }
+            version = release(37) { minorApiLevel = 0 }
         }
+        buildToolsVersion = "37.0.0"
         minSdk = 26
         androidResources.enable = true
         compilerOptions.jvmTarget.set(JvmTarget.JVM_17)

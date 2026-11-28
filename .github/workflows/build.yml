@@ -49,7 +49,7 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4.0.4
         with:
-          packages: "platforms;android-37.1 build-tools;37.0.0"
+          packages: "platforms;android-37.0 build-tools;37.0.0"
       - name: Build Android APK
         run: ./gradlew :androidApp:assembleDebug
       - name: Verify APK signature and manifest
@@ -57,7 +57,10 @@ jobs:
           sdk_bin="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path missing}}/build-tools/37.0.0"
           apk="androidApp/build/outputs/apk/debug/androidApp-debug.apk"
           "$sdk_bin/apksigner" verify --verbose "$apk"
-          "$sdk_bin/aapt" dump badging "$apk" | sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p'
+          "$sdk_bin/zipalign" -c -P 16 4 "$apk"
+          badging=$("$sdk_bin/aapt" dump badging "$apk")
+          printf '%s\n' "$badging" | sed -n '/^package:/p; /^sdkVersion:/p; /^targetSdkVersion:/p; /^native-code:/p'
+          [[ "$badging" == *"compileSdkVersion='37'"* && "$badging" == *"targetSdkVersion:'37'"* ]]
       - uses: actions/upload-artifact@v4
         with:
           name: KherryStudio-Android
@@ -78,18 +81,27 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
-      - name: Build iOS simulator app
+      - name: Archive iOS device Release
         working-directory: iosApp
         run: |
-          set -o pipefail
           xcodebuild -project KherryStudio.xcodeproj -scheme KherryStudio \
-            -configuration Debug -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO ARCHS=arm64 build
-      - name: Archive app
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/KherryStudio.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 archive
+      - name: Verify device binary and package IPA
         working-directory: iosApp
-        run: ditto -c -k --keepParent DerivedData/Build/Products/Debug-iphonesimulator/KherryStudio.app KherryStudio-iOS-Simulator.zip
+        run: |
+          app="$RUNNER_TEMP/KherryStudio.xcarchive/Products/Applications/KherryStudio.app"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")
+          [[ $(lipo -archs "$app/$executable") == arm64 ]]
+          [[ $(/usr/libexec/PlistBuddy -c 'Print CFBundleSupportedPlatforms:0' "$app/Info.plist") == iPhoneOS ]]
+          xcrun vtool -show-build "$app/$executable" | grep -E '^[[:space:]]*platform IOS[[:space:]]*$'
+          staging=$(mktemp -d "$RUNNER_TEMP/kherry-ipa.XXXXXX")
+          ditto "$app" "$staging/Payload/KherryStudio.app"
+          ditto -c -k --keepParent "$staging/Payload" KherryStudio-iOS-Release-Unsigned.ipa
+          unzip -tq KherryStudio-iOS-Release-Unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: KherryStudio-iOS-Simulator
-          path: iosApp/KherryStudio-iOS-Simulator.zip
+          name: KherryStudio-iOS-Release-Unsigned
+          path: iosApp/KherryStudio-iOS-Release-Unsigned.ipa
           if-no-files-found: error

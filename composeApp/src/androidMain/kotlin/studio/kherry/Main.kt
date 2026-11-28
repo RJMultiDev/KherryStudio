@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.Lifecycle
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -27,6 +28,9 @@ import io.github.vinceglb.filekit.dialogs.init
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.lang.ref.WeakReference
@@ -39,11 +43,18 @@ private var activityReference = WeakReference<StudioActivity>(null)
 
 class StudioActivity : ComponentActivity() {
     private var microphonePermission: CancellableContinuation<Boolean>? = null
+    private var localNetworkPermission: CompletableDeferred<Boolean>? = null
 
     private val requestMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val pending = microphonePermission
         microphonePermission = null
         pending?.resume(granted)
+    }
+
+    private val requestLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val pending = localNetworkPermission
+        localNetworkPermission = null
+        pending?.complete(granted)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +78,25 @@ class StudioActivity : ComponentActivity() {
             activityReference.clear()
             microphonePermission?.cancel()
         }
+        localNetworkPermission?.complete(false)
+        localNetworkPermission = null
         super.onDestroy()
+    }
+
+    internal suspend fun requestLocalNetworkPermission(): Boolean {
+        if (checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return true
+        localNetworkPermission?.let { return it.await() }
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
+
+        val pending = CompletableDeferred<Boolean>()
+        localNetworkPermission = pending
+        try {
+            requestLocalNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        } catch (failure: IllegalStateException) {
+            localNetworkPermission = null
+            pending.complete(false)
+        }
+        return pending.await()
     }
 
     internal suspend fun requestRecordingPermission(): Boolean {
@@ -86,8 +115,13 @@ class StudioActivity : ComponentActivity() {
 internal suspend fun mayRecordAudio(): Boolean =
     activityReference.get()?.requestRecordingPermission() == true
 
+internal suspend fun mayAccessLocalNetwork(): Boolean = withContext(Dispatchers.Main.immediate) {
+    activityReference.get()?.requestLocalNetworkPermission() == true
+}
+
 internal actual fun createHttpClient(): HttpClient = HttpClient(OkHttp) {
     configureChatHttp()
+    install(LocalNetworkPermission)
     engine {
         config {
             followRedirects(false)

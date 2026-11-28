@@ -6,13 +6,15 @@ android {
     namespace = "dev.rjmultidev.kherrystudio"
 
     compileSdk {
-        version = release(37) { minorApiLevel = 1 }
+        version = release(37) { minorApiLevel = 0 }
     }
+
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "dev.rjmultidev.kherrystudio"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
     }

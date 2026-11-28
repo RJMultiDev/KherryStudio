@@ -26,13 +26,15 @@ Room KMP 使用打包的 SQLite 驱动，自动升级已有数据库或首次导
 
 ## 开发与构建
 
-使用 JDK 21。Gradle Wrapper 及用于本项目的 Kotlin、Compose、Material 3 和协程版本与 `Orbit-new` 一致。
+使用 JDK 21 和 Gradle Wrapper 9.6.1。Gradle Wrapper 及用于本项目的 Kotlin、Compose、Material 3 和协程版本与 `Orbit-new` 一致。
 
 - 桌面运行：`./gradlew :composeApp:run`（Windows 可使用 `gradlew.bat`）。
 - 桌面测试：`./gradlew :composeApp:desktopTest`。
 - Linux 安装包：在 Linux 上安装 `fakeroot` 后运行 `./gradlew :composeApp:packageDeb`。
 - Windows 安装包：在 Windows 上运行 `gradlew.bat :composeApp:packageMsi`，需要 WiX 3。
-- Android（8.0 及以上）：设置 Android SDK 路径并安装平台 37.1 后运行 `./gradlew :androidApp:assembleDebug`。APK 位于 `androidApp/build/outputs/apk/debug/`，可用 `adb install -r` 安装。
-- iOS：在 macOS 上安装 Xcode 和 XcodeGen 后，进入 `iosApp` 运行 `xcodegen generate`，用 Xcode 打开生成的项目，选择模拟器运行。
+- Android（8.0 及以上）：设置 Android SDK 路径并安装 SDK 平台 37.0 和 Build Tools 37.0.0 后运行 `./gradlew :androidApp:assembleDebug`。APK 位于 `androidApp/build/outputs/apk/debug/`，可用 `adb install -r` 安装。
+- iOS：在 macOS 上安装 Xcode 和 XcodeGen 后，进入 `iosApp` 运行 `xcodegen generate`，用 Xcode 打开生成的项目并选择连接的 iPhone。真机安装需要配置 Apple 签名。
 
-GitHub Actions 上传 Android Debug APK、Windows MSI、Linux DEB 和 iOS ARM64 模拟器应用。iOS 真机分发需要 Apple 签名配置。
+Android 的目标 API 为 37（Android 17）。连接局域网模型时，Android 17 可能会要求授予本地网络权限。
+
+GitHub Actions 上传 Android Debug APK、Windows MSI、Linux DEB 和 iOS ARM64 真机 Release IPA。CI 生成的 IPA 未签名，安装前需要为 `dev.rjmultidev.kherrystudio` 配置 Apple 签名和适用的描述文件。
