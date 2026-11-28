@@ -41,7 +41,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "KherryStudio"
             packageVersion = "0.1.0"
-            modules("java.net.http")
+            modules("java.net.http", "jdk.crypto.ec")
         }
     }
 }

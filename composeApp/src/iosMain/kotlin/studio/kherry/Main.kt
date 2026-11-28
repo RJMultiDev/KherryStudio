@@ -16,7 +16,6 @@ internal actual suspend fun postJson(url: String, key: String, body: String): Pa
         requireNotNull(address) { "服务地址无效。" }
         val request = NSMutableURLRequest.requestWithURL(address).apply {
             HTTPMethod = "POST"
-            timeoutInterval = 120.0
             setValue("application/json", forHTTPHeaderField = "Content-Type")
             if (key.isNotBlank()) setValue("Bearer $key", forHTTPHeaderField = "Authorization")
             HTTPBody = NSString.create(string = body).dataUsingEncoding(NSUTF8StringEncoding)
