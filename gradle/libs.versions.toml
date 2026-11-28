@@ -8,7 +8,9 @@ markdown = "0.46.0"
 room = "2.8.5"
 sqlite = "2.7.1"
 ksp = "2.3.14"
+filekit = "0.17.1"
 [libraries]
+filekit-dialogs-compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sqlite" }

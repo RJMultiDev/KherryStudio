@@ -34,3 +34,7 @@ internal actual fun studioDatabaseBuilder(): androidx.room.RoomDatabase.Builder<
         StudioDatabaseConstructor.initialize()
     }
 }
+
+internal actual fun copyText(text: String) {
+    platform.UIKit.UIPasteboard.generalPasteboard.string = text
+}

@@ -9,14 +9,28 @@ internal data class ProviderProfile(
     val endpoint: String,
     val model: String,
     val models: List<String> = listOf(model),
+    val protocol: ProviderProtocol = ProviderProtocol.OPENAI,
 )
 
-internal enum class ProviderPreset(val title: String, val endpoint: String, val suggestedModel: String) {
+@Serializable
+internal enum class ProviderProtocol(val label: String) {
+    OPENAI("OpenAI 兼容"), ANTHROPIC("Anthropic Messages"),
+}
+
+internal enum class ProviderPreset(
+    val title: String,
+    val endpoint: String,
+    val suggestedModel: String,
+    val protocol: ProviderProtocol = ProviderProtocol.OPENAI,
+) {
     OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+    ANTHROPIC("Anthropic", "https://api.anthropic.com/v1", "claude-sonnet-4-6", ProviderProtocol.ANTHROPIC),
+    OLLAMA("Ollama", "http://localhost:11434/v1", "llama3.2"),
+    LM_STUDIO("LM Studio", "http://localhost:1234/v1", ""),
     DEEPSEEK("DeepSeek", "https://api.deepseek.com", "deepseek-flash"),
     GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     CUSTOM("自定义", "", "");
 
-    fun profile(id: Int) = ProviderProfile(id, title, endpoint, suggestedModel)
+    fun profile(id: Int) = ProviderProfile(id, title, endpoint, suggestedModel, protocol = protocol)
 }

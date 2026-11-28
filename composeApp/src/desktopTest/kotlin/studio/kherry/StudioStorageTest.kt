@@ -1,6 +1,11 @@
 package studio.kherry
 
 import androidx.room.Room
+import androidx.sqlite.execSQL
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
@@ -76,3 +81,57 @@ private inline fun <T> StudioDatabase.use(block: (StudioDatabase) -> T): T =
     } finally {
         close()
     }
+
+class WorkspaceMigrationTest {
+    @Test
+    fun upgradesRoomVersion1AndRetainsChatAndProvider() = runBlocking {
+        val directory = Files.createTempDirectory("kherry-v1-db")
+        val file = directory.resolve("studio.db")
+        val driver = BundledSQLiteDriver()
+        val schemaText = checkNotNull(javaClass.getResourceAsStream("/studio.kherry.StudioDatabase/1.json"))
+            .bufferedReader().use { it.readText() }
+        val database = Json.parseToJsonElement(schemaText).jsonObject.getValue("database").jsonObject
+        try {
+            driver.open(file.toString()).use { connection ->
+                database.getValue("entities").jsonArray.forEach { entity ->
+                    val table = entity.jsonObject.getValue("tableName").jsonPrimitive.content
+                    val sql = entity.jsonObject.getValue("createSql").jsonPrimitive.content
+                    connection.execSQL(sql.replace("\${TABLE_NAME}", table))
+                }
+                database.getValue("setupQueries").jsonArray.forEach { query ->
+                    connection.execSQL(query.jsonPrimitive.content)
+                }
+                connection.execSQL("PRAGMA user_version = 1")
+                connection.execSQL("INSERT INTO conversations VALUES (9, 0, 'Existing chat', 'draft')")
+                connection.execSQL("INSERT INTO messages VALUES (9, 0, 'user', 'hello', 0)")
+                connection.execSQL("INSERT INTO providers VALUES (6, 0, 'Existing service', 'https://example.com/v1', 'test', NULL)")
+                connection.execSQL("INSERT INTO provider_models VALUES (6, 0, 'test')")
+                connection.execSQL("INSERT INTO studio_settings VALUES (0, 9, 6, 'SYSTEM', '')")
+            }
+
+            Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
+                .addMigrations(studioMigration1To2).build().use { upgraded ->
+                    val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
+                    val loaded = storage.load()
+                    assertEquals("hello", loaded.conversations.single().messages.single().content)
+                    assertEquals(false, loaded.conversations.single().pinned)
+                    assertEquals(ProviderProtocol.OPENAI, loaded.providers.single().protocol)
+                    val saved = loaded.copy(library = listOf(LibraryItem("note", LibraryKind.NOTE, "Title", "Body")))
+                    storage.save(saved)
+                    assertEquals(saved, upgraded.studioDao().load())
+                }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun backupExcludesApiKeysAndPreservesLibrary() {
+        val workspace = SavedStudio(savedKeys = mapOf(0 to "private"),
+            library = listOf(LibraryItem("a", LibraryKind.SOURCE, "SQLite", "Room uses SQLite.")))
+        val backup = encodeBackup(workspace)
+        assertTrue("private" !in backup)
+        assertEquals(workspace.copy(savedKeys = emptyMap()), decodeBackup(backup))
+        assertTrue("Room uses SQLite." in relevantPassages("SQLite", workspace.library))
+    }
+}

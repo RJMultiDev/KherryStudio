@@ -6,11 +6,17 @@ import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.utils.io.*
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 @Serializable
-internal data class Message(val role: String, val content: String, val incomplete: Boolean = false)
+internal data class Message(
+    val role: String,
+    val content: String,
+    val incomplete: Boolean = false,
+    val modelLabel: String? = null,
+)
 
 internal expect fun createHttpClient(): HttpClient
 
@@ -26,11 +32,30 @@ private val client by lazy { createHttpClient() }
 
 internal fun apiEndpoint(value: String): Url? {
     val text = value.trim().trimEnd('/')
-    if (!text.startsWith("https://", ignoreCase = true)) return null
+    if (!text.startsWith("https://", true) && !text.startsWith("http://", true)) return null
     val url = runCatching { Url(text) }.getOrNull() ?: return null
     return url.takeIf {
-        it.protocol == URLProtocol.HTTPS && it.host.isNotBlank() &&
+        (it.protocol == URLProtocol.HTTPS || it.isLocalHttp()) && it.host.isNotBlank() &&
             it.user == null && it.password == null && it.parameters.isEmpty() && it.fragment.isEmpty()
+    }
+}
+
+private fun Url.isLocalHttp(): Boolean {
+    if (protocol != URLProtocol.HTTP) return false
+    val hostname = host.removeSurrounding("[", "]").lowercase()
+    if (hostname in setOf("localhost", "::1") || hostname.endsWith(".local")) return true
+    val octets = hostname.split('.').mapNotNull(String::toIntOrNull)
+    if (octets.size != 4 || hostname.count { it == '.' } != 3 || octets.any { it !in 0..255 }) return false
+    return octets[0] == 127 || octets[0] == 10 ||
+        (octets[0] == 192 && octets[1] == 168) || (octets[0] == 172 && octets[1] in 16..31)
+}
+
+private fun HttpRequestBuilder.authorize(provider: ProviderProfile, key: String) {
+    if (provider.protocol == ProviderProtocol.ANTHROPIC) {
+        header("anthropic-version", "2023-06-01")
+        if (key.isNotBlank()) header("x-api-key", key.trim())
+    } else if (key.isNotBlank()) {
+        bearerAuth(key.trim())
     }
 }
 
@@ -41,14 +66,20 @@ internal suspend fun streamReply(
     emit: (String) -> Unit,
 ) {
     val endpoint = requireNotNull(apiEndpoint(provider.endpoint)) {
-        "请输入不含凭据、查询参数或片段的 HTTPS API 根地址。"
+        "请输入 HTTPS 或局域网 HTTP API 根地址。"
     }
     require(provider.model.isNotBlank()) { "请填写模型 ID。" }
+    val anthropic = provider.protocol == ProviderProtocol.ANTHROPIC
     val payload = buildJsonObject {
         put("model", provider.model.trim())
         put("stream", true)
+        if (anthropic) {
+            put("max_tokens", 4096)
+            val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
+            if (system.isNotBlank()) put("system", system)
+        }
         putJsonArray("messages") {
-            messages.forEach { message ->
+            messages.filterNot { anthropic && it.role == "system" }.forEach { message ->
                 addJsonObject {
                     put("role", message.role)
                     put("content", message.content)
@@ -57,10 +88,11 @@ internal suspend fun streamReply(
         }
     }
 
-    client.preparePost(endpoint.toString().trimEnd('/') + "/chat/completions") {
+    val path = if (anthropic) "/messages" else "/chat/completions"
+    client.preparePost(endpoint.toString().trimEnd('/') + path) {
         contentType(ContentType.Application.Json)
         accept(ContentType.Text.EventStream)
-        if (key.isNotBlank()) bearerAuth(key)
+        authorize(provider, key)
         setBody(payload.toString())
     }.execute { response ->
         if (!response.status.isSuccess()) {
@@ -73,7 +105,10 @@ internal suspend fun streamReply(
             val data = parseObject(response.bodyAsText())
             data?.errorMessage()?.let { error(it) }
             val choice = data?.firstChoice()
-            val text = (choice?.get("message") as? JsonObject)?.text("content")
+            val text = if (anthropic) {
+                (data?.get("content") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+                    .filter { it.text("type") == "text" }.mapNotNull { it.text("text") }.joinToString("")
+            } else (choice?.get("message") as? JsonObject)?.text("content")
             emit(text?.takeIf { it.isNotBlank() } ?: error("服务未返回文本回复。"))
             return@execute
         }
@@ -89,8 +124,11 @@ internal suspend fun streamReply(
             val data = parseObject(event) ?: error("服务返回了无法解析的流式数据。")
             data.errorMessage()?.let { error(it) }
             val choice = data.firstChoice()
-            if (choice?.text("finish_reason") != null) finished = true
-            val text = (choice?.get("delta") as? JsonObject)?.text("content")
+            if (choice?.text("finish_reason") != null || data.text("type") == "message_stop") finished = true
+            val text = if (anthropic) {
+                val delta = data["delta"] as? JsonObject
+                if (delta?.text("type") == "text_delta") delta.text("text") else null
+            } else (choice?.get("delta") as? JsonObject)?.text("content")
             if (!text.isNullOrEmpty()) {
                 if (text.isNotBlank()) receivedText = true
                 emit(text)
@@ -129,11 +167,11 @@ private fun JsonObject.firstChoice(): JsonObject? {
         ?: choices.firstOrNull { "index" !in it }
 }
 
-internal suspend fun fetchAvailableModels(endpoint: String, key: String): List<String> {
-    val url = requireNotNull(apiEndpoint(endpoint)) { "请输入有效的 HTTPS API 根地址。" }
+internal suspend fun fetchAvailableModels(provider: ProviderProfile, key: String): List<String> {
+    val url = requireNotNull(apiEndpoint(provider.endpoint)) { "请输入有效的 API 根地址。" }
     val response = client.get(url.toString().trimEnd('/') + "/models") {
         accept(ContentType.Application.Json)
-        if (key.isNotBlank()) bearerAuth(key.trim())
+        authorize(provider, key)
     }
     val data = parseObject(response.bodyAsText())
     if (!response.status.isSuccess()) {
@@ -147,3 +185,29 @@ internal suspend fun fetchAvailableModels(endpoint: String, key: String): List<S
     check(models.isNotEmpty()) { "服务未提供可用模型列表，请手动填写模型 ID。" }
     return models
 }
+
+private fun backupEndpoint(value: String): String {
+    val url = requireNotNull(apiEndpoint(value)) { "请输入有效的 WebDAV 文件 URL。" }
+    require(url.protocol == URLProtocol.HTTPS) { "WebDAV 备份需要 HTTPS。" }
+    return url.toString()
+}
+
+internal suspend fun putWebDavBackup(url: String, user: String, password: String, json: String) {
+    require(json.encodeToByteArray().size.toLong() <= MAX_BACKUP_BYTES) { "备份超过 32 MB。" }
+    val response = client.put(backupEndpoint(url)) {
+        if (user.isNotBlank()) basicAuth(user, password)
+        contentType(ContentType.Application.Json)
+        setBody(json)
+    }
+    check(response.status.isSuccess()) { "上传失败（HTTP ${response.status.value}）。" }
+}
+
+internal suspend fun getWebDavBackup(url: String, user: String, password: String): String =
+    client.prepareGet(backupEndpoint(url)) {
+        if (user.isNotBlank()) basicAuth(user, password)
+    }.execute { response ->
+        check(response.status.isSuccess()) { "下载失败（HTTP ${response.status.value}）。" }
+        val bytes = response.bodyAsChannel().readBuffer(MAX_BACKUP_BYTES + 1).readByteArray()
+        check(bytes.size.toLong() <= MAX_BACKUP_BYTES) { "备份超过 32 MB。" }
+        bytes.decodeToString()
+    }

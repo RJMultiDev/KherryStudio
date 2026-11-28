@@ -53,3 +53,8 @@ internal actual fun studioDatabaseBuilder(): androidx.room.RoomDatabase.Builder<
     Files.createDirectories(studioDirectory)
     return Room.databaseBuilder<StudioDatabase>(studioDirectory.resolve("studio.db").toString())
 }
+
+internal actual fun copyText(text: String) {
+    val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
+    clipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
+}

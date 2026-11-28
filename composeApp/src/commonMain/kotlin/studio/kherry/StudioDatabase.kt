@@ -1,6 +1,9 @@
 package studio.kherry
 
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -11,6 +14,7 @@ internal data class ConversationRow(
     val position: Int,
     val title: String,
     val draft: String,
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean,
 )
 
 @Entity(
@@ -31,6 +35,7 @@ internal data class MessageRow(
     val role: String,
     val content: String,
     val incomplete: Boolean,
+    val modelLabel: String?,
 )
 
 @Entity(tableName = "providers")
@@ -41,6 +46,7 @@ internal data class ProviderRow(
     val endpoint: String,
     val model: String,
     val savedKey: String?,
+    @ColumnInfo(defaultValue = "'OPENAI'") val protocol: String,
 )
 
 @Entity(
@@ -66,6 +72,14 @@ internal data class StudioSettingsRow(
     val systemPrompt: String,
 )
 
+@Entity(tableName = "library_items")
+internal data class LibraryRow(
+    @PrimaryKey val id: String,
+    val kind: String,
+    val title: String,
+    val body: String,
+)
+
 @Dao
 internal abstract class StudioDao {
     @Query("SELECT * FROM studio_settings WHERE id = 0")
@@ -82,6 +96,15 @@ internal abstract class StudioDao {
 
     @Query("SELECT * FROM provider_models ORDER BY providerId, position")
     abstract suspend fun providerModels(): List<ProviderModelRow>
+
+    @Query("SELECT * FROM library_items")
+    abstract suspend fun library(): List<LibraryRow>
+
+    @Upsert
+    abstract suspend fun putLibrary(items: List<LibraryRow>)
+
+    @Query("DELETE FROM library_items WHERE id = :id")
+    abstract suspend fun deleteLibraryItem(id: String)
 
     @Upsert
     abstract suspend fun putSettings(settings: StudioSettingsRow)
@@ -122,7 +145,8 @@ internal abstract class StudioDao {
                     chat.id,
                     chat.title,
                     chat.draft,
-                    allMessages[chat.id].orEmpty().map { Message(it.role, it.content, it.incomplete) },
+                    allMessages[chat.id].orEmpty().map { Message(it.role, it.content, it.incomplete, it.modelLabel) },
+                    chat.pinned,
                 )
             },
             activeId = settings.activeId,
@@ -133,6 +157,7 @@ internal abstract class StudioDao {
                     provider.endpoint,
                     provider.model,
                     allModels[provider.id].orEmpty().map { it.model },
+                    ProviderProtocol.entries.firstOrNull { it.name == provider.protocol } ?: ProviderProtocol.OPENAI,
                 )
             },
             providerId = settings.providerId,
@@ -143,6 +168,11 @@ internal abstract class StudioDao {
                 theme = StudioTheme.entries.firstOrNull { it.name == settings.theme } ?: StudioTheme.SYSTEM,
                 systemPrompt = settings.systemPrompt,
             ),
+            library = library().mapNotNull { row ->
+                LibraryKind.entries.firstOrNull { it.name == row.kind }?.let { kind ->
+                    LibraryItem(row.id, kind, row.title, row.body)
+                }
+            }.sortedBy { it.title },
         )
     }
 
@@ -154,14 +184,14 @@ internal abstract class StudioDao {
         oldChats.filter { it.id !in currentChatIds }.forEach { deleteConversation(it.id) }
         studio.conversations.forEachIndexed { index, chat ->
             val old = chatsById[chat.id]
-            if (old == null || old.index != index || old.value.title != chat.title || old.value.draft != chat.draft) {
-                putConversation(ConversationRow(chat.id, index, chat.title, chat.draft))
+            if (old == null || old.index != index || old.value.title != chat.title || old.value.draft != chat.draft || old.value.pinned != chat.pinned) {
+                putConversation(ConversationRow(chat.id, index, chat.title, chat.draft, chat.pinned))
             }
             val previousMessages = old?.value?.messages.orEmpty()
             if (previousMessages.size > chat.messages.size) trimMessages(chat.id, chat.messages.size)
             val changed = chat.messages.mapIndexedNotNull { position, message ->
                 if (message == previousMessages.getOrNull(position)) null
-                else MessageRow(chat.id, position, message.role, message.content, message.incomplete)
+                else MessageRow(chat.id, position, message.role, message.content, message.incomplete, message.modelLabel)
             }
             if (changed.isNotEmpty()) putMessages(changed)
         }
@@ -174,7 +204,7 @@ internal abstract class StudioDao {
             val old = providersById[provider.id]
             val savedKey = studio.savedKeys[provider.id]
             if (old?.value != provider || old.index != index || savedKey != previous?.savedKeys?.get(provider.id)) {
-                putProvider(ProviderRow(provider.id, index, provider.name, provider.endpoint, provider.model, savedKey))
+                putProvider(ProviderRow(provider.id, index, provider.name, provider.endpoint, provider.model, savedKey, provider.protocol.name))
             }
             val previousModels = old?.value?.models.orEmpty()
             if (previousModels.size > provider.models.size) trimModels(provider.id, provider.models.size)
@@ -183,6 +213,13 @@ internal abstract class StudioDao {
             }
             if (changed.isNotEmpty()) putModels(changed)
         }
+
+        val previousLibrary = previous?.library.orEmpty().associateBy { it.id }
+        val libraryIds = studio.library.map { it.id }.toSet()
+        previousLibrary.keys.filterNot { it in libraryIds }.forEach { deleteLibraryItem(it) }
+        val changedItems = studio.library.filter { it != previousLibrary[it.id] }
+            .map { LibraryRow(it.id, it.kind.name, it.title, it.body) }
+        if (changedItems.isNotEmpty()) putLibrary(changedItems)
 
         if (previous == null || previous.activeId != studio.activeId || previous.providerId != studio.providerId ||
             previous.preferences != studio.preferences
@@ -200,8 +237,8 @@ internal abstract class StudioDao {
 }
 
 @Database(
-    entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class],
-    version = 1,
+    entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class],
+    version = 2,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -215,7 +252,19 @@ internal expect object StudioDatabaseConstructor : RoomDatabaseConstructor<Studi
 
 internal expect fun studioDatabaseBuilder(): RoomDatabase.Builder<StudioDatabase>
 
+internal val studioMigration1To2 = object : Migration(1, 2) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL("ALTER TABLE messages ADD COLUMN modelLabel TEXT")
+        connection.execSQL("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'OPENAI'")
+        connection.execSQL(
+            "CREATE TABLE library_items (id TEXT NOT NULL PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL)",
+        )
+    }
+}
+
 internal fun openStudioDatabase() = studioDatabaseBuilder()
+    .addMigrations(studioMigration1To2)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

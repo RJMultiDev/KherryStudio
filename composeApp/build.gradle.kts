@@ -31,11 +31,13 @@ kotlin {
             implementation(libs.markdown.m3)
             implementation(libs.room.runtime)
             implementation(libs.sqlite.bundled)
+            implementation(libs.filekit.dialogs.compose)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }
         named("desktopTest") {
+            resources.srcDir("schemas")
             dependencies { implementation(kotlin("test")) }
         }
         named("desktopMain") {

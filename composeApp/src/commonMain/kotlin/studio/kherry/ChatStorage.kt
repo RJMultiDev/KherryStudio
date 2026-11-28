@@ -14,6 +14,7 @@ internal data class SavedConversation(
     val title: String = "新对话",
     val draft: String = "",
     val messages: List<Message> = emptyList(),
+    val pinned: Boolean = false,
 )
 
 @Serializable
@@ -24,6 +25,7 @@ internal data class SavedStudio(
     val providerId: Int = 0,
     val savedKeys: Map<Int, String> = emptyMap(),
     val preferences: ChatPreferences = ChatPreferences(),
+    val library: List<LibraryItem> = emptyList(),
 )
 
 @Serializable

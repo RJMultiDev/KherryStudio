@@ -1,0 +1,51 @@
+package studio.kherry
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+internal enum class LibraryKind(val label: String) {
+    NOTE("笔记"), SOURCE("知识资料"), PROMPT("提示词"),
+}
+
+@Serializable
+internal data class LibraryItem(
+    val id: String,
+    val kind: LibraryKind,
+    val title: String,
+    val body: String,
+)
+
+/** Ranks local passages by query term matches and keeps the context bounded. */
+internal fun relevantPassages(query: String, sources: List<LibraryItem>): String {
+    val words = Regex("[\\p{L}\\p{N}]+").findAll(query.lowercase())
+        .flatMap {
+            // Overlapping pairs support CJK text without requiring a language-specific tokenizer.
+            val word = it.value
+            if (word.any { char -> char in '\u3400'..'\u9fff' }) word.windowed(2).ifEmpty { listOf(word) }.asSequence()
+            else sequenceOf(word)
+        }.filter { it.length > 1 }.take(64).toSet()
+    if (words.isEmpty()) return ""
+    return sources.asSequence().filter { it.kind == LibraryKind.SOURCE }
+        .flatMap { source ->
+            source.body.chunked(1800).asSequence().map { paragraph ->
+                val lower = paragraph.lowercase()
+                Triple(words.count { it in lower }, source.title, paragraph)
+            }
+        }
+        .filter { it.first > 0 }
+        .sortedByDescending { it.first }
+        .take(4)
+        .joinToString("\n\n") { (_, title, text) -> "资料：$title\n$text" }
+}
+
+internal fun conversationMarkdown(chat: SavedConversation): String = buildString {
+    appendLine("# ${chat.title.replace('\n', ' ')}")
+    chat.messages.forEach { message ->
+        appendLine()
+        val label = if (message.role == "user") "用户" else message.modelLabel ?: "助手"
+        val state = if (message.incomplete) "（未完成）" else ""
+        appendLine("## $label$state")
+        appendLine()
+        appendLine(message.content)
+    }
+}

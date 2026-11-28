@@ -155,9 +155,19 @@ private fun ProviderEditor(
                         draft = draft.copy(endpoint = it)
                     },
                     enabled = !fetching,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("HTTPS API 根地址") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("API 根地址") }, singleLine = true,
                     isError = draft.endpoint.isNotBlank() && !validEndpoint,
                 )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProviderProtocol.entries.forEach { protocol ->
+                        FilterChip(
+                            selected = draft.protocol == protocol,
+                            onClick = { draft = draft.copy(protocol = protocol) },
+                            enabled = !fetching,
+                            label = { Text(protocol.label) },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     draft.model, { draft = draft.copy(model = it) },
                     modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
@@ -184,13 +194,13 @@ private fun ProviderEditor(
                     OutlinedButton(
                         enabled = validEndpoint && !fetching,
                         onClick = {
-                            val endpoint = draft.endpoint
+                            val selectedProfile = draft
                             val startedWithKey = key
                             fetching = true
                             fetchStatus = null
                             scope.launch {
                                 try {
-                                    val models = fetchAvailableModels(endpoint, startedWithKey)
+                                    val models = fetchAvailableModels(selectedProfile, startedWithKey)
                                     available = (registeredModels + models).distinct().joinToString("\n")
                                     if (draft.model.isBlank()) draft = draft.copy(model = models.first())
                                     fetchStatus = "连接成功，获取到 ${models.size} 个模型。"

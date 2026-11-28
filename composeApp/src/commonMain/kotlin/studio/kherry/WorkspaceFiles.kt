@@ -1,0 +1,66 @@
+package studio.kherry
+
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitType
+import io.github.vinceglb.filekit.dialogs.openFilePicker
+import io.github.vinceglb.filekit.dialogs.openFileSaver
+import io.github.vinceglb.filekit.name
+import io.github.vinceglb.filekit.readString
+import io.github.vinceglb.filekit.size
+import io.github.vinceglb.filekit.writeString
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+internal suspend fun exportText(name: String, extension: String, contents: String): Boolean {
+    val file = FileKit.openFileSaver(suggestedName = name, defaultExtension = extension) ?: return false
+    file.writeString(contents)
+    return true
+}
+
+internal suspend fun pickTextFile(vararg extensions: String): Pair<String, String>? {
+    val file = FileKit.openFilePicker(type = FileKitType.File(*extensions)) ?: return null
+    return file.name to file.readLimitedText(2_000_000)
+}
+
+internal suspend fun PlatformFile.readLimitedText(maxBytes: Long): String = withContext(Dispatchers.IO) {
+    check(size() in 0..maxBytes) { "文件过大，最多支持 ${maxBytes / 1_000_000} MB。" }
+    readString().removePrefix("\uFEFF")
+}
+
+@Serializable
+private data class WorkspaceBackup(val version: Int, val studio: SavedStudio)
+
+private val backupJson = Json { ignoreUnknownKeys = true }
+
+internal fun encodeBackup(studio: SavedStudio): String {
+    val json = backupJson.encodeToString(WorkspaceBackup(1, studio.copy(savedKeys = emptyMap())))
+    check(json.encodeToByteArray().size.toLong() <= MAX_BACKUP_BYTES) { "备份超过 32 MB。" }
+    return json
+}
+
+internal fun decodeBackup(contents: String): SavedStudio {
+    val backup = backupJson.decodeFromString<WorkspaceBackup>(contents)
+    require(backup.version == 1) { "备份版本不受支持。" }
+    val studio = backup.studio
+    require(studio.conversations.isNotEmpty() && studio.providers.isNotEmpty() &&
+        studio.conversations.map { it.id }.toSet().size == studio.conversations.size &&
+        studio.providers.map { it.id }.toSet().size == studio.providers.size &&
+        studio.library.map { it.id }.toSet().size == studio.library.size &&
+        studio.conversations.any { it.id == studio.activeId } &&
+        studio.providers.any { it.id == studio.providerId } &&
+        studio.conversations.all { it.id in 0 until Int.MAX_VALUE && it.messages.all { msg -> msg.role in setOf("user", "assistant") } } &&
+        studio.providers.all { it.id in 0 until Int.MAX_VALUE && apiEndpoint(it.endpoint) != null && it.model.isNotBlank() }
+    ) { "备份中的工作区数据不完整。" }
+    return studio.copy(savedKeys = emptyMap())
+}
+
+internal const val MAX_BACKUP_BYTES = 32_000_000L
+
+internal suspend fun pickBackupFile(): String? =
+    FileKit.openFilePicker(type = FileKitType.File("json"))?.readLimitedText(MAX_BACKUP_BYTES)
+
+internal expect fun copyText(text: String)
