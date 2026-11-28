@@ -47,8 +47,10 @@ fun main() = application {
         state = windowState,
     ) {
         Studio(closeRequested, quickRequests) { saved ->
-            if (saved) exitApplication()
-            else closeRequested = false
+            if (saved) {
+                stopEmbeddedWebEngine()
+                exitApplication()
+            } else closeRequested = false
         }
     }
 }

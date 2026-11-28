@@ -14,6 +14,7 @@ okio = "3.15.0"
 pdfbox = "3.0.8"
 mermaid = "0.1.21"
 orcex = "0.5.0"
+javafx = "21.0.13.1"
 [libraries]
 mermaid-renderer = { module = "io.github.swithun-liu:mermaid-compose", version.ref = "mermaid" }
 latex-renderer = { module = "ru.wertik.orcex:orcex-render-compose", version.ref = "orcex" }

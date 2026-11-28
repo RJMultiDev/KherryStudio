@@ -63,7 +63,7 @@ internal fun MiniAppsDialog(
     var editing by remember { mutableStateOf<LibraryItem?>(null) }
     var deletion by remember { mutableStateOf<LibraryItem?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    val uriHandler = LocalUriHandler.current
+    var page by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
 
@@ -84,7 +84,9 @@ internal fun MiniAppsDialog(
     }
     val removable = deletion
     val draft = editing
+    val opening = page
     when {
+        opening != null -> MiniAppWindow(opening.first, opening.second) { page = null }
         removable != null -> ConfirmAction("删除「${removable.title}」？", "删除", { deletion = null }) {
             delete(removable)
             deletion = null
@@ -144,9 +146,9 @@ internal fun MiniAppsDialog(
                                 run {
                                     val address = if (entry.isLocalMiniApp) openLocal(entry)
                                         else requireNotNull(publicWebUrl(entry.body)) { "网页应用地址无效。" }.toString()
-                                    uriHandler.openUri(address)
+                                    page = entry.title to address
                                 }
-                            }) { Text("在浏览器打开") }
+                            }) { Text("打开") }
                             TextButton(onClick = { editing = entry }) { Text("编辑") }
                             TextButton(onClick = { deletion = entry }) { Text("删除") }
                         }

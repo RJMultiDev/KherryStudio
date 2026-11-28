@@ -44,7 +44,7 @@ internal suspend fun startGateway(configuration: StateFlow<GatewayConfiguration>
                     )
                     call.response.headers.append("X-Content-Type-Options", "nosniff")
                     call.response.headers.append(HttpHeaders.CacheControl, "no-store")
-                    call.respondText(html, ContentType.Text.Html.withCharset(Charsets.UTF_8))
+                    call.respondText(html, ContentType.Text.Html.withParameter("charset", "utf-8"))
                 }
             }
             get("/v1/models") {

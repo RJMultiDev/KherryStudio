@@ -9,6 +9,18 @@ plugins {
     alias(libs.plugins.room)
 }
 
+val desktopOs = System.getProperty("os.name").lowercase()
+val desktopArch = System.getProperty("os.arch").lowercase()
+val javafxPlatform = when {
+    "windows" in desktopOs -> "win"
+    "mac" in desktopOs && desktopArch in setOf("aarch64", "arm64") -> "mac-aarch64"
+    "mac" in desktopOs -> "mac"
+    desktopArch in setOf("aarch64", "arm64") -> "linux-aarch64"
+    else -> "linux"
+}
+val javafxVersion = libs.versions.javafx.get()
+
+
 kotlin {
     jvmToolchain(21)
     jvm("desktop")
@@ -52,6 +64,11 @@ kotlin {
                 implementation(libs.coroutines.swing)
                 implementation(libs.ktor.client.java)
                 implementation(libs.pdfbox)
+                listOf("base", "graphics", "controls", "media", "swing", "web").forEach { module ->
+                    implementation("org.openjfx:javafx-$module:$javafxVersion:$javafxPlatform") {
+                        isTransitive = false
+                    }
+                }
             }
         }
     }
@@ -74,7 +91,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "KherryStudio"
             packageVersion = "0.1.0"
-            modules("java.net.http", "jdk.crypto.ec")
+            modules("java.net.http", "jdk.crypto.ec", "java.scripting", "jdk.jsobject", "jdk.xml.dom", "jdk.unsupported")
         }
     }
 }
