@@ -57,12 +57,31 @@ internal fun MiniAppsDialog(
     entries: List<LibraryItem>,
     save: (LibraryItem) -> Unit,
     delete: (LibraryItem) -> Unit,
+    openLocal: suspend (LibraryItem) -> String,
     close: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<LibraryItem?>(null) }
     var deletion by remember { mutableStateOf<LibraryItem?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+
+    fun run(action: suspend () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "网页应用操作失败。"
+            } finally {
+                busy = false
+            }
+        }
+    }
     val removable = deletion
     val draft = editing
     when {
@@ -71,7 +90,7 @@ internal fun MiniAppsDialog(
             deletion = null
         }
         draft != null -> {
-            val address = publicWebUrl(draft.body)
+            val address = if (draft.isLocalMiniApp) null else publicWebUrl(draft.body)
             AlertDialog(
                 onDismissRequest = { editing = null },
                 title = { Text("编辑网页应用") },
@@ -79,14 +98,18 @@ internal fun MiniAppsDialog(
                     Column {
                         OutlinedTextField(draft.title, { editing = draft.copy(title = it) },
                             Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
-                        OutlinedTextField(draft.body, { editing = draft.copy(body = it) },
-                            Modifier.fillMaxWidth(), label = { Text("HTTPS 地址") }, singleLine = true,
-                            isError = draft.body.isNotBlank() && address == null)
+                        if (!draft.isLocalMiniApp) {
+                            OutlinedTextField(draft.body, { editing = draft.copy(body = it) },
+                                Modifier.fillMaxWidth(), label = { Text("HTTPS 地址") }, singleLine = true,
+                                isError = draft.body.isNotBlank() && address == null)
+                        } else {
+                            Text("单文件 HTML 应用。外部资源受浏览器的页面策略限制。")
+                        }
                     }
                 },
                 confirmButton = {
-                    TextButton(enabled = address != null && draft.title.isNotBlank(), onClick = {
-                        save(draft.copy(title = draft.title.trim(), body = checkNotNull(address).toString()))
+                    TextButton(enabled = (address != null || draft.isLocalMiniApp) && draft.title.isNotBlank(), onClick = {
+                        save(draft.copy(title = draft.title.trim(), body = address?.toString() ?: draft.body))
                         editing = null
                     }) { Text("保存") }
                 },
@@ -98,20 +121,30 @@ internal fun MiniAppsDialog(
             title = { Text("网页应用") },
             text = {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = {
-                        editing = LibraryItem(Uuid.random().toString(), LibraryKind.MINI_APP, "", "")
-                    }) { Text("添加网页应用") }
+                    FlowRow {
+                        TextButton(enabled = !busy, onClick = {
+                            editing = LibraryItem(Uuid.random().toString(), LibraryKind.MINI_APP, "", "")
+                        }) { Text("添加网址") }
+                        TextButton(enabled = !busy, onClick = {
+                            run {
+                                val (name, html) = pickTextFile("html", "htm") ?: return@run
+                                require(html.isNotBlank()) { "HTML 文件为空。" }
+                                editing = LibraryItem(Uuid.random().toString(), LibraryKind.MINI_APP, name, html, "LOCAL_HTML")
+                            }
+                        }) { Text("导入单文件 HTML") }
+                    }
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     entries.forEach { entry ->
                         Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                        Text(entry.body, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (entry.isLocalMiniApp) "本地 HTML" else entry.body,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         FlowRow {
-                            TextButton(onClick = {
-                                try {
-                                    val address = requireNotNull(publicWebUrl(entry.body)) { "网页应用地址无效。" }
-                                    uriHandler.openUri(address.toString())
-                                } catch (failure: Exception) {
-                                    error = failure.message ?: "无法打开网页应用。"
+                            TextButton(enabled = !busy, onClick = {
+                                run {
+                                    val address = if (entry.isLocalMiniApp) openLocal(entry)
+                                        else requireNotNull(publicWebUrl(entry.body)) { "网页应用地址无效。" }.toString()
+                                    uriHandler.openUri(address)
                                 }
                             }) { Text("在浏览器打开") }
                             TextButton(onClick = { editing = entry }) { Text("编辑") }

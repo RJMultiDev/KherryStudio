@@ -39,8 +39,13 @@ class WorkspaceToolsTest {
             try {
                 val upstreamPort = upstream.engine.resolvedConnectors().first().port
                 val profile = ProviderProfile(8, "Fixture", "http://127.0.0.1:$upstreamPort/v1", "example")
-                val gateway = startGateway(MutableStateFlow(GatewayConfiguration(listOf(profile), mapOf(8 to "upstream-secret"))))
+                val sampleApp = "<!doctype html><h1>Local app</h1>"
+                val config = GatewayConfiguration(listOf(profile), mapOf(8 to "upstream-secret"), mapOf("sample" to sampleApp))
+                val gateway = startGateway(MutableStateFlow(config))
                 try {
+                    val app = workspaceHttp.get(gateway.baseUrl.removeSuffix("/v1") + "/mini/sample")
+                    assertEquals(sampleApp, app.bodyAsText())
+                    assertTrue("connect-src 'self'" in app.headers["Content-Security-Policy"].orEmpty())
                     val anonymous = workspaceHttp.get(gateway.baseUrl + "/models")
                     assertEquals(HttpStatusCode.Unauthorized, anonymous.status)
                     val modelResponse = workspaceHttp.get(gateway.baseUrl + "/models") { bearerAuth(gateway.key) }

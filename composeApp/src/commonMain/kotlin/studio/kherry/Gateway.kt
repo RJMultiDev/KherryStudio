@@ -15,7 +15,11 @@ import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
 import kotlin.uuid.Uuid
 
-internal data class GatewayConfiguration(val profiles: List<ProviderProfile>, val keys: Map<Int, String>)
+internal data class GatewayConfiguration(
+    val profiles: List<ProviderProfile>,
+    val keys: Map<Int, String>,
+    val miniApps: Map<String, String> = emptyMap(),
+)
 
 internal class GatewayHandle(val baseUrl: String, val key: String, val stop: suspend () -> Unit)
 
@@ -26,6 +30,23 @@ internal suspend fun startGateway(configuration: StateFlow<GatewayConfiguration>
     val requests = Semaphore(4)
     val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
         routing {
+            get("/mini/{id}") {
+                val id = call.parameters["id"]
+                val html = configuration.value.miniApps[id]
+                if (html == null) {
+                    call.respondText("Mini app not found.", status = HttpStatusCode.NotFound)
+                } else {
+                    call.response.headers.append(
+                        "Content-Security-Policy",
+                        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+                            "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; " +
+                            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                    )
+                    call.response.headers.append("X-Content-Type-Options", "nosniff")
+                    call.response.headers.append(HttpHeaders.CacheControl, "no-store")
+                    call.respondText(html, ContentType.Text.Html.withCharset(Charsets.UTF_8))
+                }
+            }
             get("/v1/models") {
                 if (!call.authorizeGateway(token)) return@get
                 val models = configuration.value.modelRegistry()

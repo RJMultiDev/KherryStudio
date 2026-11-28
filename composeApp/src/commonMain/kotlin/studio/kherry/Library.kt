@@ -56,3 +56,6 @@ internal fun LibraryItem.mediaFile(): MediaFile = MediaFile(title, Base64.Defaul
 
 internal fun MediaFile.asLibraryItem(id: String): LibraryItem =
     LibraryItem(id, LibraryKind.FILE, name, Base64.Default.encode(bytes))
+
+internal val LibraryItem.isLocalMiniApp: Boolean
+    get() = kind == LibraryKind.MINI_APP && collection == "LOCAL_HTML"

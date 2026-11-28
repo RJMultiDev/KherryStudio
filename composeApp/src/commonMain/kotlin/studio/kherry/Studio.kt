@@ -156,8 +156,12 @@ private fun ChatStudio(
     }
 
     LaunchedEffect(Unit) {
-        snapshotFlow { GatewayConfiguration(providers.toList(), sessionKeys.toMap()) }
-            .collect { gatewayConfigs.value = it }
+        snapshotFlow {
+            GatewayConfiguration(
+                providers.toList(), sessionKeys.toMap(),
+                library.filter { it.isLocalMiniApp }.associate { it.id to it.body },
+            )
+        }.collect { gatewayConfigs.value = it }
     }
 
     fun toggleGateway() {
@@ -567,7 +571,17 @@ private fun ChatStudio(
                         library.filter { it.kind == LibraryKind.MINI_APP }, save = { app ->
                             val index = library.indexOfFirst { it.id == app.id }
                             if (index >= 0) library[index] = app else library.add(app)
-                        }, delete = { library.remove(it) }, close = closePanel,
+                        }, delete = { library.remove(it) }, openLocal = { app ->
+                            check(!gatewayBusy) { "正在切换本地服务，请稍后再试。" }
+                            val listening = gateway ?: try {
+                                gatewayBusy = true
+                                startGateway(gatewayConfigs).also { gateway = it }
+                            } finally {
+                                gatewayBusy = false
+                            }
+                            val id = requireNotNull(Uuid.parseOrNull(app.id)) { "网页应用 ID 无效。" }
+                            listening.baseUrl.removeSuffix("/v1") + "/mini/$id"
+                        }, close = closePanel,
                     )
                     WorkspacePanel.RENAME -> EditTextDialog("重命名对话", active.title, close = closePanel) {
                         active.title = it
