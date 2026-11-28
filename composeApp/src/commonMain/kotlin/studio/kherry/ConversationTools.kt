@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.m3.Markdown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -88,7 +87,7 @@ internal fun CompareDialog(
                             val result = results[choice] ?: return@items
                             Column(Modifier.padding(vertical = 12.dp)) {
                                 Text(choice.label, style = MaterialTheme.typography.titleSmall)
-                                if (result.text.isNotEmpty()) Markdown(result.text)
+                                if (result.text.isNotEmpty()) RichMarkdown(result.text)
                                 if (!result.done) Text("正在生成…")
                                 result.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 TextButton(enabled = result.done && result.error == null, onClick = {

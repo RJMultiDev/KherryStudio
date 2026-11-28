@@ -28,7 +28,7 @@ internal fun io.ktor.client.HttpClientConfig<*>.configureChatHttp() {
     }
 }
 
-private val client by lazy { createHttpClient() }
+internal val workspaceHttp by lazy { createHttpClient() }
 
 internal fun apiEndpoint(value: String): Url? {
     val text = value.trim().trimEnd('/')
@@ -50,7 +50,7 @@ private fun Url.isLocalHttp(): Boolean {
         (octets[0] == 192 && octets[1] == 168) || (octets[0] == 172 && octets[1] in 16..31)
 }
 
-private fun HttpRequestBuilder.authorize(provider: ProviderProfile, key: String) {
+internal fun HttpRequestBuilder.authorize(provider: ProviderProfile, key: String) {
     if (provider.protocol == ProviderProtocol.ANTHROPIC) {
         header("anthropic-version", "2023-06-01")
         if (key.isNotBlank()) header("x-api-key", key.trim())
@@ -89,7 +89,7 @@ internal suspend fun streamReply(
     }
 
     val path = if (anthropic) "/messages" else "/chat/completions"
-    client.preparePost(endpoint.toString().trimEnd('/') + path) {
+    workspaceHttp.preparePost(endpoint.toString().trimEnd('/') + path) {
         contentType(ContentType.Application.Json)
         accept(ContentType.Text.EventStream)
         authorize(provider, key)
@@ -155,11 +155,11 @@ internal suspend fun readEventData(readLine: suspend () -> String?, receive: (St
     }
 }
 
-private fun parseObject(text: String) = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
+internal fun parseObject(text: String) = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull()
 
-private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
 
-private fun JsonObject.errorMessage() = (get("error") as? JsonObject)?.text("message")
+internal fun JsonObject.errorMessage() = (get("error") as? JsonObject)?.text("message")
 
 private fun JsonObject.firstChoice(): JsonObject? {
     val choices = (get("choices") as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
@@ -169,7 +169,7 @@ private fun JsonObject.firstChoice(): JsonObject? {
 
 internal suspend fun fetchAvailableModels(provider: ProviderProfile, key: String): List<String> {
     val url = requireNotNull(apiEndpoint(provider.endpoint)) { "请输入有效的 API 根地址。" }
-    val response = client.get(url.toString().trimEnd('/') + "/models") {
+    val response = workspaceHttp.get(url.toString().trimEnd('/') + "/models") {
         accept(ContentType.Application.Json)
         authorize(provider, key)
     }
@@ -194,7 +194,7 @@ private fun backupEndpoint(value: String): String {
 
 internal suspend fun putWebDavBackup(url: String, user: String, password: String, json: String) {
     require(json.encodeToByteArray().size.toLong() <= MAX_BACKUP_BYTES) { "备份超过 32 MB。" }
-    val response = client.put(backupEndpoint(url)) {
+    val response = workspaceHttp.put(backupEndpoint(url)) {
         if (user.isNotBlank()) basicAuth(user, password)
         contentType(ContentType.Application.Json)
         setBody(json)
@@ -203,7 +203,7 @@ internal suspend fun putWebDavBackup(url: String, user: String, password: String
 }
 
 internal suspend fun getWebDavBackup(url: String, user: String, password: String): String =
-    client.prepareGet(backupEndpoint(url)) {
+    workspaceHttp.prepareGet(backupEndpoint(url)) {
         if (user.isNotBlank()) basicAuth(user, password)
     }.execute { response ->
         check(response.status.isSuccess()) { "下载失败（HTTP ${response.status.value}）。" }

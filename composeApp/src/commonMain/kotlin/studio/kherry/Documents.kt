@@ -1,0 +1,91 @@
+package studio.kherry
+
+import com.fleeksoft.ksoup.Ksoup
+import com.fleeksoft.ksoup.parser.Parser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toPath
+import okio.buffer
+
+private const val MAX_TEXT = 100_000
+private val documentFormats = arrayOf("txt", "md", "markdown", "csv", "log", "pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "webp")
+
+internal suspend fun pickDocument(provider: ProviderProfile, key: String): Pair<String, String>? {
+    val file = pickMediaFile(16_000_000, *documentFormats) ?: return null
+    val extension = file.name.substringAfterLast('.').lowercase()
+    val extracted = when (extension) {
+        "png", "jpg", "jpeg", "webp" -> recognizeImage(provider, key, file)
+        else -> withContext(Dispatchers.IO) {
+            when (extension) {
+                "pdf" -> extractPdf(file.bytes)
+                "docx", "xlsx", "pptx" -> extractOffice(file.bytes, extension)
+                else -> file.bytes.decodeToString().removePrefix("\uFEFF")
+            }
+        }
+    }
+    check(extracted.isNotBlank()) { "没有提取到可读文本。扫描件可以先导出为图片再识别。" }
+    check(extracted.length <= MAX_TEXT) { "提取结果超过 100,000 个字符，请拆分文档。" }
+    return file.name to extracted
+}
+
+internal expect fun extractPdf(bytes: ByteArray): String
+internal expect fun extractOffice(bytes: ByteArray, extension: String): String
+
+internal fun readOffice(archive: FileSystem, extension: String): String {
+    var remainingBytes = 12_000_000L
+    fun xml(path: Path): String {
+        val size = archive.metadata(path).size ?: error("无法读取 Office 文档。")
+        require(size in 0..remainingBytes) { "Office 文档解包后太大，请拆分文档。" }
+        val data = archive.source(path).buffer().use { source ->
+            require(source.request(size) && !source.request(size + 1)) { "Office 文档内容损坏或过大。" }
+            source.readUtf8()
+        }
+        remainingBytes -= size
+        return data
+    }
+
+    fun parts(folder: String, prefix: String): List<Path> =
+        archive.listOrNull(folder.toPath()).orEmpty()
+            .filter { it.name.matches(Regex("${prefix}\\d+\\.xml")) }
+            .sortedBy { it.name.removePrefix(prefix).substringBefore('.').toIntOrNull() ?: 0 }
+            .also { require(it.size <= 250) { "Office 文档部件过多，请拆分文档。" } }
+
+    fun parse(contents: String) = Ksoup.parse(contents, parser = Parser.xmlParser())
+
+    return when (extension) {
+        "docx" -> parse(xml("/word/document.xml".toPath())).getElementsByTag("w:p").joinToString("\n") { paragraph ->
+            paragraph.getElementsByTag("w:t").joinToString("") { it.wholeText() }
+        }
+        "pptx" -> parts("/ppt/slides", "slide").mapIndexed { index, path ->
+            val paragraphs = parse(xml(path)).getElementsByTag("a:p").joinToString("\n") { paragraph ->
+                paragraph.getElementsByTag("a:t").joinToString("") { it.wholeText() }
+            }
+            "幻灯片 ${index + 1}\n$paragraphs"
+        }.joinToString("\n\n")
+        "xlsx" -> {
+            val sharedPath = "/xl/sharedStrings.xml".toPath()
+            val shared = if (archive.exists(sharedPath)) {
+                parse(xml(sharedPath)).getElementsByTag("si").map { item ->
+                    item.getElementsByTag("t").joinToString("") { it.wholeText() }
+                }
+            } else emptyList()
+            parts("/xl/worksheets", "sheet").mapIndexed { index, path ->
+                val rows = parse(xml(path)).getElementsByTag("row").joinToString("\n") { row ->
+                    row.getElementsByTag("c").joinToString("\t") { cell ->
+                        val value = cell.getElementsByTag("v").firstOrNull()?.wholeText().orEmpty()
+                        when (cell.attr("t")) {
+                            "s" -> value.toIntOrNull()?.let(shared::getOrNull).orEmpty()
+                            "inlineStr" -> cell.getElementsByTag("t").joinToString("") { it.wholeText() }
+                            else -> value
+                        }
+                    }
+                }
+                "工作表 ${index + 1}\n$rows"
+            }.joinToString("\n\n")
+        }
+        else -> error("不支持的 Office 文档格式。")
+    }
+}

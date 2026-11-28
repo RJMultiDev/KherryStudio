@@ -23,13 +23,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import com.mikepenz.markdown.m3.Markdown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlin.uuid.Uuid
 
 private class Conversation(saved: SavedConversation) {
     val id = saved.id
@@ -108,6 +108,7 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
     val sessionKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
     var preferences by remember { mutableStateOf(initial.preferences) }
     val library = remember { mutableStateListOf<LibraryItem>().apply { addAll(initial.library) } }
+    var searchApiKey by remember { mutableStateOf("") }
     var workspaceMenu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
@@ -311,12 +312,12 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                                     HorizontalDivider()
                                     DropdownMenuItem(text = { Text("多模型对比当前草稿") }, enabled = available && active.draft.isNotBlank(),
                                         onClick = { panel(WorkspacePanel.COMPARE) })
-                                    DropdownMenuItem(text = { Text("插入文本附件") }, enabled = available, onClick = {
+                                    DropdownMenuItem(text = { Text("提取附件文本") }, enabled = available, onClick = {
                                         workspaceMenu = false
                                         val target = active
                                         scope.launch {
                                             try {
-                                                val (name, text) = pickTextFile("txt", "md", "markdown", "csv", "log") ?: return@launch
+                                                val (name, text) = pickDocument(provider, sessionKeys[provider.id].orEmpty()) ?: return@launch
                                                 require(text.length <= 100_000) { "文本附件最多支持 100,000 个字符。" }
                                                 if (target.request == null && target in conversations) {
                                                     target.draft = listOf(target.draft, "附件：$name\n$text")
@@ -331,6 +332,9 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                                     })
                                     DropdownMenuItem(text = { Text("资料库") }, onClick = { panel(WorkspacePanel.LIBRARY) })
                                     DropdownMenuItem(text = { Text("文本翻译") }, onClick = { panel(WorkspacePanel.TRANSLATE) })
+                                    DropdownMenuItem(text = { Text("网页搜索与阅读") }, onClick = { panel(WorkspacePanel.WEB) })
+                                    DropdownMenuItem(text = { Text("图像创作") }, onClick = { panel(WorkspacePanel.IMAGE) })
+                                    DropdownMenuItem(text = { Text("语音工具") }, onClick = { panel(WorkspacePanel.VOICE) })
                                     DropdownMenuItem(text = { Text("备份与恢复") }, onClick = { panel(WorkspacePanel.BACKUP) })
                                 }
                             }
@@ -433,6 +437,8 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                     }
                     WorkspacePanel.LIBRARY -> WorkspaceLibrary(
                         library,
+                        provider = provider,
+                        apiKey = sessionKeys[provider.id].orEmpty(),
                         save = { item ->
                             val index = library.indexOfFirst { it.id == item.id }
                             if (index < 0) library.add(item) else library[index] = item
@@ -444,6 +450,29 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
                     WorkspacePanel.TRANSLATE -> TranslationDialog(
                         provider, sessionKeys[provider.id].orEmpty(), ::insertIntoDraft, closePanel,
                     )
+                    WorkspacePanel.WEB -> WebToolsDialog(
+                        searchApiKey,
+                        updateKey = { searchApiKey = it },
+                        saveSource = { page ->
+                            library.add(LibraryItem(Uuid.random().toString(), LibraryKind.SOURCE, page.title,
+                                "${page.url}\n\n${page.summary}"))
+                        },
+                        insert = ::insertIntoDraft,
+                        close = closePanel,
+                    )
+                    WorkspacePanel.IMAGE -> ImageStudioDialog(
+                        provider, sessionKeys[provider.id].orEmpty(),
+                        store = { library.add(it.asLibraryItem(Uuid.random().toString())) }, closePanel,
+                    )
+                    WorkspacePanel.VOICE -> {
+                        val lastReply = remember(active.id) {
+                            active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
+                        }
+                        VoiceStudioDialog(
+                            provider, sessionKeys[provider.id].orEmpty(), lastReply, ::insertIntoDraft,
+                            store = { library.add(it.asLibraryItem(Uuid.random().toString())) }, closePanel,
+                        )
+                    }
                     WorkspacePanel.COMPARE -> {
                         val chat = active
                         val prompt = remember(chat.id) { chat.draft.trim() }
@@ -535,7 +564,7 @@ private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClos
     }
 }
 
-private enum class WorkspacePanel { RENAME, DELETE, LIBRARY, TRANSLATE, COMPARE, BACKUP }
+private enum class WorkspacePanel { RENAME, DELETE, LIBRARY, TRANSLATE, COMPARE, BACKUP, WEB, IMAGE, VOICE }
 
 @Composable
 private fun ConversationList(
@@ -625,7 +654,7 @@ private fun MessageList(chat: Conversation, edit: (Int) -> Unit, branch: (Int) -
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         CompositionLocalProvider(LocalUriHandler provides webLinks) {
                             SelectionContainer {
-                                if (sent) Text(message.content) else Markdown(message.content)
+                                if (sent) Text(message.content) else RichMarkdown(message.content)
                             }
                         }
                     }

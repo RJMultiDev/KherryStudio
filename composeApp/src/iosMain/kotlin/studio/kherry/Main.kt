@@ -4,6 +4,8 @@ package studio.kherry
 
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.room.Room
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import platform.Foundation.*
@@ -37,4 +39,19 @@ internal actual fun studioDatabaseBuilder(): androidx.room.RoomDatabase.Builder<
 
 internal actual fun copyText(text: String) {
     platform.UIKit.UIPasteboard.generalPasteboard.string = text
+}
+
+private var speechPlayer: platform.AVFAudio.AVAudioPlayer? = null
+
+internal actual fun playSpeech(bytes: ByteArray) {
+    stopSpeech()
+    val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
+    val player = platform.AVFAudio.AVAudioPlayer(data = data, error = null)
+    check(player.play()) { "无法播放音频。" }
+    speechPlayer = player
+}
+
+internal actual fun stopSpeech() {
+    speechPlayer?.stop()
+    speechPlayer = null
 }

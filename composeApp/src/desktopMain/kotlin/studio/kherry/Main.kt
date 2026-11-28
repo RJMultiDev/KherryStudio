@@ -58,3 +58,24 @@ internal actual fun copyText(text: String) {
     val clipboard = java.awt.Toolkit.getDefaultToolkit().systemClipboard
     clipboard.setContents(java.awt.datatransfer.StringSelection(text), null)
 }
+
+private var speechClip: javax.sound.sampled.Clip? = null
+
+internal actual fun playSpeech(bytes: ByteArray) {
+    stopSpeech()
+    val clip = javax.sound.sampled.AudioSystem.getClip()
+    try {
+        val input = java.io.ByteArrayInputStream(bytes)
+        javax.sound.sampled.AudioSystem.getAudioInputStream(input).use { clip.open(it) }
+        speechClip = clip
+        clip.start()
+    } catch (failure: Exception) {
+        clip.close()
+        throw failure
+    }
+}
+
+internal actual fun stopSpeech() {
+    speechClip?.close()
+    speechClip = null
+}

@@ -6,6 +6,8 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import io.github.vinceglb.filekit.name
+import io.github.vinceglb.filekit.readBytes
+import io.github.vinceglb.filekit.write
 import io.github.vinceglb.filekit.readString
 import io.github.vinceglb.filekit.size
 import io.github.vinceglb.filekit.writeString
@@ -64,3 +66,21 @@ internal suspend fun pickBackupFile(): String? =
     FileKit.openFilePicker(type = FileKitType.File("json"))?.readLimitedText(MAX_BACKUP_BYTES)
 
 internal expect fun copyText(text: String)
+
+internal suspend fun pickMediaFile(maxBytes: Long, vararg extensions: String): MediaFile? {
+    val file = FileKit.openFilePicker(type = FileKitType.File(*extensions)) ?: return null
+    return withContext(Dispatchers.IO) {
+        require(file.size() in 1..maxBytes) { "文件为空或超过 ${maxBytes / 1_000_000} MB。" }
+        val bytes = file.readBytes()
+        check(bytes.size.toLong() <= maxBytes) { "文件太大。" }
+        MediaFile(file.name, bytes)
+    }
+}
+
+internal suspend fun exportMedia(file: MediaFile): Boolean {
+    val name = file.name.substringBeforeLast('.')
+    val extension = file.name.substringAfterLast('.')
+    val destination = FileKit.openFileSaver(suggestedName = name, defaultExtension = extension) ?: return false
+    destination.write(file.bytes)
+    return true
+}

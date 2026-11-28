@@ -1,10 +1,11 @@
 package studio.kherry
 
 import kotlinx.serialization.Serializable
+import kotlin.io.encoding.Base64
 
 @Serializable
 internal enum class LibraryKind(val label: String) {
-    NOTE("笔记"), SOURCE("知识资料"), PROMPT("提示词"),
+    NOTE("笔记"), SOURCE("知识资料"), PROMPT("提示词"), FILE("文件库"),
 }
 
 @Serializable
@@ -49,3 +50,8 @@ internal fun conversationMarkdown(chat: SavedConversation): String = buildString
         appendLine(message.content)
     }
 }
+
+internal fun LibraryItem.mediaFile(): MediaFile = MediaFile(title, Base64.Default.decode(body))
+
+internal fun MediaFile.asLibraryItem(id: String): LibraryItem =
+    LibraryItem(id, LibraryKind.FILE, name, Base64.Default.encode(bytes))

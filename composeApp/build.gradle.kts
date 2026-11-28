@@ -32,6 +32,9 @@ kotlin {
             implementation(libs.room.runtime)
             implementation(libs.sqlite.bundled)
             implementation(libs.filekit.dialogs.compose)
+            implementation(libs.ksoup)
+            implementation(libs.okio)
+            implementation(libs.markdown.code)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
@@ -45,6 +48,7 @@ kotlin {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.coroutines.swing)
                 implementation(libs.ktor.client.java)
+                implementation(libs.pdfbox)
             }
         }
     }

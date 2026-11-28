@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.mikepenz.markdown.m3.Markdown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.uuid.ExperimentalUuidApi
@@ -21,6 +20,8 @@ import kotlin.uuid.Uuid
 @Composable
 internal fun WorkspaceLibrary(
     items: List<LibraryItem>,
+    provider: ProviderProfile,
+    apiKey: String,
     save: (LibraryItem) -> Unit,
     remove: (LibraryItem) -> Unit,
     insert: (String) -> Unit,
@@ -34,11 +35,49 @@ internal fun WorkspaceLibrary(
     val scope = rememberCoroutineScope()
     val toDelete = deleting
     val editor = editing
+    val previewFile = editor?.takeIf { it.kind == LibraryKind.FILE }
+    DisposableEffect(Unit) { onDispose { stopSpeech() } }
     if (toDelete != null) {
         ConfirmAction("删除「${toDelete.title}」？", "删除", { deleting = null }) {
             remove(toDelete)
             deleting = null
         }
+    } else if (previewFile != null) {
+        val file = remember(previewFile.id) { runCatching { previewFile.mediaFile() }.getOrNull() }
+        AlertDialog(
+            onDismissRequest = { stopSpeech(); editing = null },
+            title = { Text(previewFile.title) },
+            text = {
+                if (file == null) Text("文件数据无法读取。")
+                else Column {
+                    if (file.name.endsWith(".wav")) {
+                        TextButton(onClick = {
+                            try {
+                                playSpeech(file.bytes)
+                            } catch (error: Exception) {
+                                status = error.message ?: "无法播放音频。"
+                            }
+                        }) { Text("播放") }
+                        TextButton(onClick = ::stopSpeech) { Text("停止") }
+                    } else ImagePreview(file.bytes)
+                    status?.let { Text(it) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = file != null, onClick = {
+                    scope.launch {
+                        try {
+                            exportMedia(checkNotNull(file))
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            status = error.message ?: "无法导出文件。"
+                        }
+                    }
+                }) { Text("导出") }
+            },
+            dismissButton = { TextButton(onClick = { stopSpeech(); editing = null }) { Text("返回") } },
+        )
     } else if (editor != null) {
         var draft by remember(editor.id) { mutableStateOf(editor) }
         var preview by remember(editor.id) { mutableStateOf(false) }
@@ -55,7 +94,7 @@ internal fun WorkspaceLibrary(
                         TextButton(onClick = { preview = !preview }) { Text(if (preview) "编辑正文" else "Markdown 预览") }
                     }
                     if (preview) {
-                        SelectionContainer { Markdown(draft.body) }
+                        SelectionContainer { RichMarkdown(draft.body) }
                     } else {
                         OutlinedTextField(
                             draft.body, { draft = draft.copy(body = it) },
@@ -88,15 +127,29 @@ internal fun WorkspaceLibrary(
                         label = { Text("搜索标题和正文") }, singleLine = true,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = {
+                        if (section != LibraryKind.FILE) TextButton(onClick = {
                             editing = LibraryItem(Uuid.random().toString(), section, "", "")
                         }) { Text("新建") }
-                        if (section != LibraryKind.PROMPT) {
+                        if (section == LibraryKind.FILE) {
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        val file = pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp", "wav")
+                                            ?: return@launch
+                                        save(file.asLibraryItem(Uuid.random().toString()))
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (error: Exception) {
+                                        status = error.message ?: "导入失败。"
+                                    }
+                                }
+                            }) { Text("导入图片或 WAV") }
+                        } else if (section != LibraryKind.PROMPT) {
                             TextButton(onClick = {
                                 val kind = section
                                 scope.launch {
                                     try {
-                                        val (name, text) = pickTextFile("txt", "md", "markdown", "csv", "log")
+                                        val (name, text) = pickDocument(provider, apiKey)
                                             ?: return@launch
                                         editing = LibraryItem(Uuid.random().toString(), kind, name, text)
                                     } catch (cancelled: CancellationException) {
@@ -105,12 +158,13 @@ internal fun WorkspaceLibrary(
                                         status = error.message ?: "导入失败。"
                                     }
                                 }
-                            }) { Text("导入文本文件") }
+                            }) { Text("导入文档或识别图片") }
                         }
                     }
                     status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     val results = items.filter { item ->
-                        item.kind == section && (item.title.contains(query, true) || item.body.contains(query, true))
+                        item.kind == section && (item.title.contains(query, true) ||
+                            (item.kind != LibraryKind.FILE && item.body.contains(query, true)))
                     }.sortedBy { it.title }
                     if (results.isEmpty()) Text("暂无匹配内容", style = MaterialTheme.typography.bodySmall)
                     LazyColumn(Modifier.heightIn(max = 300.dp)) {
@@ -178,7 +232,7 @@ internal fun TranslationDialog(
                 TextButton(enabled = !busy, onClick = {
                     scope.launch {
                         try {
-                            pickTextFile("txt", "md", "markdown", "csv")?.let { source = it.second }
+                            pickDocument(provider, apiKey)?.let { source = it.second }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (e: Exception) {
