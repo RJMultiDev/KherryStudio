@@ -1,5 +1,9 @@
 package studio.kherry
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.compose.ui.window.Window
@@ -12,12 +16,16 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 
 fun main() = application {
+    var closeRequested by remember { mutableStateOf(false) }
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = { closeRequested = true },
         title = "Kherry Studio",
         state = rememberWindowState(width = 1100.dp, height = 760.dp),
     ) {
-        Studio()
+        Studio(closeRequested) { saved ->
+            if (saved) exitApplication()
+            else closeRequested = false
+        }
     }
 }
 

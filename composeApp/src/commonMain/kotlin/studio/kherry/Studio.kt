@@ -42,7 +42,7 @@ private class Conversation(saved: SavedConversation) {
 }
 
 @Composable
-internal fun Studio() {
+internal fun Studio(closeRequested: Boolean = false, finishClose: (saved: Boolean) -> Unit = {}) {
     var loaded by remember { mutableStateOf<SavedStudio?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var loadAttempt by remember { mutableIntStateOf(0) }
@@ -59,6 +59,9 @@ internal fun Studio() {
 
     val data = loaded
     if (data == null) {
+        LaunchedEffect(closeRequested) {
+            if (closeRequested) finishClose(true)
+        }
         MaterialTheme {
             Surface(Modifier.fillMaxSize()) {
                 Box(Modifier.safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -76,11 +79,11 @@ internal fun Studio() {
         }
         return
     }
-    ChatStudio(data)
+    ChatStudio(data, closeRequested, finishClose)
 }
 
 @Composable
-private fun ChatStudio(initial: SavedStudio) {
+private fun ChatStudio(initial: SavedStudio, closeRequested: Boolean, finishClose: (saved: Boolean) -> Unit) {
     val conversations = remember {
         mutableStateListOf<Conversation>().apply {
             addAll(initial.conversations.ifEmpty { listOf(SavedConversation(0)) }.map(::Conversation))
@@ -109,25 +112,32 @@ private fun ChatStudio(initial: SavedStudio) {
     var saveAttempt by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(saveAttempt) {
-        snapshotFlow {
-            SavedStudio(
-                conversations.map { it.snapshot() }, active.id, providers.toList(), providerId,
-                savedKeys.toMap(), preferences,
-            )
+    fun snapshot() = SavedStudio(
+        conversations.map { it.snapshot() }, active.id, providers.toList(), providerId, savedKeys.toMap(), preferences,
+    )
+
+    suspend fun persist(snapshot: SavedStudio): Boolean {
+        try {
+            saveStudio(snapshot)
+            saveError = false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            saveError = true
         }
-            .conflate()
-            .collect { snapshot ->
-                try {
-                    saveStudio(snapshot)
-                    saveError = false
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    saveError = true
-                }
+        return !saveError
+    }
+
+    LaunchedEffect(saveAttempt, closeRequested) {
+        if (closeRequested) {
+            conversations.forEach { it.request?.cancel() }
+            finishClose(persist(snapshot()))
+        } else {
+            snapshotFlow { snapshot() }.conflate().collect {
+                persist(it)
                 delay(200)
             }
+        }
     }
 
     fun newConversation() {
