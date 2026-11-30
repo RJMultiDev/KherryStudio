@@ -146,8 +146,7 @@ private fun ChatStudio(
     var knowledgeSelection by remember(active.id) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active.id) { mutableStateOf(false) }
     var workspaceError by remember { mutableStateOf<String?>(null) }
-    var showPreferences by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    var settingsSection by remember { mutableStateOf<SettingsSection?>(null) }
     var modelMenu by remember(active.id) { mutableStateOf(false) }
     var showConversations by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
@@ -259,6 +258,11 @@ private fun ChatStudio(
         if (active.request == null) {
             active.draft = listOf(active.draft, text).filter { it.isNotBlank() }.joinToString("\n\n")
         }
+    }
+
+    fun insertFromSettings(text: String) {
+        insertIntoDraft(text)
+        settingsSection = null
     }
 
     fun requestHistory(messages: List<Message>, systemPrompt: String, context: String): List<Message> = buildList {
@@ -386,16 +390,11 @@ private fun ChatStudio(
                                 Text("Kherry Studio", style = MaterialTheme.typography.titleLarge)
                             }
                             ConversationList(conversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f))
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    WorkspaceShortcut("资料库", StudioIcon.LIBRARY, { dialog = WorkspacePanel.LIBRARY }, Modifier.weight(1f))
-                                    WorkspaceShortcut("工具", StudioIcon.TOOLS, { dialog = WorkspacePanel.TOOLS }, Modifier.weight(1f))
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    WorkspaceShortcut("供应商", StudioIcon.MODELS, { showSettings = true }, Modifier.weight(1f))
-                                    WorkspaceShortcut("外观", StudioIcon.SETTINGS, { showPreferences = true }, Modifier.weight(1f))
-                                }
-                            }
+                            WorkspaceShortcut(
+                                "设置", StudioIcon.SETTINGS,
+                                onClick = { settingsSection = SettingsSection.APPEARANCE },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                     Column(
@@ -463,7 +462,7 @@ private fun ChatStudio(
                                     }
                                     DropdownMenuItem(text = { Text("管理模型供应商") }, onClick = {
                                         modelMenu = false
-                                        showSettings = true
+                                        settingsSection = SettingsSection.PROVIDERS
                                     })
                                 }
                             }
@@ -524,12 +523,14 @@ private fun ChatStudio(
                                             workspaceMenu = false
                                         })
                                     }
-                                    DropdownMenuItem(text = { Text("工作区工具") }, onClick = { panel(WorkspacePanel.TOOLS) })
+                                    DropdownMenuItem(text = { Text("工作区工具") }, onClick = {
+                                        workspaceMenu = false
+                                        settingsSection = SettingsSection.TOOLS
+                                    })
                                     if (!sidebar) {
-                                        DropdownMenuItem(text = { Text("资料库") }, onClick = { panel(WorkspacePanel.LIBRARY) })
-                                        DropdownMenuItem(text = { Text("聊天与外观") }, onClick = {
+                                        DropdownMenuItem(text = { Text("设置") }, onClick = {
                                             workspaceMenu = false
-                                            showPreferences = true
+                                            settingsSection = SettingsSection.APPEARANCE
                                         })
                                     }
                                 }
@@ -546,8 +547,8 @@ private fun ChatStudio(
                             if (active.messages.isEmpty()) {
                                 ChatWelcome(
                                     Modifier.weight(1f).fillMaxWidth(),
-                                    openLibrary = { dialog = WorkspacePanel.LIBRARY },
-                                    openTools = { dialog = WorkspacePanel.TOOLS },
+                                    openLibrary = { settingsSection = SettingsSection.LIBRARY },
+                                    openTools = { settingsSection = SettingsSection.TOOLS },
                                 )
                             } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                 MessageList(
@@ -682,14 +683,74 @@ private fun ChatStudio(
                         confirmButton = { TextButton(onClick = { workspaceError = null }) { Text("关闭") } },
                     )
                 }
-                val closePanel = { dialog = null }
-                when (dialog) {
-                    WorkspacePanel.TOOLS -> AlertDialog(
-                        onDismissRequest = closePanel,
-                        title = { Text("工作区工具") },
-                        text = {
-                            Column(
-                                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                settingsSection?.let { section ->
+                    var draft by remember(preferences) { mutableStateOf(preferences) }
+                    WorkspaceSettingsDialog(
+                        section = section,
+                        select = { settingsSection = it },
+                        close = { settingsSection = null },
+                    ) {
+                        when (section) {
+                            SettingsSection.APPEARANCE -> StudioPreferences(
+                                current = preferences,
+                                draft = draft,
+                                update = { draft = it },
+                                save = {
+                                    preferences = it
+                                    draft = it
+                                },
+                            )
+                            SettingsSection.PROVIDERS -> ProviderSettings(
+                                profiles = providers,
+                                selectedId = providerId,
+                                sessionKeys = sessionKeys,
+                                savedKeys = savedKeys,
+                                pickModel = ::pickModel,
+                                select = { providerId = it },
+                                save = { profile, apiKey, rememberKey ->
+                                    val index = providers.indexOfFirst { it.id == profile.id }
+                                    if (index == -1) {
+                                        providers.add(profile)
+                                        providerId = profile.id
+                                    } else {
+                                        providers[index] = profile
+                                    }
+                                    if (apiKey.isBlank()) sessionKeys.remove(profile.id)
+                                    else sessionKeys[profile.id] = apiKey
+                                    if (rememberKey && apiKey.isNotBlank()) savedKeys[profile.id] = apiKey
+                                    else savedKeys.remove(profile.id)
+                                },
+                                delete = { id ->
+                                    val fallback = providers.firstOrNull { it.id != id }
+                                    if (fallback != null) {
+                                        if (providerId == id) providerId = fallback.id
+                                        providers.removeAll { it.id == id }
+                                        sessionKeys.remove(id)
+                                        savedKeys.remove(id)
+                                    }
+                                },
+                            )
+                            SettingsSection.LIBRARY -> WorkspaceLibrary(
+                                library,
+                                provider = provider,
+                                apiKey = sessionKeys[provider.id].orEmpty(),
+                                save = { item ->
+                                    val index = library.indexOfFirst { it.id == item.id }
+                                    if (index < 0) library.add(item) else library[index] = item
+                                },
+                                remove = { item ->
+                                    library.remove(item)
+                                    if (item.kind == LibraryKind.SOURCE) {
+                                        library.removeAll {
+                                            it.kind == LibraryKind.VECTOR_INDEX &&
+                                                (it.collection.isBlank() || it.collection == item.collection)
+                                        }
+                                    }
+                                },
+                                onInsert = ::insertFromSettings,
+                            )
+                            SettingsSection.TOOLS -> Column(
+                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 WorkspacePanel.tools.forEach { tool ->
@@ -699,20 +760,25 @@ private fun ChatStudio(
                                         color = colors.surfaceContainerHigh,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text(tool.label, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                            style = MaterialTheme.typography.labelLarge)
+                                        Text(
+                                            tool.label, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
                                     }
                                 }
                             }
-                        },
-                        confirmButton = { TextButton(onClick = closePanel) { Text("关闭") } },
-                    )
+                        }
+                    }
+                }
+                val closePanel = { dialog = null }
+                when (dialog) {
                     WorkspacePanel.QUICK -> QuickChatDialog(
                         provider, sessionKeys[provider.id].orEmpty(), accept = { prompt, reply ->
                             openConversation(prompt.take(32), listOf(
                                 Message("user", prompt),
                                 Message("assistant", reply, modelLabel = "${provider.name} · ${provider.model}"),
                             ))
+                            settingsSection = null
                             closePanel()
                         }, close = closePanel,
                     )
@@ -741,29 +807,12 @@ private fun ChatStudio(
                         deleteConversation()
                         closePanel()
                     }
-                    WorkspacePanel.LIBRARY -> WorkspaceLibrary(
-                        library,
-                        provider = provider,
-                        apiKey = sessionKeys[provider.id].orEmpty(),
-                        save = { item ->
-                            val index = library.indexOfFirst { it.id == item.id }
-                            if (index < 0) library.add(item) else library[index] = item
-                        },
-                        remove = { item ->
-                            library.remove(item)
-                            if (item.kind == LibraryKind.SOURCE) {
-                                library.removeAll {
-                                    it.kind == LibraryKind.VECTOR_INDEX &&
-                                        (it.collection.isBlank() || it.collection == item.collection)
-                                }
-                            }
-                        },
-                        insert = ::insertIntoDraft,
-                        close = closePanel,
-                    )
                     WorkspacePanel.PRESETS -> ChatPresetsDialog(
                         library.filter { it.kind == LibraryKind.CHAT_PRESET }, providers, active.presetId,
-                        select = { active.presetId = it },
+                        select = {
+                            active.presetId = it
+                            settingsSection = null
+                        },
                         save = { item ->
                             val index = library.indexOfFirst { it.id == item.id }
                             if (index < 0) library.add(item) else library[index] = item
@@ -781,7 +830,7 @@ private fun ChatStudio(
                         }, remove = { library.remove(it) }, close = closePanel,
                     )
                     WorkspacePanel.TRANSLATE -> TranslationDialog(
-                        provider, sessionKeys[provider.id].orEmpty(), ::insertIntoDraft, closePanel,
+                        provider, sessionKeys[provider.id].orEmpty(), ::insertFromSettings, closePanel,
                     )
                     WorkspacePanel.WEB -> WebToolsDialog(
                         searchApiKey,
@@ -790,7 +839,7 @@ private fun ChatStudio(
                             library.add(LibraryItem(Uuid.random().toString(), LibraryKind.SOURCE, page.title,
                                 "${page.url}\n\n${page.summary}"))
                         },
-                        insert = ::insertIntoDraft,
+                        insert = ::insertFromSettings,
                         close = closePanel,
                     )
                     WorkspacePanel.IMAGE -> ImageStudioDialog(
@@ -802,7 +851,7 @@ private fun ChatStudio(
                             active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
                         }
                         VoiceStudioDialog(
-                            provider, sessionKeys[provider.id].orEmpty(), lastReply, ::insertIntoDraft,
+                            provider, sessionKeys[provider.id].orEmpty(), lastReply, ::insertFromSettings,
                             store = { library.add(it.asLibraryItem(Uuid.random().toString())) }, closePanel,
                         )
                     }
@@ -852,53 +901,6 @@ private fun ChatStudio(
                     }, close = closePanel)
                     null -> Unit
                 }
-                if (showSettings) {
-                    ProviderSettings(
-                        profiles = providers,
-                        selectedId = providerId,
-                        sessionKeys = sessionKeys,
-                        savedKeys = savedKeys,
-                        preferences = {
-                            showSettings = false
-                            showPreferences = true
-                        },
-                        pickModel = ::pickModel,
-                        select = { providerId = it },
-                        save = { profile, apiKey, rememberKey ->
-                            val index = providers.indexOfFirst { it.id == profile.id }
-                            if (index == -1) {
-                                providers.add(profile)
-                                providerId = profile.id
-                            } else {
-                                providers[index] = profile
-                            }
-                            if (apiKey.isBlank()) sessionKeys.remove(profile.id)
-                            else sessionKeys[profile.id] = apiKey
-                            if (rememberKey && apiKey.isNotBlank()) savedKeys[profile.id] = apiKey
-                            else savedKeys.remove(profile.id)
-                        },
-                        delete = { id ->
-                            val fallback = providers.firstOrNull { it.id != id }
-                            if (fallback != null) {
-                                if (providerId == id) providerId = fallback.id
-                                providers.removeAll { it.id == id }
-                                sessionKeys.remove(id)
-                                savedKeys.remove(id)
-                            }
-                        },
-                        close = { showSettings = false },
-                    )
-                }
-                if (showPreferences) {
-                    StudioPreferences(
-                        current = preferences,
-                        save = {
-                            preferences = it
-                            showPreferences = false
-                        },
-                        close = { showPreferences = false },
-                    )
-                }
             }
         }
         val detached = detachedId?.let { id -> conversations.firstOrNull { it.id == id } }
@@ -921,12 +923,12 @@ private fun ChatStudio(
 }
 
 private enum class WorkspacePanel(val label: String = "") {
-    RENAME, DELETE, COMPARE, TOOLS, PRESETS("对话预设"), LIBRARY("资料库"), TRANSLATE("翻译"), BACKUP("备份与恢复"),
+    RENAME, DELETE, COMPARE, PRESETS("对话预设"), TRANSLATE("翻译"), BACKUP("备份与恢复"),
     WEB("网页搜索与阅读"), IMAGE("图像创作"), VOICE("语音工具"), QUICK("快速问答"),
     GATEWAY("本机 API 网关"), MINI_APPS("网页应用"), INDEX("知识库向量索引");
 
     companion object {
-        val tools = listOf(QUICK, PRESETS, LIBRARY, INDEX, TRANSLATE, WEB, IMAGE, VOICE, MINI_APPS, GATEWAY, BACKUP)
+        val tools = listOf(QUICK, PRESETS, INDEX, TRANSLATE, WEB, IMAGE, VOICE, MINI_APPS, GATEWAY, BACKUP)
     }
 }
 
