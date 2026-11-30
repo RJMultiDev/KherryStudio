@@ -1,13 +1,17 @@
 package studio.kherry
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -22,65 +26,64 @@ internal enum class SettingsSection(val title: String, val icon: StudioIcon) {
 
 @Composable
 internal fun WorkspaceSettingsDialog(
-    section: SettingsSection,
-    select: (SettingsSection) -> Unit,
+    section: SettingsSection?,
+    compact: Boolean,
+    select: (SettingsSection?) -> Unit,
     close: () -> Unit,
-    content: @Composable () -> Unit,
+    content: @Composable (SettingsSection) -> Unit,
 ) {
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    val colors = MaterialTheme.colorScheme
+    val page = section ?: if (compact) null else SettingsSection.APPEARANCE
+    val back: (() -> Unit)? = if (compact && page != null) ({ select(null) }) else null
+    val currentContent by rememberUpdatedState(content)
+    val body = remember {
+        movableContentOf<SettingsSection> { visible -> key(visible) { currentContent(visible) } }
+    }
+    Dialog(
+        onDismissRequest = back ?: close,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Box(
-            Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(12.dp),
+            Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(if (compact) 8.dp else 20.dp),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                Modifier.widthIn(max = 900.dp).heightIn(max = 680.dp).fillMaxSize(),
+                Modifier.widthIn(max = 920.dp).heightIn(max = 690.dp).fillMaxSize(),
                 shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = colors.surface,
             ) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val wide = maxWidth >= 650.dp
+                if (compact) {
                     Column(Modifier.fillMaxSize()) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("设置", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                            IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭设置") }
-                        }
-                        HorizontalDivider()
-                        if (wide) {
-                            Row(Modifier.weight(1f).fillMaxWidth()) {
-                                Surface(
-                                    modifier = Modifier.width(204.dp).fillMaxHeight(),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                ) {
-                                    Column(
-                                        Modifier.selectableGroup().verticalScroll(rememberScrollState()).padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        SettingsSections(section, select)
-                                    }
-                                }
-                                SettingsContent(section, Modifier.weight(1f), content)
-                            }
+                        SettingsHeader(page, back, close, Modifier.padding(start = 12.dp, end = 8.dp))
+                        HorizontalDivider(color = colors.outlineVariant)
+                        if (page == null) {
+                            SettingsIndex(select, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp))
                         } else {
-                            Column(
-                                Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 12.dp, vertical = 4.dp),
-                            ) {
-                                SettingsSection.entries.chunked(2).forEach { options ->
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        options.forEach { option ->
-                                            FilterChip(
-                                                selected = section == option,
-                                                onClick = { select(option) },
-                                                modifier = Modifier.weight(1f),
-                                                label = { Text(option.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                            )
-                                        }
-                                    }
-                                }
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                body(page)
                             }
-                            SettingsContent(section, Modifier.weight(1f), content)
+                        }
+                    }
+                } else {
+                    val selected = requireNotNull(page)
+                    Row(Modifier.fillMaxSize()) {
+                        Surface(
+                            modifier = Modifier.width(224.dp).fillMaxHeight(),
+                            color = colors.surfaceContainer,
+                        ) {
+                            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                                Text(
+                                    "设置",
+                                    Modifier.padding(start = 16.dp, top = 18.dp, bottom = 20.dp).semantics { heading() },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                )
+                                SettingsSections(selected, select, Modifier.weight(1f))
+                            }
+                        }
+                        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)) {
+                            SettingsHeader(selected, back = null, close = close)
+                            HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 16.dp), color = colors.outlineVariant)
+                            Box(Modifier.weight(1f).fillMaxWidth()) { body(selected) }
                         }
                     }
                 }
@@ -90,24 +93,81 @@ internal fun WorkspaceSettingsDialog(
 }
 
 @Composable
-private fun SettingsSections(section: SettingsSection, select: (SettingsSection) -> Unit) {
-    SettingsSection.entries.forEach { option ->
-        NavigationDrawerItem(
-            selected = section == option,
-            onClick = { select(option) },
-            icon = { StudioGlyph(option.icon, modifier = Modifier.size(20.dp)) },
-            label = { Text(option.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+private fun SettingsHeader(
+    page: SettingsSection?,
+    back: (() -> Unit)?,
+    close: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (back != null) {
+            IconButton(onClick = back) { StudioGlyph(StudioIcon.BACK, "返回设置目录") }
+        } else if (page != null) {
+            Surface(
+                modifier = Modifier.size(42.dp),
+                color = colors.primaryContainer,
+                contentColor = colors.onPrimaryContainer,
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Box(contentAlignment = Alignment.Center) { StudioGlyph(page.icon) }
+            }
+        }
+        Text(
+            page?.title ?: "设置",
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
         )
+        IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭设置") }
     }
 }
 
 @Composable
-private fun SettingsContent(section: SettingsSection, modifier: Modifier, content: @Composable () -> Unit) {
+private fun SettingsSections(
+    current: SettingsSection,
+    select: (SettingsSection) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val destinationColors = NavigationDrawerItemDefaults.colors(
+        selectedContainerColor = colors.primaryContainer,
+        selectedIconColor = colors.onPrimaryContainer,
+        selectedTextColor = colors.onPrimaryContainer,
+        unselectedContainerColor = colors.surfaceContainer,
+        unselectedIconColor = colors.onSurfaceVariant,
+        unselectedTextColor = colors.onSurface,
+    )
     Column(
-        modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.selectableGroup().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(section.title, style = MaterialTheme.typography.titleLarge)
-        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+        SettingsSection.entries.forEach { option ->
+            NavigationDrawerItem(
+                selected = current == option,
+                onClick = { select(option) },
+                colors = destinationColors,
+                icon = { StudioGlyph(option.icon, modifier = Modifier.size(20.dp)) },
+                label = { Text(option.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsIndex(select: (SettingsSection) -> Unit, modifier: Modifier) {
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        SettingsSection.entries.forEachIndexed { index, option ->
+            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            ListItem(
+                headlineContent = { Text(option.title) },
+                leadingContent = { StudioGlyph(option.icon, modifier = Modifier.size(20.dp)) },
+                trailingContent = { StudioGlyph(StudioIcon.NEXT, modifier = Modifier.size(16.dp)) },
+                modifier = Modifier.clickable(role = Role.Button) { select(option) },
+            )
+        }
     }
 }

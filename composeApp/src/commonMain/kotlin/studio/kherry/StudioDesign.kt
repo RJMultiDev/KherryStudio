@@ -88,7 +88,7 @@ private val StudioTypography = Typography().let {
     )
 }
 
-internal enum class StudioIcon { MARK, CHAT, ADD, SEARCH, LIBRARY, TOOLS, MODELS, SETTINGS, MORE, SEND, STOP, IMAGE, CLOSE }
+internal enum class StudioIcon { MARK, CHAT, ADD, SEARCH, LIBRARY, TOOLS, MODELS, SETTINGS, MORE, SEND, STOP, IMAGE, CLOSE, BACK, NEXT }
 
 @Composable
 internal fun StudioGlyph(glyph: StudioIcon, description: String? = null, modifier: Modifier = Modifier) {
@@ -140,6 +140,8 @@ internal fun StudioGlyph(glyph: StudioIcon, description: String? = null, modifie
                 dot(9, 9)
                 line(5 to 17, 10 to 13, 13 to 16, 17 to 12, 20 to 15)
             }
+            StudioIcon.BACK -> line(14 to 5, 7 to 12, 14 to 19)
+            StudioIcon.NEXT -> line(10 to 5, 17 to 12, 10 to 19)
             StudioIcon.CLOSE -> { line(6 to 6, 18 to 18); line(6 to 18, 18 to 6) }
         }
     }
@@ -147,16 +149,16 @@ internal fun StudioGlyph(glyph: StudioIcon, description: String? = null, modifie
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun StudioMark(large: Boolean = false) {
+internal fun StudioMark() {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = MaterialShapes.SoftBurst.toShape(),
-        color = if (large) colors.primaryContainer else colors.primary,
-        contentColor = if (large) colors.onPrimaryContainer else colors.onPrimary,
-        modifier = Modifier.size(if (large) 84.dp else 38.dp),
+        color = colors.primary,
+        contentColor = colors.onPrimary,
+        modifier = Modifier.size(38.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            StudioGlyph(StudioIcon.MARK, modifier = Modifier.size(if (large) 42.dp else 22.dp))
+            StudioGlyph(StudioIcon.MARK)
         }
     }
 }
@@ -167,13 +169,10 @@ internal fun WorkspaceShortcut(
     icon: StudioIcon,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Surface(
         onClick = onClick,
-        color = color,
-        contentColor = contentColor,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.medium,
         modifier = modifier.heightIn(min = 48.dp),
     ) {
@@ -189,35 +188,21 @@ internal fun WorkspaceShortcut(
 }
 
 @Composable
-internal fun ChatWelcome(modifier: Modifier, openLibrary: () -> Unit, openTools: () -> Unit) {
+internal fun ChatWelcome(modifier: Modifier) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val availableHeight = maxHeight
-        val narrow = maxWidth < 430.dp
-        val short = availableHeight < 350.dp
+        val roomForMark = maxHeight >= 200.dp
+        val useDisplay = maxWidth >= 430.dp && maxHeight >= 350.dp
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (short) 10.dp else 22.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (availableHeight >= 190.dp) StudioMark(large = !short)
+            if (roomForMark) StudioMark()
             Text(
                 "今天想聊些什么？",
-                style = if (short || narrow) MaterialTheme.typography.headlineMedium
-                    else MaterialTheme.typography.displaySmall,
+                style = if (useDisplay) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center,
             )
-            if (availableHeight >= 150.dp) {
-                val colors = MaterialTheme.colorScheme
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    WorkspaceShortcut("打开资料库", StudioIcon.LIBRARY, openLibrary,
-                        color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer)
-                    WorkspaceShortcut("工作区工具", StudioIcon.TOOLS, openTools,
-                        color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer)
-                }
-            }
         }
     }
 }

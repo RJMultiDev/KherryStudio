@@ -8,11 +8,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -264,78 +265,103 @@ internal fun StudioPreferences(
     update: (ChatPreferences) -> Unit,
     save: (ChatPreferences) -> Unit,
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            PreferenceGroup("主题") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StudioTheme.entries.forEach { theme ->
-                        FilterChip(
-                            selected = draft.theme == theme,
-                            onClick = { update(draft.copy(theme = theme)) },
-                            label = { Text(theme.label) },
-                        )
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
+        Column(Modifier.widthIn(max = 570.dp).fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                PreferenceGroup("外观") {
+                    Text("主题", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StudioTheme.entries.forEach { theme ->
+                            PreferenceChip(draft.theme == theme, theme.label, { update(draft.copy(theme = theme)) })
+                        }
                     }
-                }
-            }
-            PreferenceGroup("强调色") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StudioAccent.entries.forEach { accent ->
-                        FilterChip(
-                            selected = draft.accent == accent,
-                            onClick = { update(draft.copy(accent = accent)) },
-                            leadingIcon = {
+                    Text("强调色", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StudioAccent.entries.forEach { accent ->
+                            PreferenceChip(draft.accent == accent, accent.label, { update(draft.copy(accent = accent)) }) {
                                 Surface(Modifier.size(14.dp), shape = MaterialTheme.shapes.small, color = Color(accent.light)) {}
-                            },
-                            label = { Text(accent.label) },
-                        )
+                            }
+                        }
                     }
                 }
+                HorizontalDivider()
+                PreferenceGroup("布局") {
+                    Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
+                        PreferenceToggle("宽窗口显示侧边栏", draft.showSidebar) { update(draft.copy(showSidebar = it)) }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        PreferenceToggle("紧凑聊天布局", draft.compact) { update(draft.copy(compact = it)) }
+                    }
+                }
+                HorizontalDivider()
+                PreferenceGroup("聊天默认值") {
+                    Text(
+                        "系统提示词将发送给当前供应商，并应用于接下来的生成。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        draft.systemPrompt, { update(draft.copy(systemPrompt = it)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("默认系统提示词") },
+                        minLines = 1,
+                        maxLines = 6,
+                    )
+                }
             }
-            PreferenceGroup("布局") {
-                PreferenceToggle("宽窗口显示侧边栏", draft.showSidebar) { update(draft.copy(showSidebar = it)) }
-                PreferenceToggle("紧凑聊天布局", draft.compact) { update(draft.copy(compact = it)) }
+            HorizontalDivider(Modifier.padding(top = 8.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                if (draft != current) TextButton(onClick = { update(current) }) { Text("撤销修改") }
+                Button(
+                    onClick = { save(draft.copy(systemPrompt = draft.systemPrompt.trim())) },
+                    enabled = draft != current,
+                ) { Text("保存") }
             }
-            OutlinedTextField(
-                draft.systemPrompt, { update(draft.copy(systemPrompt = it)) },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("默认系统提示词") },
-                supportingText = { Text("发送给当前供应商，应用于接下来的生成。") },
-                minLines = 3,
-                maxLines = 6,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            if (draft != current) TextButton(onClick = { update(current) }) { Text("撤销修改") }
-            Button(
-                onClick = { save(draft.copy(systemPrompt = draft.systemPrompt.trim())) },
-                enabled = draft != current,
-            ) { Text("保存") }
         }
     }
 }
 
 @Composable
+private fun PreferenceChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+    icon: (@Composable () -> Unit)? = null,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        leadingIcon = icon,
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline,
+        ),
+    )
+}
+
+@Composable
 private fun PreferenceGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            content()
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        content()
     }
 }
 
 @Composable
 private fun PreferenceToggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch, onValueChange = change),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = change,
-            modifier = Modifier.semantics { contentDescription = label })
+        Switch(checked, onCheckedChange = null)
     }
 }

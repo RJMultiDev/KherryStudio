@@ -1,5 +1,6 @@
 package studio.kherry
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,92 +38,114 @@ internal fun WorkspaceLibrary(
     val editor = editing
     val previewFile = editor?.takeIf { it.kind == LibraryKind.FILE }
     DisposableEffect(Unit) { onDispose { stopSpeech() } }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LibraryKind.entries.filter { it !in setOf(LibraryKind.MINI_APP, LibraryKind.VECTOR_INDEX, LibraryKind.CHAT_PRESET) }.forEach { kind ->
-                FilterChip(selected = section == kind, onClick = { section = kind }, label = { Text(kind.label) })
+    val results = items.filter { item ->
+        item.kind == section && (item.title.contains(query, true) ||
+            item.collection.contains(query, true) || (item.kind != LibraryKind.FILE && item.body.contains(query, true)))
+    }.sortedBy { it.title }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        stickyHeader {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                OutlinedTextField(
+                    query, { query = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("搜索标题和正文") }, singleLine = true,
+                )
             }
         }
-        OutlinedTextField(
-            query, { query = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("搜索标题和正文") }, singleLine = true,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (section != LibraryKind.FILE) TextButton(onClick = {
-                editing = LibraryItem(Uuid.random().toString(), section, "", "")
-            }) { Text("新建") }
-            if (section == LibraryKind.FILE) {
-                TextButton(onClick = {
-                    scope.launch {
-                        try {
-                            val file = pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp", "wav")
-                                ?: return@launch
-                            save(file.asLibraryItem(Uuid.random().toString()))
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            status = error.message ?: "导入失败。"
-                        }
-                    }
-                }) { Text("导入图片或 WAV") }
-            } else if (section != LibraryKind.PROMPT) {
-                TextButton(onClick = {
-                    val kind = section
-                    scope.launch {
-                        try {
-                            val (name, text) = pickDocument(provider, apiKey)
-                                ?: return@launch
-                            editing = LibraryItem(Uuid.random().toString(), kind, name, text)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            status = error.message ?: "导入失败。"
-                        }
-                    }
-                }) { Text("导入文档或识别图片") }
-            }
-        }
-        if (section == LibraryKind.SOURCE) {
-            TextButton(enabled = !importing, onClick = {
-                importing = true
-                status = null
-                scope.launch {
-                    try {
-                        val imported = pickKnowledgeFolder(provider, apiKey) ?: return@launch
-                        imported.files.forEach(save)
-                        status = "已导入 ${imported.files.size} 份资料，跳过 ${imported.skipped} 份。每次最多读取 24 份文档。"
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        status = error.message ?: "目录导入失败。"
-                    } finally {
-                        importing = false
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LibraryKind.entries.filter { it !in setOf(LibraryKind.MINI_APP, LibraryKind.VECTOR_INDEX, LibraryKind.CHAT_PRESET) }.forEach { kind ->
+                        FilterChip(selected = section == kind, onClick = { section = kind }, label = { Text(kind.label) })
                     }
                 }
-            }) { Text("导入目录到集合") }
-        }
-        if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
-        status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        val results = items.filter { item ->
-            item.kind == section && (item.title.contains(query, true) ||
-                item.collection.contains(query, true) || (item.kind != LibraryKind.FILE && item.body.contains(query, true)))
-        }.sortedBy { it.title }
-        if (results.isEmpty()) Text("暂无匹配内容", style = MaterialTheme.typography.bodySmall)
-        LazyColumn(Modifier.weight(1f)) {
-            items(results, key = { it.id }) { item ->
-                Column(Modifier.fillMaxWidth()) {
-                    Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (item.collection.isNotBlank()) Text(item.collection, style = MaterialTheme.typography.bodySmall)
-                    FlowRow {
-                        TextButton(onClick = { editing = item }) { Text("打开") }
-                        if (item.kind == LibraryKind.PROMPT) {
-                            TextButton(onClick = { onInsert(item.body) }) { Text("插入对话") }
-                        }
-                        TextButton(onClick = { deleting = item }) { Text("删除") }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (section != LibraryKind.FILE) TextButton(onClick = {
+                        editing = LibraryItem(Uuid.random().toString(), section, "", "")
+                    }) { Text("新建") }
+                    if (section == LibraryKind.FILE) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                try {
+                                    val file = pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp", "wav")
+                                        ?: return@launch
+                                    save(file.asLibraryItem(Uuid.random().toString()))
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    status = error.message ?: "导入失败。"
+                                }
+                            }
+                        }) { Text("导入图片或 WAV") }
+                    } else if (section != LibraryKind.PROMPT) {
+                        TextButton(onClick = {
+                            val kind = section
+                            scope.launch {
+                                try {
+                                    val (name, text) = pickDocument(provider, apiKey)
+                                        ?: return@launch
+                                    editing = LibraryItem(Uuid.random().toString(), kind, name, text)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    status = error.message ?: "导入失败。"
+                                }
+                            }
+                        }) { Text("导入文档或识别图片") }
                     }
                 }
-                HorizontalDivider()
+                if (section == LibraryKind.SOURCE) {
+                    TextButton(enabled = !importing, onClick = {
+                        importing = true
+                        status = null
+                        scope.launch {
+                            try {
+                                val imported = pickKnowledgeFolder(provider, apiKey) ?: return@launch
+                                imported.files.forEach(save)
+                                status = "已导入 ${imported.files.size} 份资料，跳过 ${imported.skipped} 份。每次最多读取 24 份文档。"
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                status = error.message ?: "目录导入失败。"
+                            } finally {
+                                importing = false
+                            }
+                        }
+                    }) { Text("导入目录到集合") }
+                }
+                if (importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
+        }
+        if (results.isEmpty()) item { Text("暂无匹配内容", style = MaterialTheme.typography.bodySmall) }
+        items(results, key = { it.id }) { item ->
+            var actions by remember { mutableStateOf(false) }
+            ListItem(
+                headlineContent = { Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                supportingContent = if (item.collection.isNotBlank()) {
+                    { Text(item.collection, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                } else null,
+                trailingContent = {
+                    Box {
+                        IconButton(onClick = { actions = true }) {
+                            StudioGlyph(StudioIcon.MORE, "${item.title}的操作", Modifier.size(18.dp))
+                        }
+                        DropdownMenu(actions, onDismissRequest = { actions = false }) {
+                            if (item.kind == LibraryKind.PROMPT) {
+                                DropdownMenuItem(text = { Text("插入对话") }, onClick = {
+                                    actions = false
+                                    onInsert(item.body)
+                                })
+                            }
+                            DropdownMenuItem(text = { Text("删除") }, onClick = {
+                                actions = false
+                                deleting = item
+                            })
+                        }
+                    }
+                },
+                modifier = Modifier.clickable { editing = item },
+            )
+            HorizontalDivider()
         }
     }
     if (toDelete != null) {

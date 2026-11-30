@@ -29,6 +29,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -146,7 +148,14 @@ private fun ChatStudio(
     var knowledgeSelection by remember(active.id) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active.id) { mutableStateOf(false) }
     var workspaceError by remember { mutableStateOf<String?>(null) }
+    var settingsDraft by remember(preferences) { mutableStateOf(preferences) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf<SettingsSection?>(null) }
+
+    fun openSettings(section: SettingsSection? = null) {
+        settingsSection = section
+        settingsOpen = true
+    }
     var modelMenu by remember(active.id) { mutableStateOf(false) }
     var showConversations by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf(false) }
@@ -262,7 +271,7 @@ private fun ChatStudio(
 
     fun insertFromSettings(text: String) {
         insertIntoDraft(text)
-        settingsSection = null
+        settingsOpen = false
     }
 
     fun requestHistory(messages: List<Message>, systemPrompt: String, context: String): List<Message> = buildList {
@@ -392,9 +401,15 @@ private fun ChatStudio(
                             ConversationList(conversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f))
                             WorkspaceShortcut(
                                 "设置", StudioIcon.SETTINGS,
-                                onClick = { settingsSection = SettingsSection.APPEARANCE },
+                                onClick = { openSettings() },
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                        }
+                    } else if (wide) {
+                        Box(Modifier.width(48.dp).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
+                            FilledTonalIconButton(onClick = { openSettings() }) {
+                                StudioGlyph(StudioIcon.SETTINGS, "设置")
+                            }
                         }
                     }
                     Column(
@@ -462,7 +477,7 @@ private fun ChatStudio(
                                     }
                                     DropdownMenuItem(text = { Text("管理模型供应商") }, onClick = {
                                         modelMenu = false
-                                        settingsSection = SettingsSection.PROVIDERS
+                                        openSettings(SettingsSection.PROVIDERS)
                                     })
                                 }
                             }
@@ -475,6 +490,13 @@ private fun ChatStudio(
                                     fun panel(value: WorkspacePanel) {
                                         workspaceMenu = false
                                         dialog = value
+                                    }
+                                    if (!wide) {
+                                        DropdownMenuItem(text = { Text("设置") }, onClick = {
+                                            workspaceMenu = false
+                                            openSettings()
+                                        })
+                                        HorizontalDivider()
                                     }
                                     DropdownMenuItem(text = { Text("对话预设") }, onClick = { panel(WorkspacePanel.PRESETS) })
                                     DropdownMenuItem(text = { Text("重命名对话") }, onClick = { panel(WorkspacePanel.RENAME) })
@@ -523,16 +545,7 @@ private fun ChatStudio(
                                             workspaceMenu = false
                                         })
                                     }
-                                    DropdownMenuItem(text = { Text("工作区工具") }, onClick = {
-                                        workspaceMenu = false
-                                        settingsSection = SettingsSection.TOOLS
-                                    })
-                                    if (!sidebar) {
-                                        DropdownMenuItem(text = { Text("设置") }, onClick = {
-                                            workspaceMenu = false
-                                            settingsSection = SettingsSection.APPEARANCE
-                                        })
-                                    }
+
                                 }
                             }
                         }
@@ -545,11 +558,7 @@ private fun ChatStudio(
                         }
                         key(active.id) {
                             if (active.messages.isEmpty()) {
-                                ChatWelcome(
-                                    Modifier.weight(1f).fillMaxWidth(),
-                                    openLibrary = { settingsSection = SettingsSection.LIBRARY },
-                                    openTools = { settingsSection = SettingsSection.TOOLS },
-                                )
+                                ChatWelcome(Modifier.weight(1f).fillMaxWidth())
                             } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                 MessageList(
                                     active,
@@ -683,21 +692,24 @@ private fun ChatStudio(
                         confirmButton = { TextButton(onClick = { workspaceError = null }) { Text("关闭") } },
                     )
                 }
-                settingsSection?.let { section ->
-                    var draft by remember(preferences) { mutableStateOf(preferences) }
+                if (settingsOpen) {
+                    var confirmDiscard by remember { mutableStateOf(false) }
                     WorkspaceSettingsDialog(
-                        section = section,
+                        section = settingsSection,
+                        compact = maxWidth < 690.dp,
                         select = { settingsSection = it },
-                        close = { settingsSection = null },
-                    ) {
+                        close = {
+                            if (settingsDraft == preferences) settingsOpen = false else confirmDiscard = true
+                        },
+                    ) { section ->
                         when (section) {
                             SettingsSection.APPEARANCE -> StudioPreferences(
                                 current = preferences,
-                                draft = draft,
-                                update = { draft = it },
+                                draft = settingsDraft,
+                                update = { settingsDraft = it },
                                 save = {
                                     preferences = it
-                                    draft = it
+                                    settingsDraft = it
                                 },
                             )
                             SettingsSection.PROVIDERS -> ProviderSettings(
@@ -749,25 +761,19 @@ private fun ChatStudio(
                                 },
                                 onInsert = ::insertFromSettings,
                             )
-                            SettingsSection.TOOLS -> Column(
-                                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                WorkspacePanel.tools.forEach { tool ->
-                                    Surface(
-                                        onClick = { dialog = tool },
-                                        shape = MaterialTheme.shapes.medium,
-                                        color = colors.surfaceContainerHigh,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            tool.label, Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                                            style = MaterialTheme.typography.labelLarge,
-                                        )
-                                    }
-                                }
-                            }
+                            SettingsSection.TOOLS -> WorkspaceToolSections { dialog = it }
                         }
+                    }
+                    if (confirmDiscard) {
+                        ConfirmAction(
+                            title = "放弃未保存的外观设置？",
+                            action = "放弃并关闭",
+                            close = { confirmDiscard = false },
+                            confirm = {
+                                settingsDraft = preferences
+                                settingsOpen = false
+                            },
+                        )
                     }
                 }
                 val closePanel = { dialog = null }
@@ -778,7 +784,7 @@ private fun ChatStudio(
                                 Message("user", prompt),
                                 Message("assistant", reply, modelLabel = "${provider.name} · ${provider.model}"),
                             ))
-                            settingsSection = null
+                            settingsOpen = false
                             closePanel()
                         }, close = closePanel,
                     )
@@ -811,7 +817,7 @@ private fun ChatStudio(
                         library.filter { it.kind == LibraryKind.CHAT_PRESET }, providers, active.presetId,
                         select = {
                             active.presetId = it
-                            settingsSection = null
+                            settingsOpen = false
                         },
                         save = { item ->
                             val index = library.indexOfFirst { it.id == item.id }
@@ -927,8 +933,34 @@ private enum class WorkspacePanel(val label: String = "") {
     WEB("网页搜索与阅读"), IMAGE("图像创作"), VOICE("语音工具"), QUICK("快速问答"),
     GATEWAY("本机 API 网关"), MINI_APPS("网页应用"), INDEX("知识库向量索引");
 
-    companion object {
-        val tools = listOf(QUICK, PRESETS, INDEX, TRANSLATE, WEB, IMAGE, VOICE, MINI_APPS, GATEWAY, BACKUP)
+}
+
+@Composable
+private fun WorkspaceToolSections(open: (WorkspacePanel) -> Unit) {
+    val groups = listOf(
+        "对话与知识" to listOf(WorkspacePanel.QUICK, WorkspacePanel.PRESETS, WorkspacePanel.INDEX),
+        "内容与创作" to listOf(WorkspacePanel.TRANSLATE, WorkspacePanel.WEB, WorkspacePanel.IMAGE, WorkspacePanel.VOICE),
+        "集成与数据" to listOf(WorkspacePanel.MINI_APPS, WorkspacePanel.GATEWAY, WorkspacePanel.BACKUP),
+    )
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        groups.forEach { (title, tools) ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    title,
+                    Modifier.padding(start = 4.dp).semantics { heading() },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    tools.forEach { tool ->
+                        FilledTonalButton(onClick = { open(tool) }) { Text(tool.label) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -956,7 +988,7 @@ private fun ConversationList(
             leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
             placeholder = { Text("搜索对话") }, singleLine = true,
             shape = RoundedCornerShape(50),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outlineVariant),
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outline),
         )
         LazyColumn(
             Modifier.weight(1f, fill = false),
@@ -1036,25 +1068,55 @@ private fun MessageList(
         itemsIndexed(chat.messages) { index, message ->
             val sent = message.role == "user"
             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (sent) Alignment.End else Alignment.Start) {
-                Text(
-                    when {
-                        sent -> "你"
-                        message.incomplete -> "${message.modelLabel ?: "助手"} · 未完成"
-                        else -> message.modelLabel ?: "助手"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
                 val colors = MaterialTheme.colorScheme
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            sent -> "你"
+                            message.incomplete -> "${message.modelLabel ?: "助手"} · 未完成"
+                            else -> message.modelLabel ?: "助手"
+                        },
+                        modifier = Modifier.widthIn(max = 240.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    var actions by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(onClick = { actions = true }) {
+                            StudioGlyph(StudioIcon.MORE, "消息操作", Modifier.size(16.dp))
+                        }
+                        DropdownMenu(actions, { actions = false }) {
+                            DropdownMenuItem(text = { Text("复制") }, onClick = {
+                                copyText(message.content)
+                                actions = false
+                            })
+                            if (sent && edit != null) {
+                                DropdownMenuItem(text = { Text("编辑") }, enabled = chat.request == null, onClick = {
+                                    actions = false
+                                    edit(index)
+                                })
+                            }
+                            if (branch != null) {
+                                DropdownMenuItem(text = { Text("创建分支") }, enabled = chat.request == null, onClick = {
+                                    actions = false
+                                    branch(index)
+                                })
+                            }
+                        }
+                    }
+                }
                 Surface(
-                    color = if (sent) colors.primaryContainer else colors.surfaceContainerLow,
+                    color = if (sent) colors.primaryContainer else Color.Transparent,
                     contentColor = if (sent) colors.onPrimaryContainer else colors.onSurface,
-                    shape = if (sent) RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp)
-                        else RoundedCornerShape(6.dp, 24.dp, 24.dp, 24.dp),
+                    shape = if (sent) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else MaterialTheme.shapes.extraSmall,
                     modifier = Modifier.widthIn(max = 720.dp),
                 ) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        Modifier.padding(horizontal = if (sent) 14.dp else 0.dp, vertical = if (sent) 10.dp else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         message.image?.let { attachment ->
                             val bytes = remember(attachment) { runCatching { attachment.bytes() }.getOrNull() }
                             Text(attachment.name, style = MaterialTheme.typography.labelMedium)
@@ -1065,15 +1127,6 @@ private fun MessageList(
                                 if (sent) Text(message.content) else RichMarkdown(message.content)
                             }
                         }
-                    }
-                }
-                if (chat.request == null) {
-                    Row {
-                        TextButton(onClick = { copyText(message.content) }) {
-                            Text("复制")
-                        }
-                        if (sent && edit != null) TextButton(onClick = { edit(index) }) { Text("编辑") }
-                        if (branch != null) TextButton(onClick = { branch(index) }) { Text("分支") }
                     }
                 }
             }
