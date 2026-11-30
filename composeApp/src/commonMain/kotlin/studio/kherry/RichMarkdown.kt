@@ -17,6 +17,7 @@ import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.compose.elements.highlightedCodeBlock
 import com.mikepenz.markdown.compose.elements.highlightedCodeFence
 import com.mikepenz.markdown.m3.Markdown
+import com.mikepenz.markdown.m3.markdownTypography
 import com.swithun.cmpmermaid.compose.MermaidDiagram
 import org.intellij.markdown.MarkdownTokenTypes
 import ru.wertik.orcex.core.LatexParser
@@ -46,11 +47,20 @@ internal fun RichMarkdown(text: String) {
             }
         })
     }
+    val theme = MaterialTheme.typography
+    val typography = markdownTypography(
+        h1 = theme.headlineSmall,
+        h2 = theme.titleLarge,
+        h3 = theme.titleMedium,
+        h4 = theme.titleSmall,
+        h5 = theme.labelLarge,
+        h6 = theme.labelMedium,
+    )
     val blocks = remember(text) { splitDisplayMath(text) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEach { block ->
             if (block.formula) DisplayMath(block.text)
-            else Markdown(block.text, components = components)
+            else Markdown(block.text, typography = typography, components = components)
         }
     }
 }

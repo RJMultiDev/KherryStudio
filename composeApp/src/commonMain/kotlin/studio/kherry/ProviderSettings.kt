@@ -7,8 +7,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,7 +67,11 @@ internal fun ProviderSettings(
             text = {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box {
-                        OutlinedButton(onClick = { createMenu = true }) { Text("添加供应商") }
+                        FilledTonalButton(onClick = { createMenu = true }) {
+                            StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("添加供应商")
+                        }
                         DropdownMenu(expanded = createMenu, onDismissRequest = { createMenu = false }) {
                             ProviderPreset.entries.forEach { preset ->
                                 DropdownMenuItem(
@@ -75,43 +84,61 @@ internal fun ProviderSettings(
                             }
                         }
                     }
-                    LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                    val colors = MaterialTheme.colorScheme
+                    LazyColumn(
+                        Modifier.heightIn(max = 340.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         items(profiles, key = { it.id }) { profile ->
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
+                            val selected = profile.id == selectedId
+                            Surface(
+                                color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                                contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                                shape = MaterialTheme.shapes.medium,
                             ) {
-                                RadioButton(selected = profile.id == selectedId, onClick = { select(profile.id) })
-                                Column(Modifier.weight(1f)) {
-                                    Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    var modelsOpen by remember { mutableStateOf(false) }
-                                    Box {
-                                        TextButton(onClick = { modelsOpen = true }) {
-                                            Text(profile.model, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                        DropdownMenu(expanded = modelsOpen, onDismissRequest = { modelsOpen = false }) {
-                                            profile.models.forEach { model ->
-                                                DropdownMenuItem(
-                                                    text = { Text(model) },
-                                                    onClick = {
-                                                        pickModel(profile.id, model)
-                                                        modelsOpen = false
-                                                    },
-                                                )
-                                            }
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                    Row(
+                                        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton,
+                                            onClick = { select(profile.id) }),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(8.dp))
+                                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                            Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.titleMedium)
+                                            Text(profile.protocol.label, style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
-                                }
-                                TextButton(onClick = { editing = profile }) { Text("编辑") }
-                                if (profiles.size > 1) {
-                                    TextButton(onClick = { deleting = profile }) { Text("删除") }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        var modelsOpen by remember { mutableStateOf(false) }
+                                        Box {
+                                            TextButton(onClick = { modelsOpen = true }, modifier = Modifier.widthIn(max = 180.dp)) {
+                                                Text(profile.model, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            DropdownMenu(expanded = modelsOpen, onDismissRequest = { modelsOpen = false }) {
+                                                profile.models.forEach { model ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(model) },
+                                                        onClick = {
+                                                            pickModel(profile.id, model)
+                                                            modelsOpen = false
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        TextButton(onClick = { editing = profile }) { Text("编辑") }
+                                        if (profiles.size > 1) {
+                                            TextButton(onClick = { deleting = profile }) { Text("删除") }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = close) { Text("完成") } },
+            confirmButton = { Button(onClick = close) { Text("完成") } },
             dismissButton = { TextButton(onClick = preferences) { Text("聊天与外观") } },
         )
     }
@@ -219,7 +246,7 @@ private fun ProviderEditor(
             }
         },
         confirmButton = {
-            TextButton(
+            Button(
                 enabled = !fetching && draft.name.isNotBlank() && validEndpoint && draft.model.isNotBlank(),
                 onClick = {
                     save(
@@ -246,31 +273,38 @@ internal fun StudioPreferences(current: ChatPreferences, save: (ChatPreferences)
         onDismissRequest = close,
         title = { Text("聊天与外观") },
         text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Text("主题", style = MaterialTheme.typography.titleSmall)
-                StudioTheme.entries.forEach { theme ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = draft.theme == theme, onClick = { draft = draft.copy(theme = theme) })
-                        Text(theme.label)
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PreferenceGroup("主题") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StudioTheme.entries.forEach { theme ->
+                            FilterChip(
+                                selected = draft.theme == theme,
+                                onClick = { draft = draft.copy(theme = theme) },
+                                label = { Text(theme.label) },
+                            )
+                        }
                     }
                 }
-                Text("强调色", style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StudioAccent.entries.forEach { accent ->
-                        FilterChip(
-                            selected = draft.accent == accent,
-                            onClick = { draft = draft.copy(accent = accent) },
-                            label = { Text(accent.label) },
-                        )
+                PreferenceGroup("强调色") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StudioAccent.entries.forEach { accent ->
+                            FilterChip(
+                                selected = draft.accent == accent,
+                                onClick = { draft = draft.copy(accent = accent) },
+                                leadingIcon = {
+                                    Surface(Modifier.size(14.dp), shape = MaterialTheme.shapes.small, color = Color(accent.light)) {}
+                                },
+                                label = { Text(accent.label) },
+                            )
+                        }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = draft.showSidebar, onCheckedChange = { draft = draft.copy(showSidebar = it) })
-                    Text("宽窗口显示侧边栏")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = draft.compact, onCheckedChange = { draft = draft.copy(compact = it) })
-                    Text("紧凑聊天布局")
+                PreferenceGroup("布局") {
+                    PreferenceToggle("宽窗口显示侧边栏", draft.showSidebar) { draft = draft.copy(showSidebar = it) }
+                    PreferenceToggle("紧凑聊天布局", draft.compact) { draft = draft.copy(compact = it) }
                 }
                 OutlinedTextField(
                     draft.systemPrompt, { draft = draft.copy(systemPrompt = it) },
@@ -282,7 +316,30 @@ internal fun StudioPreferences(current: ChatPreferences, save: (ChatPreferences)
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { save(draft.copy(systemPrompt = draft.systemPrompt.trim())) }) { Text("保存") } },
+        confirmButton = { Button(onClick = { save(draft.copy(systemPrompt = draft.systemPrompt.trim())) }) { Text("保存") } },
         dismissButton = { TextButton(onClick = close) { Text("取消") } },
     )
+}
+
+@Composable
+private fun PreferenceGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun PreferenceToggle(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = change,
+            modifier = Modifier.semantics { contentDescription = label })
+    }
 }

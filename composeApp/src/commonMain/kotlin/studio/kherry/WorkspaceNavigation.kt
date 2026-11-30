@@ -10,6 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -35,18 +39,36 @@ internal fun <T> WorkspaceTabs(
     close: (T) -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEach { tab ->
             key(tab) {
-                FilterChip(
-                    selected = active == tab,
-                    onClick = { pick(tab) },
-                    label = { Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp)) },
-                )
-                if (tabs.size > 1) TextButton(onClick = { close(tab) }) { Text("关闭") }
+                val isActive = active == tab
+                val colors = MaterialTheme.colorScheme
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = if (isActive) colors.primaryContainer else colors.surfaceContainer,
+                    contentColor = if (isActive) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { pick(tab) },
+                            modifier = Modifier.semantics {
+                                role = Role.Tab
+                                selected = isActive
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+                        ) {
+                            Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 140.dp))
+                        }
+                        IconButton(onClick = { close(tab) }) {
+                            StudioGlyph(StudioIcon.CLOSE, "关闭标签页 ${title(tab)}", Modifier.size(16.dp))
+                        }
+                    }
+                }
             }
         }
     }
