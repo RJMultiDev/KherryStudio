@@ -11,6 +11,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -183,6 +186,12 @@ internal fun ImagePreview(bytes: ByteArray) {
     else Text("无法预览此图片。")
 }
 
+private enum class VoiceActivity(val label: String, val isRequest: Boolean = false) {
+    CHOOSING_FILE("正在选择音频文件"),
+    TRANSCRIBING("转写中…", isRequest = true),
+    SYNTHESIZING("生成语音中…", isRequest = true),
+}
+
 @Composable
 internal fun VoiceStudioSettings(
     provider: ProviderProfile,
@@ -202,6 +211,7 @@ internal fun VoiceStudioSettings(
     var resultAudio by remember { mutableStateOf<MediaFile?>(null) }
     var transcript by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var activity by remember { mutableStateOf<VoiceActivity?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
@@ -210,8 +220,9 @@ internal fun VoiceStudioSettings(
             discardMicrophone()
         }
     }
-    fun run(action: suspend () -> Unit) {
+    fun run(next: VoiceActivity? = null, action: suspend () -> Unit) {
         busy = true
+        activity = next
         status = null
         scope.launch {
             try {
@@ -221,13 +232,14 @@ internal fun VoiceStudioSettings(
             } catch (error: Exception) {
                 status = error.message ?: "语音操作失败。"
             } finally {
+                activity = null
                 busy = false
             }
         }
     }
 
     fun chooseAudio() {
-        run {
+        run(VoiceActivity.CHOOSING_FILE) {
             pickMediaFile(24_000_000, "wav", "mp3", "m4a", "flac", "ogg", "webm")?.let {
                 selectedAudio = it
                 fromRecording = false
@@ -336,7 +348,6 @@ internal fun VoiceStudioSettings(
                             }
                         }
                     }
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     status?.let { Text(it) }
                 }
             }
@@ -344,9 +355,24 @@ internal fun VoiceStudioSettings(
         HorizontalDivider()
         val canRun = if (mode) selectedAudio != null && transcribeModel.isNotBlank()
             else text.isNotBlank() && voice.isNotBlank() && speechModel.isNotBlank()
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        if (activity?.isRequest == true) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val currentActivity = activity
+            if (currentActivity == null) {
+                Spacer(Modifier.weight(1f))
+            } else {
+                Text(
+                    currentActivity.label,
+                    Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
             Button(enabled = !busy && !recording && canRun, onClick = {
-                run {
+                run(if (mode) VoiceActivity.TRANSCRIBING else VoiceActivity.SYNTHESIZING) {
                     if (mode) {
                         transcript = transcribeAudio(provider, key, transcribeModel.trim(), checkNotNull(selectedAudio))
                     } else {
@@ -355,16 +381,7 @@ internal fun VoiceStudioSettings(
                         playSpeech(audio.bytes)
                     }
                 }
-            }) {
-                Text(
-                    when {
-                        mode && busy -> "转写中…"
-                        mode -> "转写"
-                        busy -> "生成中…"
-                        else -> "生成语音"
-                    },
-                )
-            }
+            }) { Text(if (mode) "转写" else "生成语音") }
         }
     }
 }
