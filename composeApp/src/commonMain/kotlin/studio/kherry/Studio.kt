@@ -31,8 +31,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -52,6 +54,7 @@ private class Conversation(saved: SavedConversation) {
     var pinned by mutableStateOf(saved.pinned)
     var presetId by mutableStateOf(saved.presetId)
     var request by mutableStateOf<Job?>(null)
+    var requestModelLabel by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
 
     fun snapshot() = SavedConversation(id, title, draft, messages.toList(), pinned, presetId, draftImage)
@@ -302,6 +305,7 @@ private fun ChatStudio(
         val indexKeys = sessionKeys.toMap()
         val modelLabel = "${selectedProvider.name} · ${selectedProvider.model}"
         chat.error = null
+        chat.requestModelLabel = modelLabel
         chat.request = scope.launch(start = CoroutineStart.LAZY) {
             val reply = StringBuilder()
             try {
@@ -323,6 +327,7 @@ private fun ChatStudio(
                 chat.error = error.message ?: "请求失败。"
             } finally {
                 chat.request = null
+                chat.requestModelLabel = null
             }
         }
         chat.request?.start()
@@ -1332,13 +1337,23 @@ private fun MessageList(
             }
         }
         if (waiting) item {
-            Row(
-                Modifier.padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Text("正在等待回复…", style = MaterialTheme.typography.labelLarge)
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.heightIn(min = 48.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("助手", style = MaterialTheme.typography.titleSmall)
+                    chat.requestModelLabel?.let {
+                        Text(it, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text("正在等待回复…", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
             }
         }
     }
