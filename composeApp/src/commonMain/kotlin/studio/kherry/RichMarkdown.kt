@@ -8,6 +8,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -26,11 +27,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mikepenz.markdown.compose.LocalMarkdownDimens
+import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownCodeBlock
 import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
+import com.mikepenz.markdown.compose.elements.MarkdownTable
+import com.mikepenz.markdown.compose.elements.MarkdownTableHeader
+import com.mikepenz.markdown.compose.elements.MarkdownTableRow
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.markdownDimens
 import com.swithun.cmpmermaid.compose.MermaidDiagram
 import dev.snipme.highlights.Highlights
 import dev.snipme.highlights.model.BoldHighlight
@@ -41,6 +48,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.ast.findChildOfType
+import org.intellij.markdown.flavours.gfm.GFMElementTypes
+import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import ru.wertik.orcex.core.LatexParser
 import ru.wertik.orcex.layout.MathLayoutEngine
 import ru.wertik.orcex.layout.MathStyle
@@ -72,7 +82,7 @@ internal fun RichMarkdown(text: String) {
                     ReadableCode(code, language, style)
                 }
             }
-        })
+        }, table = { ReadableTable(it) })
     }
     val theme = MaterialTheme.typography
     val typography = markdownTypography(
@@ -88,6 +98,37 @@ internal fun RichMarkdown(text: String) {
         blocks.forEach { block ->
             if (block.formula) DisplayMath(block.text)
             else Markdown(block.text, typography = typography, components = components)
+        }
+    }
+}
+
+@Composable
+private fun ReadableTable(table: MarkdownComponentModel) {
+    val columns = remember(table.node) {
+        table.node.findChildOfType(GFMElementTypes.HEADER)?.children?.count { it.type == GFMTokenTypes.CELL } ?: 1
+    }.coerceAtLeast(1)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val viewportWidth = maxWidth
+        val cellWidth = (viewportWidth / columns).coerceAtLeast(104.dp)
+        val dimens = markdownDimens(tableCellWidth = cellWidth, tableCellPadding = 8.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (cellWidth * columns > viewportWidth) {
+                Text("横向滚动查看全部列", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            CompositionLocalProvider(LocalMarkdownDimens provides dimens) {
+                MarkdownTable(
+                    table.content, table.node, table.typography.table,
+                    headerBlock = { content, header, width, style ->
+                        MarkdownTableHeader(content, header, width, style, verticalAlignment = Alignment.Top,
+                            maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
+                    },
+                    rowBlock = { content, row, width, style ->
+                        MarkdownTableRow(content, row, width, style, verticalAlignment = Alignment.Top,
+                            maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
+                    },
+                )
+            }
         }
     }
 }
