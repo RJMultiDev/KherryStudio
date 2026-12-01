@@ -1,6 +1,7 @@
 package studio.kherry
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -10,8 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -22,6 +25,56 @@ internal enum class SettingsSection(val title: String, val icon: StudioIcon) {
     PROVIDERS("模型供应商", StudioIcon.MODELS),
     LIBRARY("资料库", StudioIcon.LIBRARY),
     TOOLS("工作区工具", StudioIcon.TOOLS),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> SettingsChoiceField(
+    title: String,
+    value: String,
+    options: List<T>,
+    label: (T) -> String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    select: (T) -> Unit,
+) {
+    val available = enabled && options.isNotEmpty()
+    val colors = MaterialTheme.colorScheme
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth()
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = available)
+                    .semantics {
+                        contentDescription = title
+                        stateDescription = value
+                    },
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, if (available) colors.outline else colors.outlineVariant),
+                contentColor = if (available) colors.onSurface else colors.onSurfaceVariant,
+            ) {
+                Row(
+                    Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(value, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium)
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded)
+                }
+            }
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, matchAnchorWidth = false) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(label(option), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        onClick = { select(option); expanded = false },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

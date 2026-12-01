@@ -6,7 +6,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -42,13 +41,13 @@ internal fun KnowledgeIndexDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IndexPicker("知识集合", groups, group, { it.ifBlank { "全部资料" } },
-                        enabled = !busy, modifier = Modifier.weight(1f)) {
+                    SettingsChoiceField("知识集合", group.ifBlank { "全部资料" }, groups,
+                        { it.ifBlank { "全部资料" } }, enabled = !busy, modifier = Modifier.weight(1f)) {
                         group = it
                         status = null
                     }
-                    IndexPicker("向量供应商", compatible, provider, { it.name }, enabled = !busy,
-                        modifier = Modifier.weight(1f)) { providerId = it.id }
+                    SettingsChoiceField("向量供应商", provider?.name ?: "无可用供应商", compatible, { it.name },
+                        enabled = !busy, modifier = Modifier.weight(1.25f)) { providerId = it.id }
                 }
                 OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Embedding 模型 ID") },
                     singleLine = true, enabled = !busy)
@@ -89,39 +88,4 @@ internal fun KnowledgeIndexDialog(
         },
         dismissButton = { TextButton(onClick = close) { Text(if (busy) "取消并关闭" else "关闭") } },
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun <T : Any> IndexPicker(
-    title: String,
-    options: List<T>,
-    selected: T?,
-    label: (T) -> String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    select: (T) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }, modifier = modifier) {
-        OutlinedTextField(
-            value = selected?.let(label).orEmpty(),
-            onValueChange = {},
-            modifier = Modifier.fillMaxWidth().menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable,
-                enabled = enabled && options.isNotEmpty()),
-            enabled = enabled && options.isNotEmpty(),
-            readOnly = true,
-            singleLine = true,
-            label = { Text(title) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, matchAnchorWidth = false) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(label(option), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    onClick = { select(option); expanded = false },
-                )
-            }
-        }
-    }
 }

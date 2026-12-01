@@ -55,24 +55,22 @@ internal fun ChatPresetsDialog(
         val numericTemperature = temperature.toDoubleOrNull()?.takeIf { it in 0.0..1.0 }
         val numericContext = context.toIntOrNull()?.takeIf { it in 2..1000 }
         val selectedProvider = providers.firstOrNull { it.id == preset.providerId }
+        val providerOptions = listOf(null) + providers
+        val providerName = selectedProvider?.name ?: if (preset.providerId == null) "跟随当前" else "供应商已移除"
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text("编辑对话预设") },
+            title = { Text(if (editor.title.isBlank()) "新建对话预设" else "编辑对话预设") },
             text = {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true)
                     OutlinedTextField(preset.prompt, { preset = preset.copy(prompt = it) }, Modifier.fillMaxWidth(),
-                        label = { Text("系统提示词") }, minLines = 3, maxLines = 7)
-                    Text("供应商", Modifier.padding(top = 8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = preset.providerId == null, onClick = {
-                            preset = preset.copy(providerId = null, model = "")
-                        }, label = { Text("跟随当前") })
-                        providers.forEach { provider ->
-                            FilterChip(selected = preset.providerId == provider.id, onClick = {
-                                preset = preset.copy(providerId = provider.id, model = provider.model)
-                            }, label = { Text(provider.name) })
-                        }
+                        label = { Text("系统提示词") }, minLines = 2, maxLines = 4)
+                    SettingsChoiceField("供应商", providerName, providerOptions,
+                        { it?.name ?: "跟随当前" }) { provider ->
+                        preset = preset.copy(providerId = provider?.id, model = provider?.model.orEmpty())
                     }
                     if (selectedProvider != null) {
                         OutlinedTextField(preset.model, { preset = preset.copy(model = it) }, Modifier.fillMaxWidth(),
@@ -87,7 +85,7 @@ internal fun ChatPresetsDialog(
                 }
             },
             confirmButton = {
-                TextButton(enabled = title.isNotBlank() && (temperature.isBlank() || numericTemperature != null) &&
+                Button(enabled = title.isNotBlank() && (temperature.isBlank() || numericTemperature != null) &&
                     (context.isBlank() || numericContext != null), onClick = {
                     val savedPreset = preset.copy(prompt = preset.prompt.trim(), model = preset.model.trim(),
                         temperature = numericTemperature, contextMessages = numericContext)
