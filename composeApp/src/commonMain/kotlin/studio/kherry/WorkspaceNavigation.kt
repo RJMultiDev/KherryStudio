@@ -255,66 +255,74 @@ internal fun QuickChatForm(
     var clipboard by remember { mutableStateOf("") }
     var action by remember { mutableStateOf("回答") }
     val scope = rememberCoroutineScope()
-    val fields: @Composable () -> Unit = {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-        Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("问题") },
-            enabled = !busy, minLines = 2, maxLines = 7)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(enabled = !busy, onClick = {
-                val text = clipboardText()
-                if (text.isNullOrBlank()) error = "剪贴板没有文字。" else {
-                    clipboard = text.take(100_000)
-                    error = null
-                }
-            }) { Text("使用剪贴板") }
-            if (clipboard.isNotBlank()) TextButton(enabled = !busy, onClick = { clipboard = "" }) { Text("移除剪贴板文字") }
-        }
-        if (clipboard.isNotBlank()) {
-            Text(clipboard, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("回答", "总结", "解释", "改写").forEach { operation ->
-                    FilterChip(selected = action == operation, enabled = !busy,
-                        onClick = { action = operation }, label = { Text(operation) })
-                }
-            }
-        }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (reply.isNotEmpty()) {
-            SelectionContainer { RichMarkdown(reply) }
-            TextButton(enabled = !busy && error == null, onClick = { accept(lastPrompt, reply) }) { Text("存为新对话") }
-        }
-    }
-    }
     val submit: @Composable () -> Unit = {
-    Button(enabled = !busy && (prompt.isNotBlank() || clipboard.isNotBlank()), onClick = {
-        val instruction = if (clipboard.isBlank()) prompt.trim() else {
-            listOf("$action 以下文字。", prompt.trim(), clipboard).filter { it.isNotBlank() }.joinToString("\n\n")
-        }
-        lastPrompt = instruction
-        reply = ""
-        error = null
-        busy = true
-        scope.launch {
-            try {
-                streamReply(provider, key, listOf(Message("user", lastPrompt))) { reply += it }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                error = failure.message ?: "请求失败。"
-            } finally {
-                busy = false
+        Button(enabled = !busy && (prompt.isNotBlank() || clipboard.isNotBlank()), onClick = {
+            val instruction = if (clipboard.isBlank()) prompt.trim() else {
+                listOf("$action 以下文字。", prompt.trim(), clipboard).filter { it.isNotBlank() }.joinToString("\n\n")
+            }
+            lastPrompt = instruction
+            reply = ""
+            error = null
+            busy = true
+            scope.launch {
+                try {
+                    streamReply(provider, key, listOf(Message("user", lastPrompt))) { reply += it }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: "请求失败。"
+                } finally {
+                    busy = false
+                }
+            }
+        }) { Text("提交") }
+    }
+    val fields: @Composable () -> Unit = {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("问题") },
+                enabled = !busy, minLines = 2, maxLines = 7)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = !busy, onClick = {
+                        val text = clipboardText()
+                        if (text.isNullOrBlank()) error = "剪贴板没有文字。" else {
+                            clipboard = text.take(100_000)
+                            error = null
+                        }
+                    }) { Text("使用剪贴板") }
+                    if (clipboard.isNotBlank()) {
+                        TextButton(enabled = !busy, onClick = { clipboard = "" }) { Text("移除剪贴板文字") }
+                    }
+                }
+                if (close == null) submit()
+            }
+            if (clipboard.isNotBlank()) {
+                Text(clipboard, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("回答", "总结", "解释", "改写").forEach { operation ->
+                        FilterChip(selected = action == operation, enabled = !busy,
+                            onClick = { action = operation }, label = { Text(operation) })
+                    }
+                }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (reply.isNotEmpty()) {
+                SelectionContainer { RichMarkdown(reply) }
+                TextButton(enabled = !busy && error == null, onClick = { accept(lastPrompt, reply) }) { Text("存为新对话") }
             }
         }
-    }) { Text("提交") }
     }
     if (close == null) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f).fillMaxWidth()) { fields() }
-            HorizontalDivider()
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { submit() }
-        }
+        fields()
     } else {
         AlertDialog(
             onDismissRequest = close,
