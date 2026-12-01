@@ -25,17 +25,13 @@ import kotlinx.coroutines.launch
 internal fun ProviderSettings(
     profiles: List<ProviderProfile>,
     selectedId: Int,
-    sessionKeys: Map<Int, String>,
-    savedKeys: Map<Int, String>,
     pickModel: (Int, String) -> Unit,
     select: (Int) -> Unit,
-    save: (ProviderProfile, String, Boolean) -> Unit,
+    edit: (ProviderProfile) -> Unit,
     delete: (Int) -> Unit,
 ) {
-    var editing by remember { mutableStateOf<ProviderProfile?>(null) }
     var createMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ProviderProfile?>(null) }
-    val draft = editing
     val removal = deleting
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -51,7 +47,7 @@ internal fun ProviderSettings(
                         text = { Text(preset.title) },
                         onClick = {
                             createMenu = false
-                            editing = preset.profile((profiles.maxOfOrNull { it.id } ?: -1) + 1)
+                            edit(preset.profile((profiles.maxOfOrNull { it.id } ?: -1) + 1))
                         },
                     )
                 }
@@ -119,7 +115,7 @@ internal fun ProviderSettings(
                                     text = { Text("编辑") },
                                     onClick = {
                                         actionsOpen = false
-                                        editing = profile
+                                        edit(profile)
                                     },
                                 )
                                 if (profiles.size > 1) {
@@ -151,27 +147,15 @@ internal fun ProviderSettings(
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
         )
-    } else if (draft != null) {
-        ProviderEditor(
-            profile = draft,
-            initialKey = sessionKeys[draft.id].orEmpty(),
-            initiallyRemembered = draft.id in savedKeys,
-            close = { editing = null },
-            save = { profile, key, rememberKey ->
-                save(profile, key, rememberKey)
-                editing = null
-            },
-        )
     }
 }
 
 @Composable
-private fun ProviderEditor(
+internal fun ProviderEditor(
     profile: ProviderProfile,
     initialKey: String,
     initiallyRemembered: Boolean,
     save: (ProviderProfile, String, Boolean) -> Unit,
-    close: () -> Unit,
 ) {
     var draft by remember { mutableStateOf(profile) }
     var key by remember { mutableStateOf(initialKey) }
@@ -182,91 +166,92 @@ private fun ProviderEditor(
     val scope = rememberCoroutineScope()
     val registeredModels = available.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
     val validEndpoint = apiEndpoint(draft.endpoint) != null
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("供应商配置") },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    draft.name, { draft = draft.copy(name = it) },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true,
-                )
-                OutlinedTextField(
-                    draft.endpoint, {
-                        if (apiEndpoint(draft.endpoint)?.host != apiEndpoint(it)?.host) {
-                            key = ""
-                            rememberKey = false
-                        }
-                        draft = draft.copy(endpoint = it)
-                    },
-                    enabled = !fetching,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("API 根地址") }, singleLine = true,
-                    isError = draft.endpoint.isNotBlank() && !validEndpoint,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProviderProtocol.entries.forEach { protocol ->
-                        FilterChip(
-                            selected = draft.protocol == protocol,
-                            onClick = { draft = draft.copy(protocol = protocol) },
-                            enabled = !fetching,
-                            label = { Text(protocol.label) },
-                        )
+    Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedTextField(
+                draft.name, { draft = draft.copy(name = it) },
+                modifier = Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true,
+            )
+            OutlinedTextField(
+                draft.endpoint, {
+                    if (apiEndpoint(draft.endpoint)?.host != apiEndpoint(it)?.host) {
+                        key = ""
+                        rememberKey = false
                     }
+                    draft = draft.copy(endpoint = it)
+                },
+                enabled = !fetching,
+                modifier = Modifier.fillMaxWidth(), label = { Text("API 根地址") }, singleLine = true,
+                isError = draft.endpoint.isNotBlank() && !validEndpoint,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProviderProtocol.entries.forEach { protocol ->
+                    FilterChip(
+                        selected = draft.protocol == protocol,
+                        onClick = { draft = draft.copy(protocol = protocol) },
+                        enabled = !fetching,
+                        label = { Text(protocol.label) },
+                    )
                 }
-                OutlinedTextField(
-                    draft.model, { draft = draft.copy(model = it) },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
-                )
-                OutlinedTextField(
-                    key, { key = it },
-                    enabled = !fetching,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("API Key") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = rememberKey, onCheckedChange = { rememberKey = it }, enabled = key.isNotBlank())
-                    Column {
-                        Text("记住 API Key")
-                        Text("启用后会以明文写入本机 SQLite。", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                OutlinedTextField(
-                    available, { available = it },
-                    modifier = Modifier.fillMaxWidth(), label = { Text("可用模型，每行一个 ID") },
-                    minLines = 2, maxLines = 4, enabled = !fetching,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        enabled = validEndpoint && !fetching,
-                        onClick = {
-                            val selectedProfile = draft
-                            val startedWithKey = key
-                            fetching = true
-                            fetchStatus = null
-                            scope.launch {
-                                try {
-                                    val models = fetchAvailableModels(selectedProfile, startedWithKey)
-                                    available = (registeredModels + models).distinct().joinToString("\n")
-                                    if (draft.model.isBlank()) draft = draft.copy(model = models.first())
-                                    fetchStatus = "连接成功，获取到 ${models.size} 个模型。"
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (error: Exception) {
-                                    fetchStatus = error.message ?: "连接失败。"
-                                } finally {
-                                    fetching = false
-                                }
-                            }
-                        },
-                    ) { Text(if (fetching) "连接中…" else "测试连接并获取模型") }
-                }
-                fetchStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-        },
-        confirmButton = {
+            OutlinedTextField(
+                draft.model, { draft = draft.copy(model = it) },
+                modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
+            )
+            OutlinedTextField(
+                key, { key = it },
+                enabled = !fetching,
+                modifier = Modifier.fillMaxWidth(), label = { Text("API Key") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = rememberKey, onCheckedChange = { rememberKey = it }, enabled = key.isNotBlank())
+                Column {
+                    Text("记住 API Key")
+                    Text("启用后会以明文写入本机 SQLite。", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            OutlinedTextField(
+                available, { available = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("可用模型，每行一个 ID") },
+                minLines = 2, maxLines = 4, enabled = !fetching,
+            )
+        }
+        HorizontalDivider()
+        fetchStatus?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedButton(
+                modifier = Modifier.weight(1f, fill = false),
+                enabled = validEndpoint && !fetching,
+                onClick = {
+                    val selectedProfile = draft
+                    val startedWithKey = key
+                    fetching = true
+                    fetchStatus = null
+                    scope.launch {
+                        try {
+                            val models = fetchAvailableModels(selectedProfile, startedWithKey)
+                            available = (registeredModels + models).distinct().joinToString("\n")
+                            if (draft.model.isBlank()) draft = draft.copy(model = models.first())
+                            fetchStatus = "连接成功，获取到 ${models.size} 个模型。"
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            fetchStatus = error.message ?: "连接失败。"
+                        } finally {
+                            fetching = false
+                        }
+                    }
+                },
+            ) { Text(if (fetching) "连接中…" else "测试连接并获取模型") }
+            Spacer(Modifier.weight(1f))
             Button(
                 enabled = !fetching && draft.name.isNotBlank() && validEndpoint && draft.model.isNotBlank(),
                 onClick = {
@@ -282,9 +267,8 @@ private fun ProviderEditor(
                     )
                 },
             ) { Text("保存") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("取消") } },
-    )
+        }
+    }
 }
 
 @Composable

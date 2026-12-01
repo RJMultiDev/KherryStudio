@@ -151,8 +151,10 @@ private fun ChatStudio(
     var settingsDraft by remember(preferences) { mutableStateOf(preferences) }
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf<SettingsSection?>(null) }
+    var providerEditor by remember { mutableStateOf<ProviderProfile?>(null) }
 
     fun openSettings(section: SettingsSection? = null) {
+        providerEditor = null
         settingsSection = section
         settingsOpen = true
     }
@@ -717,6 +719,17 @@ private fun ChatStudio(
                 }
                 val closePanel = { dialog = null }
                 val quickInSettings = settingsOpen && settingsSection == SettingsSection.TOOLS && dialog == WorkspacePanel.QUICK
+                val editingProvider = providerEditor?.takeIf { settingsSection == SettingsSection.PROVIDERS }
+                val settingsDetailTitle = when {
+                    quickInSettings -> WorkspacePanel.QUICK.label
+                    editingProvider != null -> "供应商配置"
+                    else -> null
+                }
+                val leaveSettingsDetail: (() -> Unit)? = when {
+                    quickInSettings -> closePanel
+                    editingProvider != null -> ({ providerEditor = null })
+                    else -> null
+                }
                 val acceptQuickReply: (String, String) -> Unit = { prompt, reply ->
                     openConversation(prompt.take(32), listOf(
                         Message("user", prompt),
@@ -731,17 +744,17 @@ private fun ChatStudio(
                         section = settingsSection,
                         compact = maxWidth < 690.dp,
                         select = {
-                            if (quickInSettings) closePanel()
+                            leaveSettingsDetail?.invoke()
                             settingsSection = it
                         },
                         close = {
                             if (settingsDraft == preferences) {
-                                if (quickInSettings) closePanel()
+                                leaveSettingsDetail?.invoke()
                                 settingsOpen = false
                             } else confirmDiscard = true
                         },
-                        detailTitle = if (quickInSettings) WorkspacePanel.QUICK.label else null,
-                        leaveDetail = if (quickInSettings) closePanel else null,
+                        detailTitle = settingsDetailTitle,
+                        leaveDetail = leaveSettingsDetail,
                     ) { section ->
                         when (section) {
                             SettingsSection.APPEARANCE -> StudioPreferences(
@@ -753,26 +766,32 @@ private fun ChatStudio(
                                     settingsDraft = it
                                 },
                             )
-                            SettingsSection.PROVIDERS -> ProviderSettings(
+                            SettingsSection.PROVIDERS -> if (editingProvider != null) {
+                                ProviderEditor(
+                                    profile = editingProvider,
+                                    initialKey = sessionKeys[editingProvider.id].orEmpty(),
+                                    initiallyRemembered = editingProvider.id in savedKeys,
+                                    save = { profile, apiKey, rememberKey ->
+                                        val index = providers.indexOfFirst { it.id == profile.id }
+                                        if (index == -1) {
+                                            providers.add(profile)
+                                            providerId = profile.id
+                                        } else {
+                                            providers[index] = profile
+                                        }
+                                        if (apiKey.isBlank()) sessionKeys.remove(profile.id)
+                                        else sessionKeys[profile.id] = apiKey
+                                        if (rememberKey && apiKey.isNotBlank()) savedKeys[profile.id] = apiKey
+                                        else savedKeys.remove(profile.id)
+                                        providerEditor = null
+                                    },
+                                )
+                            } else ProviderSettings(
                                 profiles = providers,
                                 selectedId = providerId,
-                                sessionKeys = sessionKeys,
-                                savedKeys = savedKeys,
                                 pickModel = ::pickModel,
                                 select = { providerId = it },
-                                save = { profile, apiKey, rememberKey ->
-                                    val index = providers.indexOfFirst { it.id == profile.id }
-                                    if (index == -1) {
-                                        providers.add(profile)
-                                        providerId = profile.id
-                                    } else {
-                                        providers[index] = profile
-                                    }
-                                    if (apiKey.isBlank()) sessionKeys.remove(profile.id)
-                                    else sessionKeys[profile.id] = apiKey
-                                    if (rememberKey && apiKey.isNotBlank()) savedKeys[profile.id] = apiKey
-                                    else savedKeys.remove(profile.id)
-                                },
+                                edit = { providerEditor = it },
                                 delete = { id ->
                                     val fallback = providers.firstOrNull { it.id != id }
                                     if (fallback != null) {
@@ -814,7 +833,7 @@ private fun ChatStudio(
                             close = { confirmDiscard = false },
                             confirm = {
                                 settingsDraft = preferences
-                                if (quickInSettings) closePanel()
+                                leaveSettingsDetail?.invoke()
                                 settingsOpen = false
                             },
                         )
