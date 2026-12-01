@@ -727,7 +727,7 @@ private fun ChatStudio(
                     settingsOpen && settingsSection == SettingsSection.TOOLS &&
                         (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP ||
                             it == WorkspacePanel.TRANSLATE || it == WorkspacePanel.WEB ||
-                            it == WorkspacePanel.IMAGE || it == WorkspacePanel.VOICE)
+                            it == WorkspacePanel.IMAGE || it == WorkspacePanel.VOICE || it == WorkspacePanel.GATEWAY)
                 }
                 val restoreFromBackup: (SavedStudio) -> Unit = { restored ->
                     conversations.forEach { it.request?.cancel() }
@@ -866,6 +866,7 @@ private fun ChatStudio(
                             SettingsSection.TOOLS -> when (settingsTool) {
                                 WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply)
                                 WorkspacePanel.BACKUP -> BackupSettings(::snapshot, restoreFromBackup)
+                                WorkspacePanel.GATEWAY -> GatewaySettings(gateway, gatewayBusy, gatewayError, ::toggleGateway)
                                 WorkspacePanel.TRANSLATE -> TranslationSettings(
                                     provider, sessionKeys[provider.id].orEmpty(), insert = {
                                         insertFromSettings(it)
@@ -918,7 +919,7 @@ private fun ChatStudio(
                     WorkspacePanel.QUICK -> if (settingsTool != WorkspacePanel.QUICK) {
                         QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply, closePanel)
                     }
-                    WorkspacePanel.GATEWAY -> GatewayDialog(gateway, gatewayBusy, gatewayError, ::toggleGateway, closePanel)
+                    WorkspacePanel.GATEWAY -> Unit
                     WorkspacePanel.MINI_APPS -> MiniAppsDialog(
                         library.filter { it.kind == LibraryKind.MINI_APP }, save = { app ->
                             val index = library.indexOfFirst { it.id == app.id }
