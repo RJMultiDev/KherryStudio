@@ -718,15 +718,42 @@ private fun ChatStudio(
                     )
                 }
                 val closePanel = { dialog = null }
-                val quickInSettings = settingsOpen && settingsSection == SettingsSection.TOOLS && dialog == WorkspacePanel.QUICK
+                val settingsTool = dialog?.takeIf {
+                    settingsOpen && settingsSection == SettingsSection.TOOLS &&
+                        (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP)
+                }
+                val restoreFromBackup: (SavedStudio) -> Unit = { restored ->
+                    conversations.forEach { it.request?.cancel() }
+                    val matchingIds = restored.providers.filter { incoming ->
+                        providers.any { old ->
+                            incoming.id == old.id && incoming.endpoint == old.endpoint && incoming.protocol == old.protocol
+                        }
+                    }.map { it.id }.toSet()
+                    savedKeys.keys.retainAll(matchingIds)
+                    sessionKeys.keys.retainAll(matchingIds)
+                    conversations.clear()
+                    conversations.addAll(restored.conversations.map(::Conversation))
+                    active = conversations.first { it.id == restored.activeId }
+                    tabs.clear()
+                    tabs.add(active.id)
+                    detachedId = null
+                    nextId = conversations.maxOf { it.id } + 1
+                    providers.clear()
+                    providers.addAll(restored.providers)
+                    providerId = restored.providerId
+                    preferences = restored.preferences
+                    library.clear()
+                    library.addAll(restored.library)
+                    closePanel()
+                }
                 val editingProvider = providerEditor?.takeIf { settingsSection == SettingsSection.PROVIDERS }
                 val settingsDetailTitle = when {
-                    quickInSettings -> WorkspacePanel.QUICK.label
+                    settingsTool != null -> settingsTool.label
                     editingProvider != null -> "供应商配置"
                     else -> null
                 }
                 val leaveSettingsDetail: (() -> Unit)? = when {
-                    quickInSettings -> closePanel
+                    settingsTool != null -> closePanel
                     editingProvider != null -> ({ providerEditor = null })
                     else -> null
                 }
@@ -821,9 +848,11 @@ private fun ChatStudio(
                                 },
                                 onInsert = ::insertFromSettings,
                             )
-                            SettingsSection.TOOLS -> if (quickInSettings) {
-                                QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply)
-                            } else WorkspaceToolSections { dialog = it }
+                            SettingsSection.TOOLS -> when (settingsTool) {
+                                WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply)
+                                WorkspacePanel.BACKUP -> BackupSettings(::snapshot, restoreFromBackup)
+                                else -> WorkspaceToolSections { dialog = it }
+                            }
                         }
                     }
                     if (confirmDiscard) {
@@ -840,7 +869,7 @@ private fun ChatStudio(
                     }
                 }
                 when (dialog) {
-                    WorkspacePanel.QUICK -> if (!quickInSettings) {
+                    WorkspacePanel.QUICK -> if (settingsTool != WorkspacePanel.QUICK) {
                         QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply, closePanel)
                     }
                     WorkspacePanel.GATEWAY -> GatewayDialog(gateway, gatewayBusy, gatewayError, ::toggleGateway, closePanel)
@@ -937,29 +966,7 @@ private fun ChatStudio(
                             }, close = closePanel)
                         }
                     }
-                    WorkspacePanel.BACKUP -> BackupDialog(::snapshot, restore = { restored ->
-                        conversations.forEach { it.request?.cancel() }
-                        val matchingIds = restored.providers.filter { incoming ->
-                            providers.any { old ->
-                                incoming.id == old.id && incoming.endpoint == old.endpoint && incoming.protocol == old.protocol
-                            }
-                        }.map { it.id }.toSet()
-                        savedKeys.keys.retainAll(matchingIds)
-                        sessionKeys.keys.retainAll(matchingIds)
-                        conversations.clear()
-                        conversations.addAll(restored.conversations.map(::Conversation))
-                        active = conversations.first { it.id == restored.activeId }
-                        tabs.clear()
-                        tabs.add(active.id)
-                        detachedId = null
-                        nextId = conversations.maxOf { it.id } + 1
-                        providers.clear()
-                        providers.addAll(restored.providers)
-                        providerId = restored.providerId
-                        preferences = restored.preferences
-                        library.clear()
-                        library.addAll(restored.library)
-                    }, close = closePanel)
+                    WorkspacePanel.BACKUP -> Unit
                     null -> Unit
                 }
             }
