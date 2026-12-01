@@ -616,7 +616,14 @@ private fun ChatStudio(
                                 modifier = Modifier.widthIn(max = if (centerComposer) 640.dp else 800.dp).fillMaxWidth(),
                                 shape = MaterialTheme.shapes.extraLarge,
                                 color = colors.surfaceContainerHigh,
-                                border = BorderStroke(1.dp, if (composerFocused) colors.primary else Color.Transparent),
+                                border = BorderStroke(
+                                    if (composerFocused) 2.dp else 1.dp,
+                                    when {
+                                        composerFocused -> colors.primary
+                                        useDark -> colors.outline
+                                        else -> colors.outlineVariant
+                                    },
+                                ),
                             ) {
                                 Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 5.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
