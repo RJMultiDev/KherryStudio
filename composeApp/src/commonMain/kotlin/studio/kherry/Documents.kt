@@ -9,8 +9,6 @@ import io.github.vinceglb.filekit.isDirectory
 import io.github.vinceglb.filekit.isRegularFile
 import io.github.vinceglb.filekit.list
 import io.github.vinceglb.filekit.name
-import io.github.vinceglb.filekit.readBytes
-import io.github.vinceglb.filekit.size
 import kotlinx.coroutines.CancellationException
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.Dispatchers
@@ -71,10 +69,7 @@ internal suspend fun pickKnowledgeFolder(provider: ProviderProfile, key: String,
     var skipped = 0
     for (entry in candidates) {
         try {
-            val input = withContext(Dispatchers.IO) {
-                require(entry.size() in 1..16_000_000) { "文件过大或为空。" }
-                MediaFile(entry.name, entry.readBytes())
-            }
+            val input = entry.readMediaFile(16_000_000)
             val content = extractDocument(input, provider, key, requestMode)
             imported.add(LibraryItem(Uuid.random().toString(), LibraryKind.SOURCE, entry.name, content, root.name))
         } catch (cancelled: CancellationException) {

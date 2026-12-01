@@ -85,8 +85,8 @@ internal fun ChatModelPicker(
                     )
                     val search = query.trim()
                     val groups = profiles.sortedByDescending { it.id == provider.id }.mapNotNull { profile ->
-                        val models = (listOf(profile.model) + profile.models).distinct().filter {
-                            it.isNotBlank() && (profile.name.contains(search, true) || it.contains(search, true))
+                        val models = profile.modelIds().filter {
+                            profile.name.contains(search, true) || it.contains(search, true)
                         }
                         models.takeIf { it.isNotEmpty() }?.let { profile to it }
                     }
@@ -141,7 +141,7 @@ internal fun CompareDialog(
 ) {
     val choices = remember(providers) {
         providers.flatMap { provider ->
-            provider.models.filter { it.isNotBlank() }.distinct().map { ModelChoice(provider, it) }
+            provider.modelIds().map { ModelChoice(provider, it) }
         }
     }
     val picked = remember { mutableStateListOf<ModelChoice>() }

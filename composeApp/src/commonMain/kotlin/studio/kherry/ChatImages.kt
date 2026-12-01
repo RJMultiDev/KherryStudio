@@ -5,6 +5,7 @@ import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 
 private const val MAX_CHAT_IMAGE_BYTES = 8_000_000L
+private val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
 @Serializable
 internal data class ChatImage(val name: String, val mimeType: String, val data: String) {
@@ -18,17 +19,19 @@ internal data class ChatImage(val name: String, val mimeType: String, val data: 
 
 internal suspend fun pickChatImage(): ChatImage? {
     val file = pickMediaFile(MAX_CHAT_IMAGE_BYTES, "png", "jpg", "jpeg", "webp") ?: return null
-    val bytes = file.bytes
-    val type = when {
-        bytes.size >= 8 && bytes[0] == 0x89.toByte() && bytes.decodeToString(1, 4) == "PNG" -> "image/png"
+    val type = supportedImageMimeType(file.bytes) ?: error("请选择有效的 PNG、JPEG 或 WebP 图片。")
+    return ChatImage(file.name.take(160), type, Base64.Default.encode(file.bytes))
+}
+
+internal fun supportedImageMimeType(bytes: ByteArray): String? =
+    when {
+        bytes.size >= pngSignature.size && pngSignature.indices.all { bytes[it] == pngSignature[it] } -> "image/png"
         bytes.size >= 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte() ->
             "image/jpeg"
         bytes.size >= 12 && bytes.decodeToString(0, 4) == "RIFF" && bytes.decodeToString(8, 12) == "WEBP" ->
             "image/webp"
-        else -> error("请选择有效的 PNG、JPEG 或 WebP 图片。")
+        else -> null
     }
-    return ChatImage(file.name.take(160), type, Base64.Default.encode(bytes))
-}
 
 internal fun JsonObjectBuilder.putMessageContent(message: Message, anthropic: Boolean) {
     val image = message.image

@@ -25,6 +25,14 @@ private val presetsJson = Json { ignoreUnknownKeys = true }
 internal fun LibraryItem.readChatPreset(): ChatPreset? =
     runCatching { presetsJson.decodeFromString<ChatPreset>(body) }.getOrNull()
 
+internal fun LibraryItem.clearMissingChatProvider(providerIds: Set<Int>): LibraryItem {
+    if (kind != LibraryKind.CHAT_PRESET) return this
+    val preset = readChatPreset() ?: return this
+    val providerId = preset.providerId ?: return this
+    if (providerId in providerIds) return this
+    return copy(body = presetsJson.encodeToString(preset.copy(providerId = null, model = "")))
+}
+
 @Composable
 internal fun ChatPresetsDialog(
     items: List<LibraryItem>,
@@ -54,9 +62,15 @@ internal fun ChatPresetsDialog(
         var context by remember(editor.id) { mutableStateOf(preset.contextMessages?.toString().orEmpty()) }
         val numericTemperature = temperature.toDoubleOrNull()?.takeIf { it in 0.0..1.0 }
         val numericContext = context.toIntOrNull()?.takeIf { it in 2..1000 }
-        val selectedProvider = providers.firstOrNull { it.id == preset.providerId }
-        val providerOptions = listOf(null) + providers
-        val providerName = selectedProvider?.name ?: if (preset.providerId == null) "跟随当前" else "供应商已移除"
+        val configuredProvider = providers.firstOrNull { it.id == preset.providerId }
+        val selectedProvider = configuredProvider?.takeIf { it.supportedOnPlatform(codexAvailable) }
+        val providerOptions = listOf(null) + providers.filter { it.supportedOnPlatform(codexAvailable) }
+        val providerName = when {
+            selectedProvider != null -> selectedProvider.name
+            configuredProvider != null -> "${configuredProvider.name}（桌面端）"
+            preset.providerId == null -> "跟随当前"
+            else -> "供应商已移除"
+        }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text(if (editor.title.isBlank()) "新建对话预设" else "编辑对话预设") },

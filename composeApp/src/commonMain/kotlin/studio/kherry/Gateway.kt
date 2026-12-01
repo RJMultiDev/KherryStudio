@@ -93,8 +93,8 @@ internal suspend fun startGateway(configuration: StateFlow<GatewayConfiguration>
 }
 
 private fun GatewayConfiguration.modelRegistry(): Map<String, ProviderProfile> =
-    profiles.flatMap { provider ->
-        provider.models.distinct().filter { it.isNotBlank() }.map { model ->
+    profiles.filter { it.supportedOnPlatform(codexAvailable) }.flatMap { provider ->
+        provider.modelIds().map { model ->
             "${provider.id}/$model" to provider.copy(model = model)
         }
     }.toMap()

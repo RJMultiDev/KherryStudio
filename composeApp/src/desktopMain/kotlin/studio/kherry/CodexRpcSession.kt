@@ -5,10 +5,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -91,12 +93,18 @@ internal class CodexRpcSession(private val process: Process) : AutoCloseable {
 
     private suspend fun send(frame: JsonObject) = writeLock.withLock {
         check(isOpen) { disconnected().message.orEmpty() }
+        val write = scope.async {
+            writer.write(frame.toString())
+            writer.newLine()
+            writer.flush()
+        }
         try {
-            runInterruptible(Dispatchers.IO) {
-                writer.write(frame.toString())
-                writer.newLine()
-                writer.flush()
-            }
+            write.await()
+        } catch (cancelled: CancellationException) {
+            // A blocked process pipe can ignore thread interrupts. Kill it if a whole frame could not be sent.
+            if (!write.isCompleted) close()
+            currentCoroutineContext().ensureActive()
+            throw disconnected(cancelled)
         } catch (failure: IOException) {
             close()
             throw disconnected(failure)

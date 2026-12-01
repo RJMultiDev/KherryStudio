@@ -5,10 +5,15 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.nio.file.Files
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -52,6 +57,29 @@ class CodexServiceTest {
             }
         } finally {
             path.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun timesOutAndClosesTheServerWhenStdinStopsReading() = runBlocking {
+        val node = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "node.exe" else "node"
+        assumeTrue("The stdio fixture requires Node.js", runCatching {
+            ProcessBuilder(node, "--version").redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor() == 0
+        }.getOrDefault(false))
+        val process = ProcessBuilder(node, "-e", "setInterval(() => {}, 1000)").start()
+        val watchdog = Executors.newSingleThreadScheduledExecutor()
+        try {
+            watchdog.schedule({ process.destroyForcibly() }, 8, TimeUnit.SECONDS)
+            CodexRpcSession(process).use { rpc ->
+                val parameters = buildJsonObject { put("text", "x".repeat(1_000_000)) }
+                val failure = assertFailsWith<IllegalStateException> { rpc.call("fixture/stall", parameters, 1_000) }
+                assertEquals("Codex 服务响应超时。", failure.message)
+                assertFalse(rpc.isOpen)
+                assertTrue(process.waitFor(3, TimeUnit.SECONDS))
+            }
+        } finally {
+            watchdog.shutdownNow()
+            if (process.isAlive) process.destroyForcibly()
         }
     }
 

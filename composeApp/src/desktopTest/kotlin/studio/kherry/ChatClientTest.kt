@@ -1,0 +1,121 @@
+package studio.kherry
+
+import io.ktor.http.ContentType
+import io.ktor.server.cio.CIO
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.response.respondBytesWriter
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import io.ktor.utils.io.writeStringUtf8
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class ChatClientTest {
+    @Test
+    fun stoppedRegenerationKeepsThePreviousCompleteReplyAndSavesItWhileStreaming() = runBlocking {
+        val question = Message("user", "original question")
+        val oldReply = Message("assistant", "saved answer", modelLabel = "previous")
+        val chat = Conversation(SavedConversation(1, messages = listOf(question, oldReply)))
+        assertFailsWith<CancellationException> {
+            chat.receiveReply("new model", replaceLast = true) { receive ->
+                receive("unfinished replacement")
+                assertEquals("unfinished replacement", chat.messages.last().content)
+                assertTrue(chat.messages.last().incomplete)
+                assertEquals(listOf(question, oldReply), chat.snapshot().messages)
+                throw CancellationException("stop")
+            }
+        }
+        assertEquals(listOf(question, oldReply), chat.messages.toList())
+        chat.receiveReply("new model", replaceLast = true) { receive ->
+            receive("replacement ")
+            receive("answer")
+        }
+        assertEquals(listOf(question, Message("assistant", "replacement answer", modelLabel = "new model")), chat.snapshot().messages)
+    }
+
+    @Test
+    fun presetHistoryCountsCompleteMessagesAndIgnoresAnInvalidImportedLimit() {
+        val first = Message("user", "first")
+        val answer = Message("assistant", "complete answer")
+        val unfinished = Message("assistant", "unfinished", incomplete = true)
+        val latest = Message("user", "latest")
+        val raw = listOf(first, answer, unfinished, latest)
+        assertEquals(listOf(answer, latest), requestHistory(raw, "", "", 2))
+        assertEquals(listOf(first, answer, latest), requestHistory(raw, "", "", -1))
+        val withContext = requestHistory(raw, "my prompt", "my source", 2)
+        assertEquals(listOf(answer, latest), withContext.drop(1))
+        assertTrue(withContext.first().content.endsWith("my source"))
+    }
+
+    @Test
+    fun explicitEndEventsCompleteWithoutWaitingForTheSocketToClose() = runBlocking {
+        val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+            routing {
+                post("/chat/completions") {
+                    call.respondBytesWriter(ContentType.Text.EventStream) {
+                        writeStringUtf8("\uFEFFdata: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\r\n\r\n")
+                        flush()
+                        awaitCancellation()
+                    }
+                }
+                post("/messages") {
+                    call.respondBytesWriter(ContentType.Text.EventStream) {
+                        writeStringUtf8("data:\n\ndata: {\"delta\":{\"type\":\"text_delta\",\"text\":\"world\"}}\n\n")
+                        writeStringUtf8("data: {\"type\":\"message_stop\"}\n\n")
+                        flush()
+                        awaitCancellation()
+                    }
+                }
+            }
+        }.startSuspend(wait = false)
+        try {
+            val port = server.engine.resolvedConnectors().first().port
+            val provider = ProviderProfile(0, "fixture", "http://127.0.0.1:$port", "test")
+            val input = listOf(Message("user", "hi"))
+            for ((protocol, expected) in listOf(ProviderProtocol.OPENAI to "hello", ProviderProtocol.ANTHROPIC to "world")) {
+                val parts = mutableListOf<String>()
+                withTimeout(5_000) { streamReply(provider.copy(protocol = protocol), "", input) { parts.add(it) } }
+                assertEquals(listOf(expected), parts)
+            }
+        } finally {
+            server.stopSuspend(0, 500)
+        }
+    }
+
+    @Test
+    fun chatFallbackAndModelCatalogRejectOversizedJson() = runBlocking {
+        val large = "x".repeat(4_000_000)
+        val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+            routing {
+                post("/chat/completions") {
+                    call.respondText("""{"choices":[{"message":{"content":"$large"}}]}""", ContentType.Application.Json)
+                }
+                get("/models") {
+                    call.respondText("""{"data":[{"id":"$large"}]}""", ContentType.Application.Json)
+                }
+            }
+        }.startSuspend(wait = false)
+        try {
+            val port = server.engine.resolvedConnectors().first().port
+            val provider = ProviderProfile(0, "fixture", "http://127.0.0.1:$port", "test")
+            withTimeout(10_000) {
+                val chatError = assertFailsWith<IllegalStateException> {
+                    streamReply(provider, "", listOf(Message("user", "hi"))) { error("Oversized reply was emitted") }
+                }
+                val modelsError = assertFailsWith<IllegalStateException> { fetchAvailableModels(provider, "") }
+                assertEquals("服务返回的内容超过大小限制。", chatError.message)
+                assertEquals(chatError.message, modelsError.message)
+            }
+        } finally {
+            server.stopSuspend(0, 500)
+        }
+    }
+}

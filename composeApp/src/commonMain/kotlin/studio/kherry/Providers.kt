@@ -19,6 +19,21 @@ internal enum class ProviderProtocol(val label: String) {
     OPENAI("OpenAI 兼容"), ANTHROPIC("Anthropic Messages"), CODEX("Codex OAuth"),
 }
 
+internal fun ProviderProfile.supportedOnPlatform(supportsCodex: Boolean): Boolean =
+    protocol != ProviderProtocol.CODEX || supportsCodex
+
+internal fun defaultProviderForPlatform(
+    profiles: List<ProviderProfile>,
+    preferredId: Int,
+    supportsCodex: Boolean,
+): ProviderProfile {
+    val supported = profiles.filter { it.supportedOnPlatform(supportsCodex) }
+    return supported.firstOrNull { it.id == preferredId } ?: supported.firstOrNull() ?: profiles.first()
+}
+
+internal fun ProviderProfile.modelIds(): List<String> =
+    (listOf(model) + models).filter { it.isNotBlank() }.distinct()
+
 internal enum class ProviderPreset(
     val title: String,
     val endpoint: String,

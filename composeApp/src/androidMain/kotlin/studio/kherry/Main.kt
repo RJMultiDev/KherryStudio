@@ -27,14 +27,11 @@ import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.init
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.lang.ref.WeakReference
-import kotlin.coroutines.resume
 
 internal lateinit var androidAppContext: Context
     private set
@@ -42,20 +39,8 @@ internal lateinit var androidAppContext: Context
 private var activityReference = WeakReference<StudioActivity>(null)
 
 class StudioActivity : ComponentActivity() {
-    private var microphonePermission: CancellableContinuation<Boolean>? = null
-    private var localNetworkPermission: CompletableDeferred<Boolean>? = null
-
-    private val requestMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val pending = microphonePermission
-        microphonePermission = null
-        pending?.resume(granted)
-    }
-
-    private val requestLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val pending = localNetworkPermission
-        localNetworkPermission = null
-        pending?.complete(granted)
-    }
+    private val microphone = PermissionRequest(Manifest.permission.RECORD_AUDIO)
+    private val localNetwork = PermissionRequest(Manifest.permission.ACCESS_LOCAL_NETWORK)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,46 +59,46 @@ class StudioActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (activityReference.get() === this) {
-            activityReference.clear()
-            microphonePermission?.cancel()
-        }
-        localNetworkPermission?.complete(false)
-        localNetworkPermission = null
+        if (activityReference.get() === this) activityReference.clear()
+        microphone.complete(false)
+        localNetwork.complete(false)
         super.onDestroy()
     }
 
-    internal suspend fun requestLocalNetworkPermission(): Boolean {
-        if (checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return true
-        localNetworkPermission?.let { return it.await() }
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
+    internal suspend fun requestLocalNetworkPermission(): Boolean = localNetwork.await()
 
-        val pending = CompletableDeferred<Boolean>()
-        localNetworkPermission = pending
-        try {
-            requestLocalNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-        } catch (failure: IllegalStateException) {
-            localNetworkPermission = null
-            pending.complete(false)
-        }
-        return pending.await()
-    }
+    internal suspend fun requestRecordingPermission(): Boolean = microphone.await()
 
-    internal suspend fun requestRecordingPermission(): Boolean {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return true
-        return suspendCancellableCoroutine { continuation ->
-            if (microphonePermission?.isActive == true) {
-                continuation.resume(false)
-            } else {
-                microphonePermission = continuation
-                requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+    private inner class PermissionRequest(private val permission: String) {
+        private var inFlight: CompletableDeferred<Boolean>? = null
+        private val launcher = registerForActivityResult(ActivityResultContracts.RequestPermission(), ::complete)
+
+        suspend fun await(): Boolean {
+            if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return true
+            inFlight?.let { return it.await() }
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return false
+
+            val pending = CompletableDeferred<Boolean>()
+            inFlight = pending
+            try {
+                launcher.launch(permission)
+            } catch (_: IllegalStateException) {
+                complete(false)
             }
+            return pending.await()
+        }
+
+        fun complete(granted: Boolean) {
+            val pending = inFlight
+            inFlight = null
+            pending?.complete(granted)
         }
     }
 }
 
-internal suspend fun mayRecordAudio(): Boolean =
+internal suspend fun mayRecordAudio(): Boolean = withContext(Dispatchers.Main.immediate) {
     activityReference.get()?.requestRecordingPermission() == true
+}
 
 internal suspend fun mayAccessLocalNetwork(): Boolean = withContext(Dispatchers.Main.immediate) {
     activityReference.get()?.requestLocalNetworkPermission() == true

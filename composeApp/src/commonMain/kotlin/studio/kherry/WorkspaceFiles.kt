@@ -6,14 +6,14 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import io.github.vinceglb.filekit.name
-import io.github.vinceglb.filekit.readBytes
+import io.github.vinceglb.filekit.source
 import io.github.vinceglb.filekit.write
-import io.github.vinceglb.filekit.readString
-import io.github.vinceglb.filekit.size
 import io.github.vinceglb.filekit.writeString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -28,10 +28,15 @@ internal suspend fun pickTextFile(vararg extensions: String): Pair<String, Strin
     return file.name to file.readLimitedText(2_000_000)
 }
 
-internal suspend fun PlatformFile.readLimitedText(maxBytes: Long): String = withContext(Dispatchers.IO) {
-    check(size() in 0..maxBytes) { "文件过大，最多支持 ${maxBytes / 1_000_000} MB。" }
-    readString().removePrefix("\uFEFF")
+internal suspend fun PlatformFile.readLimitedBytes(maxBytes: Long): ByteArray = withContext(Dispatchers.IO) {
+    source().buffered().use { input ->
+        check(!input.request(maxBytes + 1)) { "文件过大，最多支持 ${maxBytes / 1_000_000} MB。" }
+        input.readByteArray()
+    }
 }
+
+internal suspend fun PlatformFile.readLimitedText(maxBytes: Long): String =
+    readLimitedBytes(maxBytes).decodeToString().removePrefix("\uFEFF")
 
 @Serializable
 private data class WorkspaceBackup(val version: Int, val studio: SavedStudio)
@@ -45,7 +50,7 @@ internal fun encodeBackup(studio: SavedStudio): String {
 }
 
 internal fun decodeBackup(contents: String): SavedStudio {
-    val backup = backupJson.decodeFromString<WorkspaceBackup>(contents)
+    val backup = backupJson.decodeFromString<WorkspaceBackup>(contents.removePrefix("\uFEFF"))
     require(backup.version == 1) { "备份版本不受支持。" }
     val studio = backup.studio
     require(studio.conversations.isNotEmpty() && studio.providers.isNotEmpty() &&
@@ -57,7 +62,19 @@ internal fun decodeBackup(contents: String): SavedStudio {
         studio.conversations.all { it.id in 0 until Int.MAX_VALUE && it.messages.all { msg -> msg.role in setOf("user", "assistant") } } &&
         studio.providers.all { it.id in 0 until Int.MAX_VALUE && (it.protocol == ProviderProtocol.CODEX || apiEndpoint(it.endpoint) != null) && it.model.isNotBlank() }
     ) { "备份中的工作区数据不完整。" }
-    return studio.copy(savedKeys = emptyMap())
+    val providerIds = studio.providers.map { it.id }.toSet()
+    return studio.copy(
+        savedKeys = emptyMap(),
+        library = studio.library.map { it.clearMissingChatProvider(providerIds) },
+    )
+}
+
+internal fun SavedStudio.matchingProviderIds(current: List<ProviderProfile>): Set<Int> {
+    val byId = current.associateBy { it.id }
+    return providers.filter { incoming ->
+        val old = byId[incoming.id]
+        old != null && old.endpoint == incoming.endpoint && old.protocol == incoming.protocol
+    }.map { it.id }.toSet()
 }
 
 internal const val MAX_BACKUP_BYTES = 32_000_000L
@@ -69,12 +86,13 @@ internal expect fun copyText(text: String)
 
 internal suspend fun pickMediaFile(maxBytes: Long, vararg extensions: String): MediaFile? {
     val file = FileKit.openFilePicker(type = FileKitType.File(*extensions)) ?: return null
-    return withContext(Dispatchers.IO) {
-        require(file.size() in 1..maxBytes) { "文件为空或超过 ${maxBytes / 1_000_000} MB。" }
-        val bytes = file.readBytes()
-        check(bytes.size.toLong() <= maxBytes) { "文件太大。" }
-        MediaFile(file.name, bytes)
-    }
+    return file.readMediaFile(maxBytes)
+}
+
+internal suspend fun PlatformFile.readMediaFile(maxBytes: Long): MediaFile {
+    val bytes = readLimitedBytes(maxBytes)
+    require(bytes.isNotEmpty()) { "文件为空。" }
+    return MediaFile(name, bytes)
 }
 
 internal suspend fun exportMedia(file: MediaFile): Boolean {

@@ -48,6 +48,8 @@ internal suspend fun buildKnowledgeIndex(
     val indexed = mutableListOf<IndexedPassage>()
     for (batch in passages.chunked(16)) {
         val vectors = fetchEmbeddings(provider, key, model, batch.map { it.second }, requestMode)
+        val dimensions = indexed.firstOrNull()?.embedding?.size
+        check(dimensions == null || vectors.first().size == dimensions) { "向量服务在构建期间改变了维数。" }
         indexed.addAll(batch.zip(vectors) { (title, contents), vector -> IndexedPassage(title, contents, vector) })
         progress(indexed.size, passages.size)
     }
@@ -76,8 +78,9 @@ internal suspend fun fetchEmbeddings(
         val entries = (payload?.get("data") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             .mapNotNull { entry ->
                 val position = (entry["index"] as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
-                val vector = (entry["embedding"] as? JsonArray)?.mapNotNull {
+                val vector = (entry["embedding"] as? JsonArray)?.map {
                     (it as? JsonPrimitive)?.floatOrNull?.takeIf(Float::isFinite)
+                        ?: error("向量服务返回了无效的数值。")
                 }.orEmpty()
                 position to vector
             }.sortedBy { it.first }

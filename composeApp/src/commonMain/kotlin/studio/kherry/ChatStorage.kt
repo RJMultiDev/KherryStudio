@@ -2,6 +2,7 @@ package studio.kherry
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -68,6 +69,13 @@ internal suspend fun saveStudio(studio: SavedStudio) = withContext(Dispatchers.I
 
 internal expect fun readStudioFile(): String?
 
+internal fun nextWorkspaceId(ids: List<Int>): Int {
+    val highest = ids.maxOrNull() ?: return 0
+    if (highest in 0 until (Int.MAX_VALUE - 1)) return highest + 1
+    val used = ids.toSet()
+    return (0 until Int.MAX_VALUE).first { it !in used }
+}
+
 internal class StudioStorage(
     private val dao: StudioDao,
     private val readLegacy: () -> String?,
@@ -89,8 +97,11 @@ internal class StudioStorage(
 
     suspend fun save(studio: SavedStudio) = mutex.withLock {
         if (studio != previous) {
-            dao.save(studio, previous)
-            previous = studio
+            // Keep the diff baseline in sync with the committed transaction even if the UI cancels its save.
+            withContext(NonCancellable) {
+                dao.save(studio, previous)
+                previous = studio
+            }
         }
     }
 }

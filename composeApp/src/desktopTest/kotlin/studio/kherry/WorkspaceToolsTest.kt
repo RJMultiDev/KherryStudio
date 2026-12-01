@@ -5,6 +5,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
+import io.ktor.server.request.receiveText
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,10 +13,15 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import java.io.ByteArrayOutputStream
+import java.lang.reflect.Proxy
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import javax.sound.sampled.TargetDataLine
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -38,7 +44,7 @@ class WorkspaceToolsTest {
             }.startSuspend(wait = false)
             try {
                 val upstreamPort = upstream.engine.resolvedConnectors().first().port
-                val profile = ProviderProfile(8, "Fixture", "http://127.0.0.1:$upstreamPort/v1", "example")
+                val profile = ProviderProfile(8, "Fixture", "http://127.0.0.1:$upstreamPort/v1", "example", models = emptyList())
                 val sampleApp = "<!doctype html><h1>Local app</h1>"
                 val config = GatewayConfiguration(listOf(profile), mapOf(8 to "upstream-secret"), mapOf("sample" to sampleApp))
                 val gateway = startGateway(MutableStateFlow(config))
@@ -70,6 +76,136 @@ class WorkspaceToolsTest {
                 upstream.stopSuspend(100, 500)
             }
         }
+    }
+
+    @Test
+    fun restoredDesktopProviderKeepsItsPreferenceAndUsesAnAvailableModelOnMobile() {
+        val codex = ProviderPreset.CODEX.profile(7)
+        val openAi = ProviderPreset.OPENAI.profile(2)
+        val anthropic = ProviderPreset.ANTHROPIC.profile(3)
+        val profiles = listOf(codex, openAi, anthropic)
+        assertEquals(codex, defaultProviderForPlatform(profiles, codex.id, supportsCodex = true))
+        assertEquals(openAi, defaultProviderForPlatform(profiles, codex.id, supportsCodex = false))
+        assertEquals(anthropic, defaultProviderForPlatform(profiles, anthropic.id, supportsCodex = false))
+    }
+
+    @Test
+    fun markdownLinkHandlerAllowsWebLinksAndLeavesLocalFilesAndOtherSchemesClosed() {
+        assertTrue(isMarkdownWebLink("https://example.com/notes?q=1#section"))
+        assertTrue(isMarkdownWebLink("http://127.0.0.1:7070/notes"))
+        assertFalse(isMarkdownWebLink("file:///tmp/notes.txt"))
+        assertFalse(isMarkdownWebLink("mailto:user@example.com"))
+        assertFalse(isMarkdownWebLink("https://user@example.com/notes"))
+    }
+
+    @Test
+    fun keepsDisplayMathMarkersInIndentedCode() {
+        val marker = "$$"
+        val code = "    ${marker}x^2${marker}\n \t${marker}y^2${marker}"
+        assertEquals(listOf(MarkdownPart(code)), splitDisplayMath(code))
+        assertEquals(listOf(MarkdownPart("x^2", true)), splitDisplayMath("   ${marker}x^2${marker}"))
+    }
+
+    @Test
+    fun rejectsInvalidEmbeddingCoordinatesAndChangesAcrossBatches() = runBlocking {
+        val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+            routing {
+                post("/embeddings") {
+                    val request = checkNotNull(parseObject(call.receiveText()))
+                    val count = request.getValue("input").jsonArray.size
+                    val values = when {
+                        request.text("model") == "invalid" -> listOf(JsonPrimitive(1), JsonPrimitive("bad"), JsonPrimitive(2))
+                        count == 16 -> listOf(JsonPrimitive(1), JsonPrimitive(2))
+                        else -> listOf(JsonPrimitive(1), JsonPrimitive(2), JsonPrimitive(3))
+                    }
+                    call.respondText(buildJsonObject {
+                        putJsonArray("data") {
+                            repeat(count) { index ->
+                                addJsonObject {
+                                    put("index", index)
+                                    put("embedding", JsonArray(values))
+                                }
+                            }
+                        }
+                    }.toString(), ContentType.Application.Json)
+                }
+            }
+        }.startSuspend(wait = false)
+        try {
+            val port = server.engine.resolvedConnectors().first().port
+            val provider = ProviderProfile(0, "Fixture", "http://127.0.0.1:$port", "test")
+            val mode = ModelRequestMode.NATIVE
+            withTimeout(10_000) {
+                assertFailsWith<IllegalStateException> { fetchEmbeddings(provider, "", "invalid", listOf("text"), mode) }
+                val sources = (1..17).map { LibraryItem(it.toString(), LibraryKind.SOURCE, "Source $it", "text") }
+                val error = assertFailsWith<IllegalStateException> {
+                    buildKnowledgeIndex("", sources, provider, "changes", "", mode) { _, _ -> }
+                }
+                assertEquals("向量服务在构建期间改变了维数。", error.message)
+            }
+        } finally {
+            server.stopSuspend(0, 500)
+        }
+    }
+
+    @Test
+    fun validatesGeneratedImageAndSpeechSignatures() = runBlocking {
+        val invalidPng = byteArrayOf(0x89.toByte(), 0x50, 0, 0, 0, 0, 0, 0, 0)
+        val validPngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        assertEquals("image/png", supportedImageMimeType(validPngHeader))
+        assertNull(supportedImageMimeType(invalidPng))
+        val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+            routing {
+                post("/images/generations") {
+                    val data = Base64.Default.encode(invalidPng)
+                    call.respondText("""{"data":[{"b64_json":"$data"}]}""", ContentType.Application.Json)
+                }
+                post("/audio/speech") {
+                    call.respondText("""{"result":"not an audio file"}""", ContentType.Application.Json)
+                }
+            }
+        }.startSuspend(wait = false)
+        try {
+            val port = server.engine.resolvedConnectors().first().port
+            val provider = ProviderProfile(0, "Fixture", "http://127.0.0.1:$port", "test")
+            withTimeout(10_000) {
+                val imageError = assertFailsWith<IllegalStateException> {
+                    generateImage(provider, "", "image", "test", null, ModelRequestMode.NATIVE)
+                }
+                assertEquals("服务返回的图片编码不受支持。", imageError.message)
+                val audioError = assertFailsWith<IllegalStateException> {
+                    speechAudio(provider, "", "audio", "voice", "test", ModelRequestMode.NATIVE)
+                }
+                assertEquals("服务未返回 WAV 音频。", audioError.message)
+            }
+        } finally {
+            server.stopSuspend(0, 500)
+        }
+    }
+
+    @Test
+    fun microphoneClosesAtItsRecordingLimitEvenWithoutAStopClick() {
+        val closes = AtomicInteger()
+        val line = Proxy.newProxyInstance(
+            TargetDataLine::class.java.classLoader, arrayOf(TargetDataLine::class.java),
+        ) { _, method, arguments ->
+            when (method.name) {
+                "read" -> arguments[2]
+                "close" -> {
+                    closes.incrementAndGet()
+                    null
+                }
+                else -> error("Unexpected audio call: ${method.name}")
+            }
+        } as TargetDataLine
+        val recording = DesktopRecording(line)
+        try {
+            assertEquals(16_000 * 120 * 2, recording.readPcm().size)
+            assertEquals(1, closes.get())
+        } finally {
+            recording.close()
+        }
+        assertEquals(1, closes.get())
     }
 
     @Test

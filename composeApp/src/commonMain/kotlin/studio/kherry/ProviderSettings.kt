@@ -46,7 +46,7 @@ internal fun ProviderSettings(
             ProviderPresetPicker(onClose = { createMenu = false }) { preset ->
                 createMenu = false
                 edit(profiles.firstOrNull { preset == ProviderPreset.CODEX && it.protocol == ProviderProtocol.CODEX }
-                    ?: preset.profile((profiles.maxOfOrNull { it.id } ?: -1) + 1))
+                    ?: preset.profile(nextWorkspaceId(profiles.map { it.id })))
             }
         }
         val colors = MaterialTheme.colorScheme
@@ -66,7 +66,7 @@ internal fun ProviderSettings(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            val supported = profile.protocol != ProviderProtocol.CODEX || codexAvailable
+                            val supported = profile.supportedOnPlatform(codexAvailable)
                             Row(
                                 Modifier.fillMaxWidth().selectable(selected, enabled = supported,
                                     role = Role.RadioButton, onClick = { select(profile.id) }),
@@ -92,7 +92,7 @@ internal fun ProviderSettings(
                                     StudioGlyph(StudioIcon.DOWN, "选择模型", Modifier.size(14.dp))
                                 }
                                 DropdownMenu(expanded = modelsOpen, onDismissRequest = { modelsOpen = false }) {
-                                    profile.models.forEach { model ->
+                                    profile.modelIds().forEach { model ->
                                         DropdownMenuItem(
                                             text = { Text(model) },
                                             onClick = {
@@ -138,6 +138,7 @@ internal fun ProviderSettings(
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("删除 ${removal.name}？") },
+            text = { Text("使用此供应商的对话预设会改为跟随当前模型。") },
             confirmButton = {
                 TextButton(onClick = {
                     delete(removal.id)

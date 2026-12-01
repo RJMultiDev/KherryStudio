@@ -15,7 +15,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun BackupSettings(snapshot: () -> SavedStudio, restore: (SavedStudio) -> Unit) {
+internal fun BackupSettings(snapshot: () -> SavedStudio, restore: suspend (SavedStudio) -> Unit) {
     var candidate by remember { mutableStateOf<SavedStudio?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -25,6 +25,7 @@ internal fun BackupSettings(snapshot: () -> SavedStudio, restore: (SavedStudio) 
     val scope = rememberCoroutineScope()
 
     fun run(action: suspend () -> String?) {
+        if (busy) return
         busy = true
         status = null
         scope.launch {
@@ -98,22 +99,27 @@ internal fun BackupSettings(snapshot: () -> SavedStudio, restore: (SavedStudio) 
     }
     candidate?.let { incoming ->
         AlertDialog(
-            onDismissRequest = { candidate = null },
+            onDismissRequest = { if (!busy) candidate = null },
             title = { Text("恢复工作区") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("当前对话、资料库和供应商配置将被备份内容替换。")
                     Text("备份包含 ${incoming.conversations.size} 条对话、${incoming.library.size} 项资料和 ${incoming.providers.size} 个供应商。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
-            dismissButton = { TextButton(onClick = { candidate = null }) { Text("取消") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { candidate = null }) { Text("取消") } },
             confirmButton = {
                 val colors = MaterialTheme.colorScheme
-                Button(colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
                     onClick = {
-                        restore(incoming)
-                        candidate = null
+                        run {
+                            restore(incoming)
+                            candidate = null
+                            "已恢复工作区。"
+                        }
                     }) { Text("替换工作区并恢复") }
             },
         )

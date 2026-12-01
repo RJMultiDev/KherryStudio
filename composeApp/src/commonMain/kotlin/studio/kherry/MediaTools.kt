@@ -9,6 +9,8 @@ import kotlin.io.encoding.Base64
 
 internal data class MediaFile(val name: String, val bytes: ByteArray)
 
+private const val MAX_GENERATED_IMAGE_BYTES = 16_000_000L
+
 private fun mediaEndpoint(provider: ProviderProfile, path: String): String {
     require(provider.protocol == ProviderProtocol.OPENAI) { "请选择支持此媒体接口的 OpenAI 兼容供应商。" }
     val root = requireNotNull(apiEndpoint(provider.endpoint)) { "模型服务地址无效。" }
@@ -74,18 +76,20 @@ internal suspend fun generateImage(
         val item = (body?.get("data") as? JsonArray)?.firstOrNull() as? JsonObject
         val base64 = item?.text("b64_json")
         val bytes = if (base64 != null) {
+            check(base64.length <= 4 * ((MAX_GENERATED_IMAGE_BYTES + 2) / 3)) { "服务返回的图片超过 16 MB。" }
             Base64.Default.decode(base64)
         } else {
             val url = item?.text("url")?.let(::publicWebUrl) ?: error("服务没有返回图片。")
             requestMode.httpClient().prepareGet(url).execute { download ->
                 download.requireMediaSuccess()
-                download.readLimitedBody(16_000_000)
+                download.readLimitedBody(MAX_GENERATED_IMAGE_BYTES)
             }
         }
-        val type = when {
-            bytes.size > 8 && bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() -> "png"
-            bytes.size > 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "jpg"
-            bytes.size > 12 && bytes.decodeToString(8, 12) == "WEBP" -> "webp"
+        check(bytes.size.toLong() <= MAX_GENERATED_IMAGE_BYTES) { "服务返回的图片超过 16 MB。" }
+        val type = when (supportedImageMimeType(bytes)) {
+            "image/png" -> "png"
+            "image/jpeg" -> "jpg"
+            "image/webp" -> "webp"
             else -> error("服务返回的图片编码不受支持。")
         }
         MediaFile("kherry-image.$type", bytes)
@@ -118,19 +122,17 @@ internal suspend fun speechAudio(provider: ProviderProfile, key: String, model: 
         }.toString())
     }.execute { response ->
         response.requireMediaSuccess()
-        MediaFile("kherry-speech.wav", response.readLimitedBody(24_000_000))
+        val bytes = response.readLimitedBody(24_000_000)
+        check(bytes.size > 12 && bytes.decodeToString(0, 4) in setOf("RIFF", "RF64") &&
+            bytes.decodeToString(8, 12) == "WAVE") { "服务未返回 WAV 音频。" }
+        MediaFile("kherry-speech.wav", bytes)
     }
 
 internal expect fun playSpeech(bytes: ByteArray)
 internal expect fun stopSpeech()
 
 internal suspend fun recognizeImage(provider: ProviderProfile, key: String, file: MediaFile, requestMode: ModelRequestMode): String {
-    val type = when (file.name.substringAfterLast('.').lowercase()) {
-        "jpg", "jpeg" -> "image/jpeg"
-        "png" -> "image/png"
-        "webp" -> "image/webp"
-        else -> error("请选择 PNG、JPEG 或 WebP 图片。")
-    }
+    val type = supportedImageMimeType(file.bytes) ?: error("请选择有效的 PNG、JPEG 或 WebP 图片。")
     val prompt = "逐字提取图片中的文字，尽量保留段落和换行。只输出识别结果。"
     if (provider.protocol == ProviderProtocol.CODEX) {
         val result = StringBuilder()

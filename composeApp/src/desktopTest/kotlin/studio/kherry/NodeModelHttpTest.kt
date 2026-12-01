@@ -30,6 +30,41 @@ import kotlin.test.assertTrue
 
 class NodeModelHttpTest {
     @Test
+    fun chatClosesTheExternalConnectionAfterTheFinalEvent() = runBlocking {
+        withNodeServer { server, root ->
+            val disconnected = CompletableDeferred<Unit>()
+            server.createContext("/chat/completions") { exchange ->
+                exchange.requestBody.use { it.readAllBytes() }
+                exchange.responseHeaders.set("Content-Type", "text/event-stream")
+                exchange.sendResponseHeaders(200, 0)
+                exchange.responseBody.use { output ->
+                    try {
+                        output.write("data: {\"choices\":[{\"delta\":{\"content\":\"last token\"},\"finish_reason\":\"stop\"}]}\n\n".encodeToByteArray())
+                        output.flush()
+                        val keepAlive = ": keepalive\n\n".encodeToByteArray()
+                        while (true) {
+                            output.write(keepAlive)
+                            output.flush()
+                            Thread.sleep(20)
+                        }
+                    } catch (_: IOException) {
+                        disconnected.complete(Unit)
+                    }
+                }
+            }
+            val provider = ProviderProfile(1, "fixture", root, "test")
+            val output = mutableListOf<String>()
+            withTimeout(10_000) {
+                streamReply(provider, "", listOf(Message("user", "hi")), requestMode = ModelRequestMode.NODE_JS) {
+                    output.add(it)
+                }
+                assertEquals(listOf("last token"), output)
+                disconnected.await()
+            }
+        }
+    }
+
+    @Test
     fun streamsDataBeforeCompletionAndStopsTheConnectionOnCancel() = runBlocking {
         withNodeServer { server, root ->
             val disconnected = CompletableDeferred<Unit>()

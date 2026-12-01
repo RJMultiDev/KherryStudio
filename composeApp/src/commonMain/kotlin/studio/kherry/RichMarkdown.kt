@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -38,12 +41,15 @@ import com.mikepenz.markdown.compose.elements.MarkdownTableRow
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.markdownDimens
+import com.mikepenz.markdown.model.rememberMarkdownState
 import com.swithun.cmpmermaid.compose.MermaidDiagram
 import dev.snipme.highlights.Highlights
 import dev.snipme.highlights.model.BoldHighlight
 import dev.snipme.highlights.model.ColorHighlight
 import dev.snipme.highlights.model.SyntaxLanguage
 import dev.snipme.highlights.model.SyntaxThemes
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +65,14 @@ import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
 
 @Composable
 internal fun RichMarkdown(text: String) {
+    val uriHandler = LocalUriHandler.current
+    val webLinks = remember(uriHandler) {
+        object : UriHandler {
+            override fun openUri(uri: String) {
+                if (isMarkdownWebLink(uri)) runCatching { uriHandler.openUri(uri) }
+            }
+        }
+    }
     val components = remember {
         markdownComponents(codeBlock = { block ->
             MarkdownCodeBlock(block.content, block.node, block.typography.code) { code, language, style ->
@@ -94,12 +108,25 @@ internal fun RichMarkdown(text: String) {
         h6 = theme.labelMedium,
     )
     val blocks = remember(text) { splitDisplayMath(text) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        blocks.forEach { block ->
-            if (block.formula) DisplayMath(block.text)
-            else Markdown(block.text, typography = typography, components = components)
+    CompositionLocalProvider(LocalUriHandler provides webLinks) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            blocks.forEach { block ->
+                if (block.formula) {
+                    DisplayMath(block.text)
+                } else {
+                    val state = rememberMarkdownState(block.text, retainState = true)
+                    Markdown(state, typography = typography, components = components)
+                }
+            }
         }
     }
+}
+
+internal fun isMarkdownWebLink(value: String): Boolean {
+    if (!value.startsWith("https://", ignoreCase = true) && !value.startsWith("http://", ignoreCase = true)) return false
+    val link = runCatching { Url(value) }.getOrNull() ?: return false
+    return (link.protocol == URLProtocol.HTTP || link.protocol == URLProtocol.HTTPS) &&
+        link.host.isNotBlank() && link.user == null && link.password == null
 }
 
 @Composable
@@ -138,9 +165,11 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < 0.5f
     val plain = remember(code) { AnnotatedString(code) }
-    val highlighted by produceState(plain, code, language, dark) {
-        value = if (code.length > 16_000) plain else withContext(Dispatchers.Default) {
-            runCatching { highlightCode(code, language, dark) }.getOrDefault(plain)
+    val highlighted by key(code, language, dark) {
+        produceState(plain) {
+            value = if (code.length > 16_000) plain else withContext(Dispatchers.Default) {
+                runCatching { highlightCode(code, language, dark) }.getOrDefault(plain)
+            }
         }
     }
     val scroll = rememberScrollState()
@@ -198,9 +227,16 @@ internal fun splitDisplayMath(text: String): List<MarkdownPart> {
         if (content.isNotBlank()) parts.add(MarkdownPart(content))
         markdown.clear()
     }
+    fun isIndentedCode(line: String): Boolean =
+        line.startsWith("    ") || '\t' in line.takeWhile { it == ' ' || it == '\t' }
     while (index < lines.size) {
         val line = lines[index]
         val trimmed = line.trim()
+        if (isIndentedCode(line)) {
+            markdown.add(line)
+            index++
+            continue
+        }
         val marker = trimmed.takeWhile { it == '`' }.takeIf { it.length >= 3 }
             ?: trimmed.takeWhile { it == '~' }.takeIf { it.length >= 3 }
         if (fence != null) {
@@ -211,7 +247,9 @@ internal fun splitDisplayMath(text: String): List<MarkdownPart> {
             val delimiter = "$$"
             val closing = if (trimmed == delimiter) delimiter else if (trimmed == "\\[") "\\]" else null
             if (closing != null) {
-                val end = (index + 1 until lines.size).firstOrNull { lines[it].trim() == closing }
+                val end = (index + 1 until lines.size).firstOrNull {
+                    !isIndentedCode(lines[it]) && lines[it].trim() == closing
+                }
                 if (end != null) {
                     flush()
                     parts.add(MarkdownPart(lines.subList(index + 1, end).joinToString("\n"), formula = true))

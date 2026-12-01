@@ -1,7 +1,11 @@
 package studio.kherry
 
 import androidx.room.Room
+import androidx.room.execSQL
+import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.execSQL
+import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -12,9 +16,82 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class StudioStorageTest {
+    @Test
+    fun readsOnlyFilesWithinTheLimitAndAcceptsAnExactSize() = runBlocking {
+        val path = Files.createTempFile("kherry-import-test", ".txt")
+        try {
+            val text = "\uFEFF字"
+            Files.writeString(path, text)
+            val file = PlatformFile(path.toFile())
+            assertEquals("字", file.readLimitedText(6))
+            assertFailsWith<IllegalStateException> { file.readLimitedText(5) }
+            Files.writeString(path, "")
+            assertEquals("文件为空。", assertFailsWith<IllegalArgumentException> { file.readMediaFile(6) }.message)
+        } finally {
+            Files.delete(path)
+        }
+    }
+
+    @Test
+    fun nearLimitImportedIdsLeaveSpaceForNewEntriesAndBackups() {
+        val highest = Int.MAX_VALUE - 1
+        assertEquals(highest, nextWorkspaceId(listOf(0, highest - 1)))
+        val next = nextWorkspaceId(listOf(0, highest))
+        assertEquals(1, next)
+        val workspace = SavedStudio(
+            conversations = listOf(SavedConversation(0), SavedConversation(highest), SavedConversation(next)),
+            providers = listOf(ProviderPreset.OPENAI.profile(0), ProviderPreset.ANTHROPIC.profile(next)),
+        )
+        assertEquals(workspace, decodeBackup(encodeBackup(workspace)))
+    }
+
+    @Test
+    fun orphanedPresetsKeepTheirPromptAndDoNotBindToAReusedProviderId() {
+        val preset = LibraryItem("preset", LibraryKind.CHAT_PRESET, "Preset",
+            """{"providerId":7,"model":"former-model","prompt":"Keep this prompt","contextMessages":4}""")
+        assertEquals(preset, preset.clearMissingChatProvider(setOf(0, 7)))
+        val workspace = SavedStudio(library = listOf(preset))
+        val restored = decodeBackup(encodeBackup(workspace)).library.single()
+        assertEquals(ChatPreset(prompt = "Keep this prompt", contextMessages = 4), restored.readChatPreset())
+        assertEquals(restored, restored.clearMissingChatProvider(setOf(0, 7)))
+    }
+
+    @Test
+    fun failureWhileReplacingProvidersRollsBackHistoryAndCanBeRetried() = runBlocking {
+        val directory = Files.createTempDirectory("kherry-restore-test")
+        val databaseFile = directory.resolve("studio.db")
+        try {
+            open(databaseFile).use { db ->
+                val storage = StudioStorage(db.studioDao()) { null }
+                val current = storage.load()
+                val incoming = current.copy(
+                    conversations = listOf(SavedConversation(4, title = "Restored")),
+                    activeId = 4,
+                    providers = listOf(ProviderPreset.OPENAI.profile(7)),
+                    providerId = 7,
+                )
+                db.useWriterConnection { connection ->
+                    connection.execSQL("""
+                        CREATE TRIGGER reject_provider BEFORE INSERT ON providers WHEN NEW.id = 7
+                        BEGIN SELECT RAISE(ABORT, 'fixture rejects provider'); END
+                    """.trimIndent())
+                }
+                val failure = assertFailsWith<SQLiteException> { storage.save(incoming) }
+                assertTrue(failure.message.orEmpty().contains("fixture rejects provider"))
+                assertEquals(current, db.studioDao().load())
+                db.useWriterConnection { it.execSQL("DROP TRIGGER reject_provider") }
+                storage.save(incoming)
+                assertEquals(incoming, db.studioDao().load())
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun importsLegacyHistoryOnceAndRestoresUpdatedSettingsAfterReopen() = runBlocking {
         val directory = Files.createTempDirectory("kherry-room-test")
@@ -141,6 +218,9 @@ class WorkspaceMigrationTest {
         val backup = encodeBackup(workspace)
         assertTrue("private" !in backup)
         assertEquals(workspace.copy(savedKeys = emptyMap()), decodeBackup(backup))
+        assertEquals(workspace.copy(savedKeys = emptyMap()), decodeBackup("\uFEFF$backup"))
+        assertEquals(setOf(0), workspace.matchingProviderIds(workspace.providers))
+        assertEquals(emptySet(), workspace.matchingProviderIds(listOf(ProviderPreset.ANTHROPIC.profile(0))))
         assertTrue("Room uses SQLite." in relevantPassages("SQLite", workspace.library))
     }
 }
