@@ -1061,16 +1061,14 @@ private fun ConversationPicker(
     close: () -> Unit,
 ) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(
-            Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(8.dp)) {
+            val alignment = if (maxHeight < 440.dp) Alignment.TopCenter else Alignment.Center
             Surface(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
+                Modifier.align(alignment).widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 560.dp),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surface,
             ) {
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1087,7 +1085,7 @@ private fun ConversationPicker(
                     HorizontalDivider()
                     ConversationList(
                         conversations, active, select, create = null,
-                        modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
                     )
                 }
             }
