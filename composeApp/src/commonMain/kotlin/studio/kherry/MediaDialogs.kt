@@ -198,6 +198,7 @@ internal fun VoiceStudioSettings(
     var voice by remember { mutableStateOf("alloy") }
     var transcribeModel by remember { mutableStateOf("gpt-4o-mini-transcribe") }
     var selectedAudio by remember { mutableStateOf<MediaFile?>(null) }
+    var fromRecording by remember { mutableStateOf(false) }
     var resultAudio by remember { mutableStateOf<MediaFile?>(null) }
     var transcript by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -225,6 +226,15 @@ internal fun VoiceStudioSettings(
         }
     }
 
+    fun chooseAudio() {
+        run {
+            pickMediaFile(24_000_000, "wav", "mp3", "m4a", "flac", "ogg", "webm")?.let {
+                selectedAudio = it
+                fromRecording = false
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(provider.name, style = MaterialTheme.typography.bodySmall)
         SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 300.dp).fillMaxWidth()) {
@@ -246,22 +256,41 @@ internal fun VoiceStudioSettings(
                 ) {
                     if (mode) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(
-                                enabled = !busy && !recording, modifier = Modifier.weight(1f, fill = false),
-                                onClick = {
-                                    run {
-                                        pickMediaFile(24_000_000, "wav", "mp3", "m4a", "flac", "ogg", "webm")
-                                            ?.let { selectedAudio = it }
+                            val audio = selectedAudio
+                            if (audio != null && !recording) {
+                                Surface(
+                                    onClick = ::chooseAudio, enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Row(
+                                        Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        StudioGlyph(StudioIcon.LIBRARY, modifier = Modifier.size(18.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(if (fromRecording) "已录制音频" else "已选文件",
+                                                style = MaterialTheme.typography.labelMedium)
+                                            Text(audio.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
-                                },
-                            ) {
-                                Text(selectedAudio?.name ?: "选取音频文件", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            } else {
+                                TextButton(
+                                    enabled = !busy && !recording,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    onClick = ::chooseAudio,
+                                ) { Text("选取音频文件") }
                             }
                             TextButton(enabled = !busy, onClick = {
                                 run {
                                     if (recording) {
                                         recording = false
                                         selectedAudio = finishMicrophone()
+                                        fromRecording = true
                                     } else {
                                         stopSpeech()
                                         startMicrophone()
