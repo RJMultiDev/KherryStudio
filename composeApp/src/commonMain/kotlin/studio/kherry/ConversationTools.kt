@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,9 +15,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -66,6 +72,7 @@ internal fun CompareDialog(
     val scope = rememberCoroutineScope()
 
     fun startComparison() {
+        if (busy) return
         val selected = picked.toList()
         selected.forEach { results[it] = ComparisonResult() }
         busy = true
@@ -96,69 +103,158 @@ internal fun CompareDialog(
         }
     }
 
+    if (results.isNotEmpty()) {
+        ComparisonResultsDialog(picked, results, busy, adopt, close)
+        return
+    }
+
     AlertDialog(
         onDismissRequest = close,
         title = { Text("多模型对比") },
         text = {
             Column(Modifier.fillMaxWidth()) {
-                if (results.isEmpty()) {
-                    OutlinedTextField(
-                        filter, { filter = it }, modifier = Modifier.fillMaxWidth(),
-                        label = { Text("查找模型") }, singleLine = true,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
+                OutlinedTextField(
+                    filter, { filter = it }, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("查找模型") }, singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.heightIn(max = 410.dp)) {
-                    if (results.isEmpty()) {
-                        val visibleChoices = choices.filter { it.label.contains(filter.trim(), ignoreCase = true) }
-                        if (visibleChoices.isEmpty()) item { Text("没有匹配的模型", Modifier.padding(vertical = 12.dp)) }
-                        items(visibleChoices) { choice ->
-                            val selected = choice in picked
-                            val enabled = selected || picked.size < 4
-                            Row(
-                                Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                                    .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { checked ->
-                                        if (checked) picked.add(choice) else picked.remove(choice)
-                                    })
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    checked = selected, enabled = enabled, onCheckedChange = null,
-                                )
-                                Text(choice.label, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    } else {
-                        items(picked.toList()) { choice ->
-                            val result = results[choice] ?: return@items
-                            Column(Modifier.padding(vertical = 12.dp)) {
-                                Text(choice.label, style = MaterialTheme.typography.titleSmall)
-                                if (result.text.isNotEmpty()) RichMarkdown(result.text)
-                                if (!result.done) Text("正在生成…")
-                                result.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                TextButton(enabled = result.done && result.error == null, onClick = {
-                                    adopt(Message("assistant", result.text, modelLabel = choice.label))
-                                }) { Text("采用此回复") }
-                            }
-                            HorizontalDivider()
+                    val visibleChoices = choices.filter { it.label.contains(filter.trim(), ignoreCase = true) }
+                    if (visibleChoices.isEmpty()) item { Text("没有匹配的模型", Modifier.padding(vertical = 12.dp)) }
+                    items(visibleChoices) { choice ->
+                        val selected = choice in picked
+                        val enabled = selected || picked.size < 4
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                                .toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { checked ->
+                                    if (checked) picked.add(choice) else picked.remove(choice)
+                                })
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = selected, enabled = enabled, onCheckedChange = null)
+                            Text(choice.label, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            if (results.isEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("已选 ${picked.size}/4", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.labelMedium)
-                    Button(enabled = picked.size in 2..4 && !busy, onClick = ::startComparison) { Text("开始对比") }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("已选 ${picked.size}/4", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.labelMedium)
+                Button(enabled = picked.size in 2..4, onClick = ::startComparison) { Text("开始对比") }
             }
         },
-        dismissButton = { TextButton(onClick = close) { Text(if (busy) "停止并关闭" else "关闭") } },
+        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComparisonResultsDialog(
+    models: List<ModelChoice>,
+    results: Map<ModelChoice, ComparisonResult>,
+    busy: Boolean,
+    adopt: (Message) -> Unit,
+    close: () -> Unit,
+) {
+    var selectedIndex by remember { mutableIntStateOf(0) }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                Modifier.widthIn(max = 920.dp).fillMaxWidth().heightIn(max = 690.dp).fillMaxHeight(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("多模型对比", Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = close) { Text(if (busy) "停止并关闭" else "关闭") }
+                    }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        if (maxWidth >= 640.dp) {
+                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                models.chunked(2).forEach { pair ->
+                                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { choice ->
+                                            ComparisonAnswer(choice, results.getValue(choice), adopt,
+                                                Modifier.weight(1f).fillMaxHeight())
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PrimaryScrollableTabRow(
+                                    selectedTabIndex = selectedIndex,
+                                    edgePadding = 0.dp,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                ) {
+                                    models.forEachIndexed { index, choice ->
+                                        val repeats = models.count { it.model == choice.model } > 1
+                                        Tab(
+                                            selected = index == selectedIndex,
+                                            onClick = { selectedIndex = index },
+                                            text = {
+                                                Text(
+                                                    if (repeats) choice.label else choice.model,
+                                                    modifier = Modifier.widthIn(max = 144.dp),
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    maxLines = 1,
+                                                )
+                                            },
+                                        )
+                                    }
+                                }
+                                val choice = models[selectedIndex]
+                                key(choice) {
+                                    ComparisonAnswer(choice, results.getValue(choice), adopt, Modifier.fillMaxSize())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComparisonAnswer(
+    choice: ModelChoice,
+    result: ComparisonResult,
+    adopt: (Message) -> Unit,
+    modifier: Modifier,
+) {
+    Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(choice.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            HorizontalDivider()
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (result.text.isNotEmpty()) RichMarkdown(result.text)
+                if (!result.done) Text("正在生成…", style = MaterialTheme.typography.bodySmall)
+                result.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+            FilledTonalButton(
+                modifier = Modifier.align(Alignment.End),
+                enabled = result.done && result.error == null,
+                onClick = { adopt(Message("assistant", result.text, modelLabel = choice.label)) },
+            ) { Text("采用此回复") }
+        }
+    }
 }
