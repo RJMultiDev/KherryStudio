@@ -382,6 +382,7 @@ private fun ChatStudio(
                     } else false
                 }.focusable()) {
                 val wide = maxWidth >= 720.dp
+                val centerComposer = wide && maxHeight >= 460.dp && active.messages.isEmpty()
                 val sidebar = wide && preferences.showSidebar
                 val edge = if (wide) 12.dp else 0.dp
                 Row(Modifier.fillMaxSize().padding(edge), horizontalArrangement = Arrangement.spacedBy(edge)) {
@@ -565,7 +566,13 @@ private fun ChatStudio(
                         }
                         key(active.id) {
                             if (active.messages.isEmpty()) {
-                                ChatWelcome(Modifier.weight(1f).fillMaxWidth())
+                                if (centerComposer) {
+                                    Spacer(Modifier.weight(1f))
+                                    ChatWelcome(Modifier.fillMaxWidth())
+                                    Spacer(Modifier.height(30.dp))
+                                } else {
+                                    ChatWelcome(Modifier.weight(1f).fillMaxWidth())
+                                }
                             } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                 MessageList(
                                     active,
@@ -587,9 +594,11 @@ private fun ChatStudio(
                         val draftImage = active.draftImage
                         var composerFocused by remember { mutableStateOf(false) }
                         Box(Modifier.fillMaxWidth().padding(horizontal = if (wide) 24.dp else 10.dp)
-                            .padding(bottom = if (wide) 20.dp else 8.dp), contentAlignment = Alignment.Center) {
+                            .padding(bottom = if (centerComposer) 0.dp else if (wide) 20.dp else 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Surface(
-                                modifier = Modifier.widthIn(max = 800.dp).fillMaxWidth(),
+                                modifier = Modifier.widthIn(max = if (centerComposer) 640.dp else 800.dp).fillMaxWidth(),
                                 shape = MaterialTheme.shapes.extraLarge,
                                 color = colors.surfaceContainerHigh,
                                 border = BorderStroke(1.dp, if (composerFocused) colors.primary else Color.Transparent),
@@ -666,6 +675,7 @@ private fun ChatStudio(
                                 }
                             }
                         }
+                        if (centerComposer) Spacer(Modifier.weight(1f))
                     }
                 }
                 if (showConversations && !sidebar) {
