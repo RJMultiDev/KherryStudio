@@ -102,8 +102,15 @@ internal fun ChatPresetsDialog(
             onDismissRequest = close,
             title = { Text("对话预设") },
             text = {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    TextButton(onClick = {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (items.isEmpty()) {
+                        Text("暂无预设", style = MaterialTheme.typography.titleMedium)
+                        Text("保存常用的提示词、模型和对话参数。")
+                    }
+                    Button(onClick = {
                         editing = LibraryItem(Uuid.random().toString(), LibraryKind.CHAT_PRESET, "", "")
                     }) { Text("新建预设") }
                     if (activePresetId != null) TextButton(onClick = { select(null); close() }) { Text("清除此对话的预设") }
