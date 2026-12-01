@@ -201,12 +201,16 @@ internal fun MiniAppsDialog(
             onDismissRequest = close,
             title = { Text("网页应用") },
             text = {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    FlowRow {
-                        TextButton(enabled = !busy, onClick = {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (entries.isEmpty()) Text("暂无网页应用", style = MaterialTheme.typography.titleMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy, onClick = {
                             editing = LibraryItem(Uuid.random().toString(), LibraryKind.MINI_APP, "", "")
                         }) { Text("添加网址") }
-                        TextButton(enabled = !busy, onClick = {
+                        OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = !busy, onClick = {
                             run {
                                 val (name, html) = pickTextFile("html", "htm") ?: return@run
                                 require(html.isNotBlank()) { "HTML 文件为空。" }
