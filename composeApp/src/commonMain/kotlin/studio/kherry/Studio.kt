@@ -512,7 +512,11 @@ private fun ChatStudio(
                                 IconButton(onClick = { workspaceMenu = true }) {
                                     StudioGlyph(StudioIcon.MORE, "更多操作")
                                 }
-                                DropdownMenu(expanded = workspaceMenu, onDismissRequest = { workspaceMenu = false }) {
+                                DropdownMenu(
+                                    expanded = workspaceMenu,
+                                    onDismissRequest = { workspaceMenu = false },
+                                    modifier = Modifier.widthIn(min = 216.dp).heightIn(max = 360.dp),
+                                ) {
                                     val available = active.request == null
                                     fun panel(value: WorkspacePanel) {
                                         workspaceMenu = false
@@ -544,7 +548,6 @@ private fun ChatStudio(
                                             }
                                         }
                                     })
-                                    DropdownMenuItem(text = { Text("删除对话") }, enabled = available, onClick = { panel(WorkspacePanel.DELETE) })
                                     HorizontalDivider()
                                     DropdownMenuItem(text = { Text("多模型对比当前草稿") }, enabled = available && (active.draft.isNotBlank() || active.draftImage != null),
                                         onClick = { panel(WorkspacePanel.COMPARE) })
@@ -572,6 +575,12 @@ private fun ChatStudio(
                                             workspaceMenu = false
                                         })
                                     }
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = { Text("删除对话", color = if (available) colors.error else Color.Unspecified) },
+                                        enabled = available,
+                                        onClick = { panel(WorkspacePanel.DELETE) },
+                                    )
 
                                 }
                             }
