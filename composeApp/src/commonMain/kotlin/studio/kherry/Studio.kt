@@ -574,6 +574,7 @@ private fun ChatStudio(
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
                                     },
+                                    retry = ::retry,
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
                                     compact = preferences.compact,
                                 )
@@ -583,7 +584,6 @@ private fun ChatStudio(
                             Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
                         }
                         val requesting = active.request != null
-                        val last = active.messages.lastOrNull()
                         val draftImage = active.draftImage
                         var composerFocused by remember { mutableStateOf(false) }
                         Box(Modifier.fillMaxWidth().padding(horizontal = if (wide) 24.dp else 10.dp)
@@ -661,9 +661,6 @@ private fun ChatStudio(
                                                     }
                                                 }
                                             }
-                                        }
-                                        if (!requesting && last != null) {
-                                            AssistChip(onClick = ::retry, label = { Text("重新生成") })
                                         }
                                     }
                                 }
@@ -1036,6 +1033,7 @@ private fun MessageList(
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
     compact: Boolean = false,
+    retry: (() -> Unit)? = null,
 ) {
     if (chat.messages.isEmpty()) {
         Box(modifier, contentAlignment = Alignment.Center) {
@@ -1135,6 +1133,12 @@ private fun MessageList(
                             }
                         }
                     }
+                }
+                if (retry != null && chat.request == null && index == chat.messages.lastIndex) {
+                    TextButton(
+                        onClick = retry,
+                        contentPadding = PaddingValues(horizontal = if (sent) 12.dp else 0.dp),
+                    ) { Text(if (sent) "重试回复" else "重新生成") }
                 }
             }
         }
