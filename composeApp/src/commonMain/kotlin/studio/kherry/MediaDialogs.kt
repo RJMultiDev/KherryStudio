@@ -184,13 +184,12 @@ internal fun ImagePreview(bytes: ByteArray) {
 }
 
 @Composable
-internal fun VoiceStudioDialog(
+internal fun VoiceStudioSettings(
     provider: ProviderProfile,
     key: String,
     initialText: String,
     insert: (String) -> Unit,
     store: (MediaFile) -> Unit,
-    close: () -> Unit,
 ) {
     var mode by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
@@ -226,79 +225,98 @@ internal fun VoiceStudioDialog(
         }
     }
 
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("语音工具") },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Text(provider.name, style = MaterialTheme.typography.bodySmall)
-                FlowRow {
-                    FilterChip(selected = !mode, enabled = !busy && !recording, onClick = { mode = false }, label = { Text("朗读") })
-                    Spacer(Modifier.width(8.dp))
-                    FilterChip(selected = mode, enabled = !busy && !recording, onClick = { mode = true }, label = { Text("转写") })
-                }
-                if (mode) {
-                    OutlinedTextField(
-                        transcribeModel, { transcribeModel = it }, Modifier.fillMaxWidth(), label = { Text("转写模型 ID") },
-                        enabled = !busy, singleLine = true,
-                    )
-                    TextButton(enabled = !busy && !recording, onClick = {
-                        run {
-                            pickMediaFile(24_000_000, "wav", "mp3", "m4a", "flac", "ogg", "webm")
-                                ?.let { selectedAudio = it }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(provider.name, style = MaterialTheme.typography.bodySmall)
+        SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 300.dp).fillMaxWidth()) {
+            SegmentedButton(
+                selected = !mode, enabled = !busy && !recording, onClick = { mode = false },
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+            ) { Text("朗读") }
+            SegmentedButton(
+                selected = mode, enabled = !busy && !recording, onClick = { mode = true },
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+            ) { Text("转写") }
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val readingHeight = if (maxHeight >= 350.dp) 172.dp else 88.dp
+            key(mode) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (mode) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                enabled = !busy && !recording, modifier = Modifier.weight(1f, fill = false),
+                                onClick = {
+                                    run {
+                                        pickMediaFile(24_000_000, "wav", "mp3", "m4a", "flac", "ogg", "webm")
+                                            ?.let { selectedAudio = it }
+                                    }
+                                },
+                            ) {
+                                Text(selectedAudio?.name ?: "选取音频文件", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            TextButton(enabled = !busy, onClick = {
+                                run {
+                                    if (recording) {
+                                        recording = false
+                                        selectedAudio = finishMicrophone()
+                                    } else {
+                                        stopSpeech()
+                                        startMicrophone()
+                                        recording = true
+                                        transcript = ""
+                                    }
+                                }
+                            }) { Text(if (recording) "停止录音" else "麦克风录音") }
                         }
-                    }) { Text(selectedAudio?.name ?: "选取音频文件") }
-                    TextButton(enabled = !busy, onClick = {
-                        run {
-                            if (recording) {
-                                recording = false
-                                selectedAudio = finishMicrophone()
-                            } else {
-                                stopSpeech()
-                                startMicrophone()
-                                recording = true
-                                transcript = ""
+                        if (recording) Text("录音最长 2 分钟。停止后可选择转写。")
+                        OutlinedTextField(
+                            transcribeModel, { transcribeModel = it }, Modifier.fillMaxWidth(),
+                            label = { Text("转写模型 ID") }, enabled = !busy, singleLine = true,
+                        )
+                        if (transcript.isNotBlank()) {
+                            SelectionContainer { Text(transcript) }
+                            TextButton(onClick = { insert(transcript) }) { Text("插入对话") }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            text, { text = it }, Modifier.fillMaxWidth().heightIn(min = readingHeight),
+                            label = { Text("要朗读的文本") }, enabled = !busy, minLines = 2, maxLines = 7,
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                speechModel, { speechModel = it }, Modifier.weight(2f),
+                                label = { Text("朗读模型 ID") }, enabled = !busy, singleLine = true,
+                            )
+                            OutlinedTextField(
+                                voice, { voice = it }, Modifier.weight(1f),
+                                label = { Text("音色") }, enabled = !busy, singleLine = true,
+                            )
+                        }
+                        resultAudio?.let { audio ->
+                            FlowRow {
+                                TextButton(enabled = !busy, onClick = { run { playSpeech(audio.bytes) } }) { Text("播放") }
+                                TextButton(onClick = ::stopSpeech) { Text("停止") }
+                                TextButton(enabled = !busy, onClick = { run { exportMedia(audio) } }) { Text("下载") }
+                                TextButton(enabled = !busy, onClick = {
+                                    store(audio)
+                                    status = "已存入文件库。"
+                                }) { Text("存入文件库") }
                             }
                         }
-                    }) { Text(if (recording) "停止录音" else "麦克风录音") }
-                    if (recording) Text("录音最长 2 分钟。停止后可选择转写。")
-                    if (transcript.isNotBlank()) {
-                        SelectionContainer { Text(transcript) }
-                        TextButton(onClick = { insert(transcript); close() }) { Text("插入对话") }
                     }
-                } else {
-                    OutlinedTextField(
-                        speechModel, { speechModel = it }, Modifier.fillMaxWidth(), label = { Text("朗读模型 ID") },
-                        enabled = !busy, singleLine = true,
-                    )
-                    OutlinedTextField(
-                        voice, { voice = it }, Modifier.fillMaxWidth(), label = { Text("音色") },
-                        enabled = !busy, singleLine = true,
-                    )
-                    OutlinedTextField(
-                        text, { text = it }, Modifier.fillMaxWidth(), label = { Text("要朗读的文本") },
-                        enabled = !busy, minLines = 3, maxLines = 7,
-                    )
-                    resultAudio?.let { audio ->
-                        FlowRow {
-                            TextButton(enabled = !busy, onClick = { run { playSpeech(audio.bytes) } }) { Text("播放") }
-                            TextButton(onClick = ::stopSpeech) { Text("停止") }
-                            TextButton(enabled = !busy, onClick = { run { exportMedia(audio) } }) { Text("下载") }
-                            TextButton(enabled = !busy, onClick = {
-                                store(audio)
-                                status = "已存入文件库。"
-                            }) { Text("存入文件库") }
-                        }
-                    }
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    status?.let { Text(it) }
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                status?.let { Text(it) }
             }
-        },
-        confirmButton = {
-            val canRun = if (mode) selectedAudio != null && transcribeModel.isNotBlank()
-                else text.isNotBlank() && voice.isNotBlank() && speechModel.isNotBlank()
-            TextButton(enabled = !busy && !recording && canRun, onClick = {
+        }
+        HorizontalDivider()
+        val canRun = if (mode) selectedAudio != null && transcribeModel.isNotBlank()
+            else text.isNotBlank() && voice.isNotBlank() && speechModel.isNotBlank()
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Button(enabled = !busy && !recording && canRun, onClick = {
                 run {
                     if (mode) {
                         transcript = transcribeAudio(provider, key, transcribeModel.trim(), checkNotNull(selectedAudio))
@@ -308,10 +326,18 @@ internal fun VoiceStudioDialog(
                         playSpeech(audio.bytes)
                     }
                 }
-            }) { Text(if (mode) "转写" else "生成语音") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
-    )
+            }) {
+                Text(
+                    when {
+                        mode && busy -> "转写中…"
+                        mode -> "转写"
+                        busy -> "生成中…"
+                        else -> "生成语音"
+                    },
+                )
+            }
+        }
+    }
 }
 
 internal expect fun decodeMediaImage(bytes: ByteArray): ImageBitmap?

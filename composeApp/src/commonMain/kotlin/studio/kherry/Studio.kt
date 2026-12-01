@@ -726,7 +726,8 @@ private fun ChatStudio(
                 val settingsTool = dialog?.takeIf {
                     settingsOpen && settingsSection == SettingsSection.TOOLS &&
                         (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP ||
-                            it == WorkspacePanel.TRANSLATE || it == WorkspacePanel.WEB || it == WorkspacePanel.IMAGE)
+                            it == WorkspacePanel.TRANSLATE || it == WorkspacePanel.WEB ||
+                            it == WorkspacePanel.IMAGE || it == WorkspacePanel.VOICE)
                 }
                 val restoreFromBackup: (SavedStudio) -> Unit = { restored ->
                     conversations.forEach { it.request?.cancel() }
@@ -887,6 +888,15 @@ private fun ChatStudio(
                                     provider, sessionKeys[provider.id].orEmpty(),
                                     store = { library.add(it.asLibraryItem(Uuid.random().toString())) },
                                 )
+                                WorkspacePanel.VOICE -> VoiceStudioSettings(
+                                    provider, sessionKeys[provider.id].orEmpty(),
+                                    initialText = active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty(),
+                                    insert = {
+                                        insertFromSettings(it)
+                                        closePanel()
+                                    },
+                                    store = { library.add(it.asLibraryItem(Uuid.random().toString())) },
+                                )
                                 else -> WorkspaceToolSections { dialog = it }
                             }
                         }
@@ -958,15 +968,7 @@ private fun ChatStudio(
                     WorkspacePanel.TRANSLATE -> Unit
                     WorkspacePanel.WEB -> Unit
                     WorkspacePanel.IMAGE -> Unit
-                    WorkspacePanel.VOICE -> {
-                        val lastReply = remember(active.id) {
-                            active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()
-                        }
-                        VoiceStudioDialog(
-                            provider, sessionKeys[provider.id].orEmpty(), lastReply, ::insertFromSettings,
-                            store = { library.add(it.asLibraryItem(Uuid.random().toString())) }, closePanel,
-                        )
-                    }
+                    WorkspacePanel.VOICE -> Unit
                     WorkspacePanel.COMPARE -> {
                         val chat = active
                         val message = remember(chat.id) { draftMessage(chat) }
