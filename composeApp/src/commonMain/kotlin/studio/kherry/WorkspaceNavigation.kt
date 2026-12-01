@@ -265,6 +265,7 @@ internal fun MiniAppsDialog(
 internal fun QuickChatForm(
     provider: ProviderProfile,
     key: String,
+    requestMode: ModelRequestMode,
     accept: (String, String) -> Unit,
     close: (() -> Unit)? = null,
 ) {
@@ -291,7 +292,7 @@ internal fun QuickChatForm(
             showingAnswer = true
             scope.launch {
                 try {
-                    streamReply(provider, key, listOf(Message("user", lastPrompt))) { reply += it }
+                    streamReply(provider, key, listOf(Message("user", lastPrompt)), requestMode = requestMode) { reply += it }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {

@@ -19,6 +19,7 @@ internal data class GatewayConfiguration(
     val profiles: List<ProviderProfile>,
     val keys: Map<Int, String>,
     val miniApps: Map<String, String> = emptyMap(),
+    val requestMode: ModelRequestMode = ModelRequestMode.NATIVE,
 )
 
 internal class GatewayHandle(val baseUrl: String, val key: String, val stop: suspend () -> Unit)
@@ -145,7 +146,7 @@ private suspend fun ApplicationCall.gatewayChat(configuration: GatewayConfigurat
         response.headers.append(HttpHeaders.CacheControl, "no-cache")
         respondBytesWriter(contentType = ContentType.Text.EventStream) {
             try {
-                streamReply(model, key, messages) { part ->
+                streamReply(model, key, messages, requestMode = configuration.requestMode) { part ->
                     writeStringUtf8("data: ${completion(completionId, id, part, stream = true)}\n\n")
                     flush()
                 }
@@ -162,7 +163,7 @@ private suspend fun ApplicationCall.gatewayChat(configuration: GatewayConfigurat
     } else {
         val output = StringBuilder()
         try {
-            streamReply(model, key, messages) { output.append(it) }
+            streamReply(model, key, messages, requestMode = configuration.requestMode) { output.append(it) }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {

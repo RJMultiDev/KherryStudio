@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -24,7 +27,7 @@ import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun StudioMaterial(dark: Boolean, accent: StudioAccent, content: @Composable () -> Unit) {
+internal fun StudioMaterial(dark: Boolean, accent: StudioAccent, desktopScale: Int = 0, content: @Composable () -> Unit) {
     val colors = remember(dark, accent) {
         val ink = if (dark) Color(0xFFE9F0EA) else Color(0xFF18231C)
         val neutral = if (dark) Color(0xFF111713) else Color(0xFFFCFCF8)
@@ -73,7 +76,13 @@ internal fun StudioMaterial(dark: Boolean, accent: StudioAccent, content: @Compo
             extraLarge = RoundedCornerShape(32.dp),
         ),
         typography = StudioTypography,
-        content = content,
+        content = {
+            val native = LocalDensity.current
+            val density = if (canDetachWorkspaceWindow && desktopScale in 75..250) {
+                Density(desktopScale / 100f, native.fontScale)
+            } else native
+            CompositionLocalProvider(LocalDensity provides density, content = content)
+        },
     )
 }
 

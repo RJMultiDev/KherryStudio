@@ -55,7 +55,7 @@ internal fun decodeBackup(contents: String): SavedStudio {
         studio.conversations.any { it.id == studio.activeId } &&
         studio.providers.any { it.id == studio.providerId } &&
         studio.conversations.all { it.id in 0 until Int.MAX_VALUE && it.messages.all { msg -> msg.role in setOf("user", "assistant") } } &&
-        studio.providers.all { it.id in 0 until Int.MAX_VALUE && apiEndpoint(it.endpoint) != null && it.model.isNotBlank() }
+        studio.providers.all { it.id in 0 until Int.MAX_VALUE && (it.protocol == ProviderProtocol.CODEX || apiEndpoint(it.endpoint) != null) && it.model.isNotBlank() }
     ) { "备份中的工作区数据不完整。" }
     return studio.copy(savedKeys = emptyMap())
 }

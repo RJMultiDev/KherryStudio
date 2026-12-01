@@ -58,6 +58,7 @@ fun main() = application {
         Studio(closeRequested, quickRequests) { saved ->
             if (saved) {
                 stopEmbeddedWebEngine()
+                closeCodexService()
                 exitApplication()
             } else closeRequested = false
         }
@@ -66,7 +67,7 @@ fun main() = application {
 
 internal actual fun createHttpClient() = HttpClient(Java) { configureChatHttp() }
 
-private val studioDirectory: Path by lazy {
+internal val studioDirectory: Path by lazy {
     val home = Path.of(System.getProperty("user.home"))
     val root = if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
         System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let(Path::of)

@@ -37,7 +37,14 @@ internal data class ChatPreferences(
     val accent: StudioAccent = StudioAccent.LEAF,
     val compact: Boolean = false,
     val showSidebar: Boolean = true,
+    val modelRequestMode: ModelRequestMode = ModelRequestMode.NATIVE,
+    val desktopScale: Int = 0,
 )
+
+@Serializable
+internal enum class ModelRequestMode(val label: String) {
+    NATIVE("原生请求"), NODE_JS("Node.js 请求"),
+}
 
 @Serializable
 internal enum class StudioTheme(val label: String) {

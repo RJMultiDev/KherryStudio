@@ -24,15 +24,15 @@ import okio.buffer
 private const val MAX_TEXT = 100_000
 private val documentFormats = arrayOf("txt", "md", "markdown", "csv", "log", "pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "webp")
 
-internal suspend fun pickDocument(provider: ProviderProfile, key: String): Pair<String, String>? {
+internal suspend fun pickDocument(provider: ProviderProfile, key: String, requestMode: ModelRequestMode): Pair<String, String>? {
     val file = pickMediaFile(16_000_000, *documentFormats) ?: return null
-    return file.name to extractDocument(file, provider, key)
+    return file.name to extractDocument(file, provider, key, requestMode)
 }
 
-private suspend fun extractDocument(file: MediaFile, provider: ProviderProfile, key: String): String {
+private suspend fun extractDocument(file: MediaFile, provider: ProviderProfile, key: String, requestMode: ModelRequestMode): String {
     val extension = file.name.substringAfterLast('.').lowercase()
     val extracted = when (extension) {
-        "png", "jpg", "jpeg", "webp" -> recognizeImage(provider, key, file)
+        "png", "jpg", "jpeg", "webp" -> recognizeImage(provider, key, file, requestMode)
         else -> withContext(Dispatchers.IO) {
             when (extension) {
                 "pdf" -> extractPdf(file.bytes)
@@ -48,7 +48,7 @@ private suspend fun extractDocument(file: MediaFile, provider: ProviderProfile, 
 
 internal data class FolderImport(val files: List<LibraryItem>, val skipped: Int)
 
-internal suspend fun pickKnowledgeFolder(provider: ProviderProfile, key: String): FolderImport? {
+internal suspend fun pickKnowledgeFolder(provider: ProviderProfile, key: String, requestMode: ModelRequestMode): FolderImport? {
     val root = FileKit.openDirectoryPicker() ?: return null
     val candidates = withContext(Dispatchers.IO) {
         val files = mutableListOf<PlatformFile>()
@@ -75,7 +75,7 @@ internal suspend fun pickKnowledgeFolder(provider: ProviderProfile, key: String)
                 require(entry.size() in 1..16_000_000) { "文件过大或为空。" }
                 MediaFile(entry.name, entry.readBytes())
             }
-            val content = extractDocument(input, provider, key)
+            val content = extractDocument(input, provider, key, requestMode)
             imported.add(LibraryItem(Uuid.random().toString(), LibraryKind.SOURCE, entry.name, content, root.name))
         } catch (cancelled: CancellationException) {
             throw cancelled

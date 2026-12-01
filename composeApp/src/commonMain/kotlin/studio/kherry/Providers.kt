@@ -2,6 +2,8 @@ package studio.kherry
 
 import kotlinx.serialization.Serializable
 
+internal const val DEFAULT_OPENAI_MODEL = "gpt-6.2-astra"
+
 @Serializable
 internal data class ProviderProfile(
     val id: Int,
@@ -14,7 +16,7 @@ internal data class ProviderProfile(
 
 @Serializable
 internal enum class ProviderProtocol(val label: String) {
-    OPENAI("OpenAI 兼容"), ANTHROPIC("Anthropic Messages"),
+    OPENAI("OpenAI 兼容"), ANTHROPIC("Anthropic Messages"), CODEX("Codex OAuth"),
 }
 
 internal enum class ProviderPreset(
@@ -23,7 +25,8 @@ internal enum class ProviderPreset(
     val suggestedModel: String,
     val protocol: ProviderProtocol = ProviderProtocol.OPENAI,
 ) {
-    OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+    OPENAI("OpenAI", "https://api.openai.com/v1", DEFAULT_OPENAI_MODEL),
+    CODEX("OpenAI Codex", "", DEFAULT_OPENAI_MODEL, ProviderProtocol.CODEX),
     ANTHROPIC("Anthropic", "https://api.anthropic.com/v1", "claude-sonnet-4-6", ProviderProtocol.ANTHROPIC),
     OLLAMA("Ollama", "http://localhost:11434/v1", "llama3.2"),
     LM_STUDIO("LM Studio", "http://localhost:1234/v1", ""),

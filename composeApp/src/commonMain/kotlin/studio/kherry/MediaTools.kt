@@ -49,9 +49,10 @@ internal suspend fun generateImage(
     model: String,
     prompt: String,
     source: MediaFile?,
+    requestMode: ModelRequestMode,
 ): MediaFile {
     val endpoint = if (source == null) "/images/generations" else "/images/edits"
-    return workspaceHttp.preparePost(mediaEndpoint(provider, endpoint)) {
+    return requestMode.httpClient().preparePost(mediaEndpoint(provider, endpoint)) {
         if (key.isNotBlank()) bearerAuth(key.trim())
         if (source == null) {
             contentType(ContentType.Application.Json)
@@ -76,7 +77,7 @@ internal suspend fun generateImage(
             Base64.Default.decode(base64)
         } else {
             val url = item?.text("url")?.let(::publicWebUrl) ?: error("服务没有返回图片。")
-            workspaceHttp.prepareGet(url).execute { download ->
+            requestMode.httpClient().prepareGet(url).execute { download ->
                 download.requireMediaSuccess()
                 download.readLimitedBody(16_000_000)
             }
@@ -91,8 +92,8 @@ internal suspend fun generateImage(
     }
 }
 
-internal suspend fun transcribeAudio(provider: ProviderProfile, key: String, model: String, file: MediaFile): String =
-    workspaceHttp.preparePost(mediaEndpoint(provider, "/audio/transcriptions")) {
+internal suspend fun transcribeAudio(provider: ProviderProfile, key: String, model: String, file: MediaFile, requestMode: ModelRequestMode): String =
+    requestMode.httpClient().preparePost(mediaEndpoint(provider, "/audio/transcriptions")) {
         if (key.isNotBlank()) bearerAuth(key.trim())
         setBody(MultiPartFormDataContent(formData {
             append("model", model)
@@ -105,8 +106,8 @@ internal suspend fun transcribeAudio(provider: ProviderProfile, key: String, mod
             ?.takeIf { it.isNotBlank() } ?: error("未识别到文字。")
     }
 
-internal suspend fun speechAudio(provider: ProviderProfile, key: String, model: String, voice: String, text: String): MediaFile =
-    workspaceHttp.preparePost(mediaEndpoint(provider, "/audio/speech")) {
+internal suspend fun speechAudio(provider: ProviderProfile, key: String, model: String, voice: String, text: String, requestMode: ModelRequestMode): MediaFile =
+    requestMode.httpClient().preparePost(mediaEndpoint(provider, "/audio/speech")) {
         if (key.isNotBlank()) bearerAuth(key.trim())
         contentType(ContentType.Application.Json)
         setBody(buildJsonObject {
@@ -123,17 +124,23 @@ internal suspend fun speechAudio(provider: ProviderProfile, key: String, model: 
 internal expect fun playSpeech(bytes: ByteArray)
 internal expect fun stopSpeech()
 
-internal suspend fun recognizeImage(provider: ProviderProfile, key: String, file: MediaFile): String {
+internal suspend fun recognizeImage(provider: ProviderProfile, key: String, file: MediaFile, requestMode: ModelRequestMode): String {
     val type = when (file.name.substringAfterLast('.').lowercase()) {
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "webp" -> "image/webp"
         else -> error("请选择 PNG、JPEG 或 WebP 图片。")
     }
+    val prompt = "逐字提取图片中的文字，尽量保留段落和换行。只输出识别结果。"
+    if (provider.protocol == ProviderProtocol.CODEX) {
+        val result = StringBuilder()
+        val image = ChatImage(file.name, type, Base64.Default.encode(file.bytes))
+        streamCodexReply(provider.model, listOf(Message("user", prompt, image = image))) { result.append(it) }
+        return result.toString()
+    }
     val endpoint = requireNotNull(apiEndpoint(provider.endpoint)) { "模型服务地址无效。" }
     val anthropic = provider.protocol == ProviderProtocol.ANTHROPIC
     val encoded = Base64.Default.encode(file.bytes)
-    val prompt = "逐字提取图片中的文字，尽量保留段落和换行。只输出识别结果。"
     val payload = buildJsonObject {
         put("model", provider.model)
         if (anthropic) put("max_tokens", 4096)
@@ -163,7 +170,7 @@ internal suspend fun recognizeImage(provider: ProviderProfile, key: String, file
         }
     }
     val path = if (anthropic) "/messages" else "/chat/completions"
-    return workspaceHttp.preparePost(endpoint.toString().trimEnd('/') + path) {
+    return requestMode.httpClient().preparePost(endpoint.toString().trimEnd('/') + path) {
         authorize(provider, key)
         contentType(ContentType.Application.Json)
         setBody(payload.toString())

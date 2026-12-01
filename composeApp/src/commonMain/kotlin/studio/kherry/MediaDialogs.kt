@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 internal fun ImageStudioSettings(
     provider: ProviderProfile,
     key: String,
+    requestMode: ModelRequestMode,
     store: (MediaFile) -> Unit,
 ) {
     var model by remember { mutableStateOf("gpt-image-1") }
@@ -131,7 +132,7 @@ internal fun ImageStudioSettings(
                 onClick = {
                     val imageToEdit = if (editing) source else null
                     run {
-                        result = generateImage(provider, key, model.trim(), prompt.trim(), imageToEdit)
+                        result = generateImage(provider, key, model.trim(), prompt.trim(), imageToEdit, requestMode)
                         showResult = true
                     }
                 },
@@ -196,6 +197,7 @@ private enum class VoiceActivity(val label: String, val isRequest: Boolean = fal
 internal fun VoiceStudioSettings(
     provider: ProviderProfile,
     key: String,
+    requestMode: ModelRequestMode,
     initialText: String,
     insert: (String) -> Unit,
     store: (MediaFile) -> Unit,
@@ -385,11 +387,11 @@ internal fun VoiceStudioSettings(
                 run(if (mode) VoiceActivity.TRANSCRIBING else VoiceActivity.SYNTHESIZING) {
                     if (mode) {
                         val audio = checkNotNull(selectedAudio)
-                        transcript = transcribeAudio(provider, key, transcribeModel.trim(), audio)
+                        transcript = transcribeAudio(provider, key, transcribeModel.trim(), audio, requestMode)
                         transcriptSource = audio.name
                         showTranscript = true
                     } else {
-                        val audio = speechAudio(provider, key, speechModel.trim(), voice.trim(), text)
+                        val audio = speechAudio(provider, key, speechModel.trim(), voice.trim(), text, requestMode)
                         resultAudio = audio
                         playSpeech(audio.bytes)
                     }

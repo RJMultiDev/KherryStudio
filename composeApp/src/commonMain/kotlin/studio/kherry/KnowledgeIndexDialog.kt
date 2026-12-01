@@ -19,6 +19,7 @@ internal fun KnowledgeIndexDialog(
     library: List<LibraryItem>,
     providers: List<ProviderProfile>,
     keys: Map<Int, String>,
+    requestMode: ModelRequestMode,
     save: (LibraryItem) -> Unit,
     remove: (LibraryItem) -> Unit,
     close: () -> Unit,
@@ -115,7 +116,7 @@ internal fun KnowledgeIndexDialog(
                 justBuilt = false
                 scope.launch {
                     try {
-                        val item = buildKnowledgeIndex(group, selected, target, model.trim(), keys[target.id].orEmpty()) { done, total ->
+                        val item = buildKnowledgeIndex(group, selected, target, model.trim(), keys[target.id].orEmpty(), requestMode) { done, total ->
                             progress = done to total
                         }
                         save(item)

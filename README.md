@@ -7,7 +7,7 @@ Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，�
 | 区域 | 可用功能 |
 | --- | --- |
 | 对话 | SQLite 历史和草稿、全文搜索、重命名、置顶、删除、消息复制、图片问答、编辑分支、标签页、可复用的对话预设、流式回复、停止和重新生成、Markdown 导出 |
-| 模型 | OpenAI 兼容和 Anthropic Messages、多个供应商、模型列表、Ollama 和 LM Studio、并行比较 2 至 4 个模型并选用回复 |
+| 模型 | 默认 GPT‑6.2 Astra，跨供应商选模和搜索、OpenAI 兼容、Anthropic Messages、Ollama、LM Studio、桌面 Codex OAuth、并行比较 2 至 4 个模型 |
 | 富文本 | GFM、代码高亮、Mermaid 围栏、LaTeX 独立公式块和公式围栏 |
 | 资料库 | Markdown 笔记、提示词模板、图片和 WAV 文件、知识集合、目录导入、关键词检索和可选的向量索引、在聊天中引用本地片段 |
 | 文档 | 提取文本、文字型 PDF、DOCX、XLSX 和 PPTX，对图片使用当前视觉模型识别文字 |
@@ -17,6 +17,13 @@ Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，�
 | 数据与集成 | 本地 JSON 和 HTTPS WebDAV 备份恢复、本机 OpenAI 兼容文本网关 |
 
 在「工作区工具」打开独立功能。在对话的「更多」菜单中管理当前对话、提取附件文字或对比草稿。桌面端可用 Ctrl+K 打开快速问答。
+
+## 连接模型
+
+- 点击聊天顶栏的模型按钮，可按供应商名称或模型 ID 搜索并切换。「设置 → 模型供应商」可搜索预设、添加兼容 API 并获取模型列表。
+- Windows 和 Linux 安装官方 Codex CLI 并将其加入 PATH 后，在「添加供应商 → OpenAI Codex」里使用 ChatGPT 登录。系统浏览器完成授权，Codex CLI 管理独立的本地登录会话。
+- 「设置 → 聊天与外观 → 模型请求」可选择原生 Ktor 请求，Windows 和 Linux 也可选择外部 Node.js 进程。Node.js 模式需要 PATH 中的 Node.js 22 或更新版本。Codex OAuth 请求由 Codex CLI 处理。
+- 「设置 → 聊天与外观 → 桌面显示」可覆盖 HiDPI 缩放。设置后对当前应用窗口和独立对话窗口即时生效。
 
 ## 数据与兼容范围
 

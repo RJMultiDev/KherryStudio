@@ -36,6 +36,7 @@ internal suspend fun buildKnowledgeIndex(
     provider: ProviderProfile,
     model: String,
     key: String,
+    requestMode: ModelRequestMode,
     progress: (Int, Int) -> Unit,
 ): LibraryItem {
     require(provider.protocol == ProviderProtocol.OPENAI) { "请选择支持 OpenAI Embeddings 的供应商。" }
@@ -46,7 +47,7 @@ internal suspend fun buildKnowledgeIndex(
     require(passages.size <= 512) { "集合超过 512 个段落，请拆分后再构建向量索引。" }
     val indexed = mutableListOf<IndexedPassage>()
     for (batch in passages.chunked(16)) {
-        val vectors = fetchEmbeddings(provider, key, model, batch.map { it.second })
+        val vectors = fetchEmbeddings(provider, key, model, batch.map { it.second }, requestMode)
         indexed.addAll(batch.zip(vectors) { (title, contents), vector -> IndexedPassage(title, contents, vector) })
         progress(indexed.size, passages.size)
     }
@@ -59,9 +60,10 @@ internal suspend fun fetchEmbeddings(
     apiKey: String,
     model: String,
     input: List<String>,
+    requestMode: ModelRequestMode,
 ): List<List<Float>> {
     val url = requireNotNull(apiEndpoint(provider.endpoint)) { "向量服务地址无效。" }
-    return workspaceHttp.preparePost(url.toString().trimEnd('/') + "/embeddings") {
+    return requestMode.httpClient().preparePost(url.toString().trimEnd('/') + "/embeddings") {
         if (apiKey.isNotBlank()) bearerAuth(apiKey)
         contentType(ContentType.Application.Json)
         setBody(buildJsonObject {
@@ -115,6 +117,7 @@ internal suspend fun retrieveKnowledge(
     library: List<LibraryItem>,
     providers: List<ProviderProfile>,
     keys: Map<Int, String>,
+    requestMode: ModelRequestMode,
 ): Pair<String, Boolean> {
     val sources = library.filter { it.kind == LibraryKind.SOURCE && (collection.isBlank() || it.collection == collection) }
     val fallback = { relevantPassages(query, sources) to false }
@@ -125,7 +128,7 @@ internal suspend fun retrieveKnowledge(
         it.id == index.providerId && it.endpoint == index.endpoint && it.protocol == ProviderProtocol.OPENAI
     } ?: return fallback()
     return try {
-        val queryVector = fetchEmbeddings(provider, keys[provider.id].orEmpty(), index.model, listOf(query)).single()
+        val queryVector = fetchEmbeddings(provider, keys[provider.id].orEmpty(), index.model, listOf(query), requestMode).single()
         val context = semanticPassages(queryVector, index.passages)
         if (context.isBlank()) fallback() else context to true
     } catch (cancelled: CancellationException) {

@@ -2,10 +2,10 @@ package studio.kherry
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,6 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.focusable
@@ -136,6 +140,7 @@ private fun ChatStudio(
     val savedKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
     val sessionKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
     var preferences by remember { mutableStateOf(initial.preferences) }
+    val requestMode = preferences.modelRequestMode
     val library = remember { mutableStateListOf<LibraryItem>().apply { addAll(initial.library) } }
     val presetItem = library.firstOrNull { it.kind == LibraryKind.CHAT_PRESET && it.id == active.presetId }
     val chatPreset = remember(presetItem) { presetItem?.readChatPreset() }
@@ -180,7 +185,7 @@ private fun ChatStudio(
         snapshotFlow {
             GatewayConfiguration(
                 providers.toList(), sessionKeys.toMap(),
-                library.filter { it.isLocalMiniApp }.associate { it.id to it.body },
+                library.filter { it.isLocalMiniApp }.associate { it.id to it.body }, preferences.modelRequestMode,
             )
         }.collect { gatewayConfigs.value = it }
     }
@@ -310,8 +315,8 @@ private fun ChatStudio(
             val reply = StringBuilder()
             try {
                 val query = messages.lastOrNull { it.role == "user" }?.content.orEmpty()
-                val context = if (group == null) "" else retrieveKnowledge(query, group, availableLibrary, indexProviders, indexKeys).first
-                streamReply(selectedProvider, selectedKey, requestHistory(messages, systemPrompt, context), temperature) { delta ->
+                val context = if (group == null) "" else retrieveKnowledge(query, group, availableLibrary, indexProviders, indexKeys, requestMode).first
+                streamReply(selectedProvider, selectedKey, requestHistory(messages, systemPrompt, context), temperature, requestMode) { delta ->
                     val firstDelta = reply.isEmpty()
                     reply.append(delta)
                     val partial = Message("assistant", reply.toString(), incomplete = true, modelLabel = modelLabel)
@@ -383,7 +388,7 @@ private fun ChatStudio(
 
     val useDark = preferences.theme == StudioTheme.DARK ||
         (preferences.theme == StudioTheme.SYSTEM && isSystemInDarkTheme())
-    StudioMaterial(useDark, preferences.accent) {
+    StudioMaterial(useDark, preferences.accent, preferences.desktopScale) {
         val colors = MaterialTheme.colorScheme
         Surface(Modifier.fillMaxSize(), color = colors.surfaceContainer) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
@@ -490,8 +495,9 @@ private fun ChatStudio(
                                 if (modelMenu) {
                                     ChatModelPicker(
                                         provider,
-                                        pick = { model ->
-                                            pickModel(provider.id, model)
+                                        profiles = providers.filter { it.protocol != ProviderProtocol.CODEX || codexAvailable },
+                                        pick = { id, model ->
+                                            pickModel(id, model)
                                             modelMenu = false
                                         },
                                         manage = {
@@ -556,7 +562,7 @@ private fun ChatStudio(
                                         val target = active
                                         scope.launch {
                                             try {
-                                                val (name, text) = pickDocument(provider, sessionKeys[provider.id].orEmpty()) ?: return@launch
+                                                val (name, text) = pickDocument(provider, sessionKeys[provider.id].orEmpty(), requestMode) ?: return@launch
                                                 require(text.length <= 100_000) { "文本附件最多支持 100,000 个字符。" }
                                                 if (target.request == null && target in conversations) {
                                                     target.draft = listOf(target.draft, "附件：$name\n$text")
@@ -835,8 +841,16 @@ private fun ChatStudio(
                                 },
                             )
                             SettingsSection.PROVIDERS -> if (editingProvider != null) {
-                                ProviderEditor(
+                                if (editingProvider.protocol == ProviderProtocol.CODEX) {
+                                    CodexProviderEditor(editingProvider) { profile ->
+                                        val index = providers.indexOfFirst { it.id == profile.id }
+                                        if (index == -1) providers.add(profile) else providers[index] = profile
+                                        providerId = profile.id
+                                        providerEditor = null
+                                    }
+                                } else ProviderEditor(
                                     profile = editingProvider,
+                                    requestMode = requestMode,
                                     initialKey = sessionKeys[editingProvider.id].orEmpty(),
                                     initiallyRemembered = editingProvider.id in savedKeys,
                                     save = { profile, apiKey, rememberKey ->
@@ -874,6 +888,7 @@ private fun ChatStudio(
                                 library,
                                 provider = provider,
                                 apiKey = sessionKeys[provider.id].orEmpty(),
+                                requestMode = requestMode,
                                 save = { item ->
                                     val index = library.indexOfFirst { it.id == item.id }
                                     if (index < 0) library.add(item) else library[index] = item
@@ -892,11 +907,11 @@ private fun ChatStudio(
                                 edit = { libraryEditor = it },
                             )
                             SettingsSection.TOOLS -> when (settingsTool) {
-                                WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply)
+                                WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), requestMode, acceptQuickReply)
                                 WorkspacePanel.BACKUP -> BackupSettings(::snapshot, restoreFromBackup)
                                 WorkspacePanel.GATEWAY -> GatewaySettings(gateway, gatewayBusy, gatewayError, ::toggleGateway)
                                 WorkspacePanel.TRANSLATE -> TranslationSettings(
-                                    provider, sessionKeys[provider.id].orEmpty(), insert = {
+                                    provider, sessionKeys[provider.id].orEmpty(), requestMode, insert = {
                                         insertFromSettings(it)
                                         closePanel()
                                     },
@@ -914,11 +929,11 @@ private fun ChatStudio(
                                     },
                                 )
                                 WorkspacePanel.IMAGE -> ImageStudioSettings(
-                                    provider, sessionKeys[provider.id].orEmpty(),
+                                    provider, sessionKeys[provider.id].orEmpty(), requestMode,
                                     store = { library.add(it.asLibraryItem(Uuid.random().toString())) },
                                 )
                                 WorkspacePanel.VOICE -> VoiceStudioSettings(
-                                    provider, sessionKeys[provider.id].orEmpty(),
+                                    provider, sessionKeys[provider.id].orEmpty(), requestMode,
                                     initialText = active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty(),
                                     insert = {
                                         insertFromSettings(it)
@@ -932,7 +947,7 @@ private fun ChatStudio(
                     }
                     if (confirmDiscard) {
                         ConfirmAction(
-                            title = "放弃未保存的外观设置？",
+                            title = "放弃未保存的偏好设置？",
                             action = "放弃并关闭",
                             close = { confirmDiscard = false },
                             confirm = {
@@ -945,7 +960,7 @@ private fun ChatStudio(
                 }
                 when (dialog) {
                     WorkspacePanel.QUICK -> if (settingsTool != WorkspacePanel.QUICK) {
-                        QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply, closePanel)
+                        QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), requestMode, acceptQuickReply, closePanel)
                     }
                     WorkspacePanel.GATEWAY -> Unit
                     WorkspacePanel.MINI_APPS -> MiniAppsDialog(
@@ -989,7 +1004,7 @@ private fun ChatStudio(
                         close = closePanel,
                     )
                     WorkspacePanel.INDEX -> KnowledgeIndexDialog(
-                        library, providers, sessionKeys, save = { item ->
+                        library, providers, sessionKeys, requestMode, save = { item ->
                             val index = library.indexOfFirst { it.id == item.id }
                             if (index < 0) library.add(item) else library[index] = item
                         }, remove = { library.remove(it) }, close = closePanel,
@@ -1012,7 +1027,7 @@ private fun ChatStudio(
                                 requestHistory(limited, chatPreset?.prompt?.takeIf { it.isNotBlank() }
                                     ?: preferences.systemPrompt, context)
                             }
-                            CompareDialog(providers.toList(), sessionKeys, history, adopt = { answer ->
+                            CompareDialog(providers.filter { it.protocol != ProviderProtocol.CODEX || codexAvailable }, sessionKeys, history, requestMode, adopt = { answer ->
                                 commitDraft(chat, message)
                                 chat.messages.add(answer)
                                 closePanel()
@@ -1027,7 +1042,7 @@ private fun ChatStudio(
         val detached = detachedId?.let { id -> conversations.firstOrNull { it.id == id } }
         if (canDetachWorkspaceWindow && detached != null) {
             DetachedWorkspaceWindow(detached.title, pinnedWindow, close = { detachedId = null }) {
-                StudioMaterial(useDark, preferences.accent) {
+                StudioMaterial(useDark, preferences.accent, preferences.desktopScale) {
                     Surface(Modifier.fillMaxSize()) {
                         Column(Modifier.fillMaxSize()) {
                             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -1233,17 +1248,46 @@ private fun MessageList(
         }
         return
     }
-    val state = rememberLazyListState()
+    val state = key(chat.id) { rememberLazyListState() }
+    var following by remember(chat.id) { mutableStateOf(true) }
     val waiting = chat.request != null && chat.messages.lastOrNull()?.role == "user"
-    val tail = chat.messages.lastOrNull()
-    LaunchedEffect(chat.messages.size, waiting) {
-        state.scrollToItem(chat.messages.lastIndex + if (waiting) 1 else 0)
-        state.scrollBy(Float.MAX_VALUE)
+    val scrollObserver = remember(state) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f &&
+                    (state.canScrollBackward || state.canScrollForward)) {
+                    following = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && consumed.y + available.y < 0f && !state.canScrollForward) {
+                    following = true
+                }
+                return Offset.Zero
+            }
+        }
     }
-    LaunchedEffect(tail?.content?.length) {
-        if (chat.request != null && state.layoutInfo.visibleItemsInfo.lastOrNull()?.index == chat.messages.lastIndex) {
-            withFrameNanos { }
-            state.scrollBy(Float.MAX_VALUE)
+    LaunchedEffect(state) {
+        // Follow the measured tail as Markdown grows, including a reply taller than the viewport.
+        snapshotFlow {
+            val layout = state.layoutInfo
+            val index = layout.totalItemsCount - 2
+            val height = layout.visibleItemsInfo.firstOrNull { it.index == index }?.size
+            Triple(following && state.canScrollForward, index, height)
+        }.collect { (follow, index, height) ->
+            if (follow && following && index >= 0) {
+                if (height == null) state.scrollToItem(index)
+                val layout = state.layoutInfo
+                val tailItem = layout.visibleItemsInfo.firstOrNull { it.index == index }
+                if (tailItem != null) {
+                    val bottom = tailItem.offset + tailItem.size.toLong() +
+                        layout.afterContentPadding + layout.mainAxisItemSpacing + 1
+                    val remaining = (bottom - layout.viewportEndOffset).coerceAtLeast(0)
+                    if (following && remaining > 0) state.scrollBy(remaining.toFloat())
+                }
+            }
         }
     }
     val uriHandler = LocalUriHandler.current
@@ -1256,104 +1300,118 @@ private fun MessageList(
             }
         }
     }
-    LazyColumn(
-        modifier,
-        state = state,
-        contentPadding = PaddingValues(if (compact) 12.dp else 20.dp),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
-    ) {
-        itemsIndexed(chat.messages) { index, message ->
-            val sent = message.role == "user"
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = if (sent) Alignment.End else Alignment.Start) {
-                val colors = MaterialTheme.colorScheme
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(if (sent) "你" else "助手", style = MaterialTheme.typography.titleSmall)
-                    if (!sent) {
-                        val source = listOfNotNull(message.modelLabel, "未完成".takeIf { message.incomplete }).joinToString(" · ")
-                        if (source.isNotBlank()) {
-                            Text(
-                                source, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                    var actions by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(onClick = { actions = true }) {
-                            StudioGlyph(StudioIcon.MORE, "消息操作", Modifier.size(16.dp))
-                        }
-                        DropdownMenu(actions, { actions = false }) {
-                            DropdownMenuItem(text = { Text("复制") }, onClick = {
-                                copyText(message.content)
-                                actions = false
-                            })
-                            if (sent && edit != null) {
-                                DropdownMenuItem(text = { Text("编辑") }, enabled = chat.request == null, onClick = {
-                                    actions = false
-                                    edit(index)
-                                })
-                            }
-                            if (branch != null) {
-                                DropdownMenuItem(text = { Text("创建分支") }, enabled = chat.request == null, onClick = {
-                                    actions = false
-                                    branch(index)
-                                })
-                            }
-                        }
-                    }
-                }
-                Surface(
-                    color = if (sent) colors.primaryContainer else Color.Transparent,
-                    contentColor = if (sent) colors.onPrimaryContainer else colors.onSurface,
-                    shape = if (sent) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else MaterialTheme.shapes.extraSmall,
-                    modifier = Modifier.widthIn(max = 720.dp),
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = if (sent) 14.dp else 0.dp, vertical = if (sent) 10.dp else 0.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Box(modifier) {
+        LazyColumn(
+            Modifier.fillMaxSize().nestedScroll(scrollObserver),
+            state = state,
+            contentPadding = PaddingValues(if (compact) 12.dp else 20.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
+        ) {
+            itemsIndexed(chat.messages) { index, message ->
+                val sent = message.role == "user"
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (sent) Alignment.End else Alignment.Start) {
+                    val colors = MaterialTheme.colorScheme
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        message.image?.let { attachment ->
-                            val bytes = remember(attachment) { runCatching { attachment.bytes() }.getOrNull() }
-                            Text(attachment.name, style = MaterialTheme.typography.labelMedium)
-                            if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)
+                        Text(if (sent) "你" else "助手", style = MaterialTheme.typography.titleSmall)
+                        if (!sent) {
+                            val source = listOfNotNull(message.modelLabel, "未完成".takeIf { message.incomplete }).joinToString(" · ")
+                            if (source.isNotBlank()) {
+                                Text(
+                                    source, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                         }
-                        CompositionLocalProvider(LocalUriHandler provides webLinks) {
-                            SelectionContainer {
-                                if (sent) Text(message.content) else RichMarkdown(message.content)
+                        var actions by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { actions = true }) {
+                                StudioGlyph(StudioIcon.MORE, "消息操作", Modifier.size(16.dp))
+                            }
+                            DropdownMenu(actions, { actions = false }) {
+                                DropdownMenuItem(text = { Text("复制") }, onClick = {
+                                    copyText(message.content)
+                                    actions = false
+                                })
+                                if (sent && edit != null) {
+                                    DropdownMenuItem(text = { Text("编辑") }, enabled = chat.request == null, onClick = {
+                                        actions = false
+                                        edit(index)
+                                    })
+                                }
+                                if (branch != null) {
+                                    DropdownMenuItem(text = { Text("创建分支") }, enabled = chat.request == null, onClick = {
+                                        actions = false
+                                        branch(index)
+                                    })
+                                }
                             }
                         }
                     }
-                }
-                if (retry != null && chat.request == null && index == chat.messages.lastIndex) {
-                    TextButton(
-                        onClick = retry,
-                        contentPadding = PaddingValues(horizontal = if (sent) 12.dp else 0.dp),
-                    ) { Text(if (sent) "重试回复" else "重新生成") }
+                    Surface(
+                        color = if (sent) colors.primaryContainer else Color.Transparent,
+                        contentColor = if (sent) colors.onPrimaryContainer else colors.onSurface,
+                        shape = if (sent) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else MaterialTheme.shapes.extraSmall,
+                        modifier = Modifier.widthIn(max = 720.dp),
+                    ) {
+                        Column(
+                            Modifier.padding(horizontal = if (sent) 14.dp else 0.dp, vertical = if (sent) 10.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            message.image?.let { attachment ->
+                                val bytes = remember(attachment) { runCatching { attachment.bytes() }.getOrNull() }
+                                Text(attachment.name, style = MaterialTheme.typography.labelMedium)
+                                if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)
+                            }
+                            CompositionLocalProvider(LocalUriHandler provides webLinks) {
+                                SelectionContainer {
+                                    if (sent) Text(message.content) else RichMarkdown(message.content)
+                                }
+                            }
+                        }
+                    }
+                    if (retry != null && chat.request == null && index == chat.messages.lastIndex) {
+                        TextButton(
+                            onClick = retry,
+                            contentPadding = PaddingValues(horizontal = if (sent) 12.dp else 0.dp),
+                        ) { Text(if (sent) "重试回复" else "重新生成") }
+                    }
                 }
             }
-        }
-        if (waiting) item {
-            Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier.heightIn(min = 48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("助手", style = MaterialTheme.typography.titleSmall)
-                    chat.requestModelLabel?.let {
-                        Text(it, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium)
+            if (waiting) item(key = "waiting") {
+                Column(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("助手", style = MaterialTheme.typography.titleSmall)
+                        chat.requestModelLabel?.let {
+                            Text(it, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("正在等待回复…", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text("正在等待回复…", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
+            }
+            item(key = "end") { Spacer(Modifier.height(1.dp)) }
+        }
+        if (!following && state.canScrollForward) {
+            FilledTonalIconButton(
+                onClick = { following = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 8.dp),
+            ) { StudioGlyph(StudioIcon.DOWN, "回到最新消息") }
+        }
+        if (state.canScrollBackward || state.canScrollForward) {
+            ChatScrollbar(state, Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp)) { dragging ->
+                following = !dragging && !state.canScrollForward
             }
         }
     }

@@ -77,6 +77,8 @@ internal data class StudioSettingsRow(
     @ColumnInfo(defaultValue = "'LEAF'") val accent: String,
     @ColumnInfo(defaultValue = "0") val compact: Boolean,
     @ColumnInfo(defaultValue = "1") val showSidebar: Boolean,
+    @ColumnInfo(defaultValue = "'NATIVE'") val modelRequestMode: String,
+    @ColumnInfo(defaultValue = "0") val desktopScale: Int,
 )
 
 @Entity(tableName = "library_items")
@@ -182,6 +184,9 @@ internal abstract class StudioDao {
                 accent = StudioAccent.entries.firstOrNull { it.name == settings.accent } ?: StudioAccent.LEAF,
                 compact = settings.compact,
                 showSidebar = settings.showSidebar,
+                modelRequestMode = ModelRequestMode.entries.firstOrNull { it.name == settings.modelRequestMode }
+                    ?: ModelRequestMode.NATIVE,
+                desktopScale = settings.desktopScale,
             ),
             library = library().mapNotNull { row ->
                 LibraryKind.entries.firstOrNull { it.name == row.kind }?.let { kind ->
@@ -256,6 +261,8 @@ internal abstract class StudioDao {
                     accent = studio.preferences.accent.name,
                     compact = studio.preferences.compact,
                     showSidebar = studio.preferences.showSidebar,
+                    modelRequestMode = studio.preferences.modelRequestMode.name,
+                    desktopScale = studio.preferences.desktopScale,
                 ),
             )
         }
@@ -264,7 +271,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class],
-    version = 5,
+    version = 6,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -311,13 +318,35 @@ internal val studioMigration4To5 = object : Migration(4, 5) {
     }
 }
 
+internal val studioMigration5To6 = object : Migration(5, 6) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN modelRequestMode TEXT NOT NULL DEFAULT 'NATIVE'")
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN desktopScale INTEGER NOT NULL DEFAULT 0")
+        connection.execSQL(
+            """
+            UPDATE providers SET model = '$DEFAULT_OPENAI_MODEL'
+            WHERE id = 0 AND name = 'OpenAI' AND endpoint = 'https://api.openai.com/v1'
+                AND protocol = 'OPENAI' AND model = 'gpt-4o-mini'
+                AND (SELECT count(*) FROM provider_models WHERE providerId = 0) = 1
+                AND EXISTS (SELECT 1 FROM provider_models WHERE providerId = 0 AND model = 'gpt-4o-mini')
+            """.trimIndent(),
+        )
+        connection.execSQL(
+            """
+            UPDATE provider_models SET model = '$DEFAULT_OPENAI_MODEL'
+            WHERE providerId = 0 AND model = 'gpt-4o-mini' AND changes() = 1
+            """.trimIndent(),
+        )
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

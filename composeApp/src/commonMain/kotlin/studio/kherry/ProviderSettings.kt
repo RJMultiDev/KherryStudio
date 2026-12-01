@@ -20,6 +20,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalUriHandler
+import kotlinx.coroutines.Job
 
 @Composable
 internal fun ProviderSettings(
@@ -35,22 +37,16 @@ internal fun ProviderSettings(
     val removal = deleting
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box {
-            FilledTonalButton(onClick = { createMenu = true }) {
-                StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("添加供应商")
-            }
-            DropdownMenu(expanded = createMenu, onDismissRequest = { createMenu = false }) {
-                ProviderPreset.entries.forEach { preset ->
-                    DropdownMenuItem(
-                        text = { Text(preset.title) },
-                        onClick = {
-                            createMenu = false
-                            edit(preset.profile((profiles.maxOfOrNull { it.id } ?: -1) + 1))
-                        },
-                    )
-                }
+        FilledTonalButton(onClick = { createMenu = true }) {
+            StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("添加供应商")
+        }
+        if (createMenu) {
+            ProviderPresetPicker(onClose = { createMenu = false }) { preset ->
+                createMenu = false
+                edit(profiles.firstOrNull { preset == ProviderPreset.CODEX && it.protocol == ProviderProtocol.CODEX }
+                    ?: preset.profile((profiles.maxOfOrNull { it.id } ?: -1) + 1))
             }
         }
         val colors = MaterialTheme.colorScheme
@@ -70,8 +66,10 @@ internal fun ProviderSettings(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
+                            val supported = profile.protocol != ProviderProtocol.CODEX || codexAvailable
                             Row(
-                                Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = { select(profile.id) }),
+                                Modifier.fillMaxWidth().selectable(selected, enabled = supported,
+                                    role = Role.RadioButton, onClick = { select(profile.id) }),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(8.dp))
@@ -85,6 +83,7 @@ internal fun ProviderSettings(
                             Box(Modifier.padding(start = 36.dp)) {
                                 TextButton(
                                     onClick = { modelsOpen = true },
+                                    enabled = supported,
                                     contentPadding = PaddingValues(horizontal = 0.dp),
                                 ) {
                                     Text(profile.model, Modifier.weight(1f, fill = false),
@@ -153,6 +152,7 @@ internal fun ProviderSettings(
 @Composable
 internal fun ProviderEditor(
     profile: ProviderProfile,
+    requestMode: ModelRequestMode,
     initialKey: String,
     initiallyRemembered: Boolean,
     save: (ProviderProfile, String, Boolean) -> Unit,
@@ -177,7 +177,7 @@ internal fun ProviderEditor(
             )
             OutlinedTextField(
                 draft.endpoint, {
-                    if (apiEndpoint(draft.endpoint)?.host != apiEndpoint(it)?.host) {
+                    if (!sameProviderOrigin(draft.endpoint, it)) {
                         key = ""
                         rememberKey = false
                     }
@@ -188,7 +188,7 @@ internal fun ProviderEditor(
                 isError = draft.endpoint.isNotBlank() && !validEndpoint,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProviderProtocol.entries.forEach { protocol ->
+                ProviderProtocol.entries.filterNot { it == ProviderProtocol.CODEX }.forEach { protocol ->
                     FilterChip(
                         selected = draft.protocol == protocol,
                         onClick = { draft = draft.copy(protocol = protocol) },
@@ -237,7 +237,7 @@ internal fun ProviderEditor(
                     fetchStatus = null
                     scope.launch {
                         try {
-                            val models = fetchAvailableModels(selectedProfile, startedWithKey)
+                            val models = fetchAvailableModels(selectedProfile, startedWithKey, requestMode)
                             available = (registeredModels + models).distinct().joinToString("\n")
                             if (draft.model.isBlank()) draft = draft.copy(model = models.first())
                             fetchStatus = "连接成功，获取到 ${models.size} 个模型。"
@@ -307,6 +307,17 @@ internal fun StudioPreferences(
                         PreferenceToggle("紧凑聊天布局", draft.compact) { update(draft.copy(compact = it)) }
                     }
                 }
+                HorizontalDivider()
+                if (canDetachWorkspaceWindow) {
+                    PreferenceGroup("桌面显示") {
+                        SettingsChoiceField(
+                            "HiDPI 缩放覆盖", desktopScaleLabel(draft.desktopScale), desktopScaleChoices, ::desktopScaleLabel,
+                        ) { update(draft.copy(desktopScale = it)) }
+                        Text("96 DPI 对应 100%。保存后立即应用。", style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider()
+                }
+                ModelRequestPreferences(draft, update)
                 HorizontalDivider()
                 PreferenceGroup("聊天默认值") {
                     Text(
@@ -389,5 +400,184 @@ private fun PreferenceToggle(label: String, checked: Boolean, change: (Boolean) 
     ) {
         Text(label, Modifier.weight(1f))
         Switch(checked, onCheckedChange = null)
+    }
+}
+
+
+private val desktopScaleChoices = listOf(0, 75, 100, 125, 150, 175, 200, 225, 250)
+private fun desktopScaleLabel(scale: Int) = if (scale == 0) "跟随系统" else "$scale%"
+
+@Composable
+private fun ModelRequestPreferences(draft: ChatPreferences, update: (ChatPreferences) -> Unit) {
+    val desktop = canDetachWorkspaceWindow
+    val mode = if (desktop) draft.modelRequestMode else ModelRequestMode.NATIVE
+    var checking by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    PreferenceGroup("模型请求") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModelRequestMode.entries.forEach { choice ->
+                FilterChip(
+                    selected = mode == choice,
+                    enabled = desktop || choice == ModelRequestMode.NATIVE,
+                    onClick = { update(draft.copy(modelRequestMode = choice)) },
+                    label = { Text(choice.label) },
+                )
+            }
+        }
+        Text(when {
+            mode == ModelRequestMode.NODE_JS -> "每个 API 请求启动 Node.js 进程。请将 Node.js 22 或更新版本加入 PATH。"
+            desktop -> "通过应用内的 Ktor 网络客户端连接供应商。Codex OAuth 由 Codex CLI 处理。"
+            else -> "使用应用内的 Ktor 客户端。Node.js 请求在桌面端可用。"
+        }, style = MaterialTheme.typography.bodySmall)
+        if (mode == ModelRequestMode.NODE_JS) {
+            OutlinedButton(
+                enabled = !checking,
+                onClick = {
+                    checking = true
+                    scope.launch {
+                        try {
+                            status = "检测到 Node.js ${nodeRuntimeVersion()}"
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            status = error.message ?: "无法启动 Node.js。"
+                        } finally {
+                            checking = false
+                        }
+                    }
+                },
+            ) { Text(if (checking) "检测中…" else "检测 Node.js") }
+            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun ProviderPresetPicker(onClose: () -> Unit, select: (ProviderPreset) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val presets = ProviderPreset.entries.filter {
+        (it != ProviderPreset.CODEX || codexAvailable) &&
+            (it.title.contains(query.trim(), true) || it.endpoint.contains(query.trim(), true))
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("添加供应商") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                    label = { Text("搜索供应商") }, singleLine = true)
+                LazyColumn(Modifier.fillMaxWidth().height(296.dp)) {
+                    if (presets.isEmpty()) item { Text("没有匹配的供应商", Modifier.padding(12.dp)) }
+                    items(presets, key = { it.name }) { preset ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(preset.title, style = MaterialTheme.typography.titleSmall)
+                                    if (preset == ProviderPreset.CODEX) Text("使用 ChatGPT 登录", style = MaterialTheme.typography.bodySmall)
+                                    else if (preset.endpoint.isNotEmpty()) {
+                                        Text(preset.endpoint, style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            },
+                            onClick = { select(preset) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("取消") } },
+    )
+}
+
+@Composable
+internal fun CodexProviderEditor(profile: ProviderProfile, save: (ProviderProfile) -> Unit) {
+    if (!codexAvailable) {
+        Text("Codex 登录和聊天在 Windows、Linux 桌面端可用。")
+        return
+    }
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    var account by remember { mutableStateOf<CodexAccount?>(null) }
+    var models by remember { mutableStateOf(profile.models) }
+    var model by remember { mutableStateOf(profile.model) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var authUrl by remember { mutableStateOf<String?>(null) }
+    suspend fun loadModels() {
+        models = codexModels()
+        if (model !in models) model = DEFAULT_OPENAI_MODEL.takeIf { it in models } ?: models.first()
+    }
+    fun runAction(action: suspend () -> Unit) {
+        status = null
+        job = scope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                status = error.message ?: "Codex 操作失败。"
+            } finally {
+                authUrl = null
+                job = null
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { runAction { account = codexAccount() } }
+    Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val signedIn = account
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (signedIn == null) "使用 ChatGPT 登录" else signedIn.email ?: "已连接 ChatGPT",
+                        style = MaterialTheme.typography.titleMedium)
+                    Text(if (signedIn == null) "安装官方 Codex CLI 并将其加入 PATH。登录会在系统浏览器中完成。"
+                        else signedIn.plan?.let { "ChatGPT $it" } ?: "Codex OAuth",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (signedIn == null) {
+                        Button(enabled = job == null, onClick = {
+                            runAction {
+                                account = loginToCodex {
+                                    authUrl = it
+                                    uriHandler.openUri(it)
+                                }
+                                loadModels()
+                            }
+                        }) { Text("登录 ChatGPT") }
+                    } else {
+                        TextButton(enabled = job == null, onClick = {
+                            runAction {
+                                logoutFromCodex()
+                                account = null
+                            }
+                        }) { Text("退出登录") }
+                    }
+                    authUrl?.let { url ->
+                        Text("正在等待浏览器完成授权。", style = MaterialTheme.typography.bodySmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { uriHandler.openUri(url) }) { Text("重新打开浏览器") }
+                            TextButton(onClick = { job?.cancel() }) { Text("取消登录") }
+                        }
+                    }
+                }
+            }
+            if (job != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (signedIn != null) {
+                SettingsChoiceField("默认模型", model, models, { it }, enabled = job == null) { model = it }
+                OutlinedButton(enabled = job == null, onClick = { runAction { loadModels() } }) { Text("刷新可用模型") }
+            }
+        }
+        HorizontalDivider()
+        Button(
+            modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+            enabled = account != null && model.isNotBlank() && job == null,
+            onClick = { save(profile.copy(model = model, models = models)) },
+        ) { Text("保存并使用") }
     }
 }

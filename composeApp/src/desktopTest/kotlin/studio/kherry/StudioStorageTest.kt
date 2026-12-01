@@ -49,7 +49,8 @@ class StudioStorageTest {
                     ),
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
                     savedKeys = mapOf(7 to "local-test-key"),
-                    preferences = ChatPreferences(StudioTheme.DARK, "使用简体中文回答。", StudioAccent.OCEAN, compact = true, showSidebar = false),
+                    preferences = ChatPreferences(StudioTheme.DARK, "使用简体中文回答。", StudioAccent.OCEAN, compact = true, showSidebar = false,
+                        modelRequestMode = ModelRequestMode.NODE_JS, desktopScale = 150),
                 )
                 storage.save(changed)
                 changed
@@ -108,16 +109,22 @@ class WorkspaceMigrationTest {
                 connection.execSQL("INSERT INTO messages VALUES (9, 0, 'user', 'hello', 0)")
                 connection.execSQL("INSERT INTO providers VALUES (6, 0, 'Existing service', 'https://example.com/v1', 'test', NULL)")
                 connection.execSQL("INSERT INTO provider_models VALUES (6, 0, 'test')")
+                connection.execSQL("INSERT INTO providers VALUES (0, 1, 'OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini', NULL)")
+                connection.execSQL("INSERT INTO provider_models VALUES (0, 0, 'gpt-4o-mini')")
                 connection.execSQL("INSERT INTO studio_settings VALUES (0, 9, 6, 'SYSTEM', '')")
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
                     assertEquals(false, loaded.conversations.single().pinned)
-                    assertEquals(ProviderProtocol.OPENAI, loaded.providers.single().protocol)
+                    assertEquals(ProviderProtocol.OPENAI, loaded.providers.first { it.id == 6 }.protocol)
+                    assertEquals("test", loaded.providers.first { it.id == 6 }.model)
+                    assertEquals(listOf(DEFAULT_OPENAI_MODEL), loaded.providers.first { it.id == 0 }.models)
+                    assertEquals(DEFAULT_OPENAI_MODEL, loaded.providers.first { it.id == 0 }.model)
+                    assertEquals(ModelRequestMode.NATIVE, loaded.preferences.modelRequestMode)
                     val saved = loaded.copy(library = listOf(LibraryItem("note", LibraryKind.NOTE, "Title", "Body")))
                     storage.save(saved)
                     assertEquals(saved, upgraded.studioDao().load())

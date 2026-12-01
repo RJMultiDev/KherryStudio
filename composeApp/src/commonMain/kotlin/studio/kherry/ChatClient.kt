@@ -31,6 +31,12 @@ internal fun io.ktor.client.HttpClientConfig<*>.configureChatHttp() {
 
 internal val workspaceHttp by lazy { createHttpClient() }
 
+internal expect fun nodeModelHttp(): HttpClient
+internal expect suspend fun nodeRuntimeVersion(): String
+
+internal fun ModelRequestMode.httpClient(): HttpClient =
+    if (this == ModelRequestMode.NODE_JS && canDetachWorkspaceWindow) nodeModelHttp() else workspaceHttp
+
 internal fun apiEndpoint(value: String): Url? {
     val text = value.trim().trimEnd('/')
     if (!text.startsWith("https://", true) && !text.startsWith("http://", true)) return null
@@ -39,6 +45,12 @@ internal fun apiEndpoint(value: String): Url? {
         (it.protocol == URLProtocol.HTTPS || it.isLocalHttp()) && it.host.isNotBlank() &&
             it.user == null && it.password == null && it.parameters.isEmpty() && it.fragment.isEmpty()
     }
+}
+
+internal fun sameProviderOrigin(first: String, second: String): Boolean {
+    val left = apiEndpoint(first) ?: return false
+    val right = apiEndpoint(second) ?: return false
+    return left.protocol == right.protocol && left.host.equals(right.host, ignoreCase = true) && left.port == right.port
 }
 
 private fun Url.isLocalHttp(): Boolean {
@@ -65,8 +77,13 @@ internal suspend fun streamReply(
     key: String,
     messages: List<Message>,
     temperature: Double? = null,
+    requestMode: ModelRequestMode = ModelRequestMode.NATIVE,
     emit: suspend (String) -> Unit,
 ) {
+    if (provider.protocol == ProviderProtocol.CODEX) {
+        streamCodexReply(provider.model, messages, emit)
+        return
+    }
     val endpoint = requireNotNull(apiEndpoint(provider.endpoint)) {
         "请输入 HTTPS 或局域网 HTTP API 根地址。"
     }
@@ -75,7 +92,9 @@ internal suspend fun streamReply(
     val payload = buildJsonObject {
         put("model", provider.model.trim())
         put("stream", true)
-        temperature?.takeIf { it in 0.0..1.0 }?.let { put("temperature", it) }
+        val gpt62 = provider.protocol == ProviderProtocol.OPENAI &&
+            provider.model.trim().let { it.startsWith("gpt-6.2-astra") || it.startsWith("gpt-6.2-sol") }
+        if (!gpt62) temperature?.takeIf { it in 0.0..1.0 }?.let { put("temperature", it) }
         if (anthropic) {
             put("max_tokens", 4096)
             val system = messages.filter { it.role == "system" }.joinToString("\n\n") { it.content }
@@ -92,7 +111,7 @@ internal suspend fun streamReply(
     }
 
     val path = if (anthropic) "/messages" else "/chat/completions"
-    workspaceHttp.preparePost(endpoint.toString().trimEnd('/') + path) {
+    requestMode.httpClient().preparePost(endpoint.toString().trimEnd('/') + path) {
         contentType(ContentType.Application.Json)
         accept(ContentType.Text.EventStream)
         authorize(provider, key)
@@ -170,9 +189,14 @@ private fun JsonObject.firstChoice(): JsonObject? {
         ?: choices.firstOrNull { "index" !in it }
 }
 
-internal suspend fun fetchAvailableModels(provider: ProviderProfile, key: String): List<String> {
+internal suspend fun fetchAvailableModels(
+    provider: ProviderProfile,
+    key: String,
+    requestMode: ModelRequestMode = ModelRequestMode.NATIVE,
+): List<String> {
+    if (provider.protocol == ProviderProtocol.CODEX) return codexModels()
     val url = requireNotNull(apiEndpoint(provider.endpoint)) { "请输入有效的 API 根地址。" }
-    val response = workspaceHttp.get(url.toString().trimEnd('/') + "/models") {
+    val response = requestMode.httpClient().get(url.toString().trimEnd('/') + "/models") {
         accept(ContentType.Application.Json)
         authorize(provider, key)
     }

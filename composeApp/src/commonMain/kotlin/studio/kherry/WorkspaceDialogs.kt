@@ -26,6 +26,7 @@ internal fun WorkspaceLibrary(
     items: List<LibraryItem>,
     provider: ProviderProfile,
     apiKey: String,
+    requestMode: ModelRequestMode,
     save: (LibraryItem) -> Unit,
     remove: (LibraryItem) -> Unit,
     onInsert: (String) -> Unit,
@@ -63,7 +64,7 @@ internal fun WorkspaceLibrary(
                     val file = pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp", "wav") ?: return@launch
                     save(file.asLibraryItem(Uuid.random().toString()))
                 } else {
-                    val (name, text) = pickDocument(provider, apiKey) ?: return@launch
+                    val (name, text) = pickDocument(provider, apiKey, requestMode) ?: return@launch
                     edit(LibraryItem(Uuid.random().toString(), kind, name, text))
                 }
             } catch (cancelled: CancellationException) {
@@ -79,7 +80,7 @@ internal fun WorkspaceLibrary(
         status = null
         scope.launch {
             try {
-                val imported = pickKnowledgeFolder(provider, apiKey) ?: return@launch
+                val imported = pickKnowledgeFolder(provider, apiKey, requestMode) ?: return@launch
                 imported.files.forEach(save)
                 status = "已导入 ${imported.files.size} 份资料，跳过 ${imported.skipped} 份。每次最多读取 24 份文档。"
             } catch (cancelled: CancellationException) {
@@ -298,6 +299,7 @@ internal fun ConfirmAction(title: String, action: String, close: () -> Unit, con
 internal fun TranslationSettings(
     provider: ProviderProfile,
     apiKey: String,
+    requestMode: ModelRequestMode,
     insert: (String) -> Unit,
 ) {
     var source by remember { mutableStateOf("") }
@@ -319,7 +321,7 @@ internal fun TranslationSettings(
                 streamReply(provider, apiKey, listOf(
                     Message("system", "将用户消息翻译成$target，保留原来的排版，仅输出译文。"),
                     Message("user", prompt),
-                )) { output += it }
+                ), requestMode = requestMode) { output += it }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -389,7 +391,7 @@ internal fun TranslationSettings(
                 TextButton(enabled = !busy, onClick = {
                     scope.launch {
                         try {
-                            pickDocument(provider, apiKey)?.let { source = it.second }
+                            pickDocument(provider, apiKey, requestMode)?.let { source = it.second }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {

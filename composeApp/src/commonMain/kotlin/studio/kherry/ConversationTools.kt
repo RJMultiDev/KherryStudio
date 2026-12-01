@@ -51,14 +51,13 @@ internal fun EditTextDialog(
 @Composable
 internal fun ChatModelPicker(
     provider: ProviderProfile,
-    pick: (String) -> Unit,
+    profiles: List<ProviderProfile>,
+    pick: (Int, String) -> Unit,
     manage: () -> Unit,
     close: () -> Unit,
     openPreset: (() -> Unit)?,
 ) {
     var query by remember { mutableStateOf("") }
-    val models = remember(provider.models) { provider.models.distinct() }
-    val searchable = models.size > 4
     val modelList = rememberLazyListState()
     val filterModels: (String) -> Unit = {
         query = it
@@ -66,43 +65,61 @@ internal fun ChatModelPicker(
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("${provider.name} 模型", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text("选择模型") },
         text = {
             if (openPreset != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(provider.model, style = MaterialTheme.typography.titleSmall)
+                    Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.titleSmall)
                     Text("此对话的模型由对话预设选择。")
                     OutlinedButton(onClick = openPreset) { Text("查看对话预设") }
                 }
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (searchable) {
-                        OutlinedTextField(query, filterModels, modifier = Modifier.fillMaxWidth(),
-                            label = { Text("查找模型") }, singleLine = true,
-                            trailingIcon = if (query.isNotEmpty()) {
-                                { IconButton(onClick = { filterModels("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索") } }
-                            } else null)
+                    OutlinedTextField(
+                        query, filterModels, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("搜索供应商或模型") }, singleLine = true,
+                        leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (query.isNotEmpty()) {
+                            { IconButton(onClick = { filterModels("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索") } }
+                        } else null,
+                    )
+                    val search = query.trim()
+                    val groups = profiles.sortedByDescending { it.id == provider.id }.mapNotNull { profile ->
+                        val models = (listOf(profile.model) + profile.models).distinct().filter {
+                            it.isNotBlank() && (profile.name.contains(search, true) || it.contains(search, true))
+                        }
+                        models.takeIf { it.isNotEmpty() }?.let { profile to it }
                     }
-                    val visibleModels = models.filter { it.contains(query.trim(), ignoreCase = true) }
-                    val listHeight = if (searchable) Modifier.height(256.dp) else Modifier.heightIn(max = 256.dp)
-                    LazyColumn(Modifier.fillMaxWidth().then(listHeight), state = modelList) {
-                        if (visibleModels.isEmpty()) item { Text("没有匹配的模型", Modifier.padding(vertical = 12.dp)) }
-                        items(visibleModels, key = { it }) { model ->
-                            val isCurrentModel = model == provider.model
-                            DropdownMenuItem(
-                                modifier = Modifier.semantics { selected = isCurrentModel },
-                                text = { Text(model) },
-                                trailingIcon = if (isCurrentModel) {
-                                    { StudioGlyph(StudioIcon.CHECK, "当前模型", Modifier.size(18.dp)) }
-                                } else null,
-                                onClick = { pick(model) },
-                            )
+                    LazyColumn(Modifier.fillMaxWidth().height(296.dp), state = modelList) {
+                        if (groups.isEmpty()) item {
+                            Text("没有匹配的模型", Modifier.padding(12.dp))
+                        }
+                        groups.forEach { (profile, models) ->
+                            item(key = "provider:${profile.id}") {
+                                Text(
+                                    profile.name,
+                                    Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            items(models, key = { "${profile.id}:$it" }) { model ->
+                                val checked = profile.id == provider.id && model == provider.model
+                                DropdownMenuItem(
+                                    modifier = Modifier.semantics { selected = checked },
+                                    text = { Text(model) },
+                                    trailingIcon = if (checked) {
+                                        { StudioGlyph(StudioIcon.CHECK, "当前模型", Modifier.size(18.dp)) }
+                                    } else null,
+                                    onClick = { pick(profile.id, model) },
+                                )
+                            }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = manage) { Text("管理模型供应商") } },
+        confirmButton = { TextButton(onClick = manage) { Text("管理供应商") } },
         dismissButton = { TextButton(onClick = close) { Text("关闭") } },
     )
 }
@@ -118,6 +135,7 @@ internal fun CompareDialog(
     providers: List<ProviderProfile>,
     keys: Map<Int, String>,
     history: List<Message>,
+    requestMode: ModelRequestMode,
     adopt: (Message) -> Unit,
     close: () -> Unit,
 ) {
@@ -145,7 +163,7 @@ internal fun CompareDialog(
                             val buffer = StringBuilder()
                             try {
                                 val config = choice.provider.copy(model = choice.model)
-                                streamReply(config, keys[config.id].orEmpty(), history) {
+                                streamReply(config, keys[config.id].orEmpty(), history, requestMode = requestMode) {
                                     buffer.append(it)
                                     results[choice] = ComparisonResult(buffer.toString())
                                 }
