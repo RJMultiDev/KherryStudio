@@ -31,6 +31,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CancellationException
@@ -664,6 +665,32 @@ private fun ChatStudio(
                                             ) { StudioGlyph(StudioIcon.SEND, "发送消息") }
                                         }
                                     }
+                                    if (draftImage != null) {
+                                        val name = draftImage.name
+                                        val extensionStart = name.lastIndexOf('.').takeIf { it > 0 && name.length - it in 2..8 }
+                                            ?: name.length
+                                        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+                                            color = colors.surfaceContainer) {
+                                            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(8.dp))
+                                                Row(
+                                                    Modifier.weight(1f).semantics { contentDescription = name },
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(name.take(extensionStart), Modifier.weight(1f, fill = false),
+                                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                        style = MaterialTheme.typography.bodyMedium)
+                                                    if (extensionStart < name.length) {
+                                                        Text(name.substring(extensionStart), style = MaterialTheme.typography.bodyMedium)
+                                                    }
+                                                }
+                                                IconButton(enabled = !requesting, onClick = { active.draftImage = null }) {
+                                                    StudioGlyph(StudioIcon.CLOSE, "移除图片", Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (draftImage == null) {
                                             AssistChip(enabled = !requesting, onClick = {
@@ -672,12 +699,6 @@ private fun ChatStudio(
                                             }, label = { Text("图片") }, leadingIcon = {
                                                 StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(16.dp))
                                             })
-                                        } else {
-                                            AssistChip(
-                                                enabled = !requesting,
-                                                onClick = { active.draftImage = null },
-                                                label = { Text("移除图片 · ${draftImage.name.take(24)}", maxLines = 1) },
-                                            )
                                         }
                                         if (library.any { it.kind == LibraryKind.SOURCE }) {
                                             Box {
