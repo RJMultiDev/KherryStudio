@@ -210,6 +210,8 @@ internal fun VoiceStudioSettings(
     var fromRecording by remember { mutableStateOf(false) }
     var resultAudio by remember { mutableStateOf<MediaFile?>(null) }
     var transcript by remember { mutableStateOf("") }
+    var transcriptSource by remember { mutableStateOf("") }
+    var showTranscript by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var activity by remember { mutableStateOf<VoiceActivity?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -245,6 +247,15 @@ internal fun VoiceStudioSettings(
                 fromRecording = false
             }
         }
+    }
+
+    if (mode && showTranscript && transcript.isNotBlank()) {
+        VoiceTranscriptResult(
+            transcript, transcriptSource,
+            back = { showTranscript = false },
+            insert = { insert(transcript) },
+        )
+        return
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -317,10 +328,6 @@ internal fun VoiceStudioSettings(
                             transcribeModel, { transcribeModel = it }, Modifier.fillMaxWidth(),
                             label = { Text("转写模型 ID") }, enabled = !busy, singleLine = true,
                         )
-                        if (transcript.isNotBlank()) {
-                            SelectionContainer { Text(transcript) }
-                            TextButton(onClick = { insert(transcript) }) { Text("插入对话") }
-                        }
                     } else {
                         OutlinedTextField(
                             text, { text = it }, Modifier.fillMaxWidth().heightIn(min = readingHeight),
@@ -363,6 +370,9 @@ internal fun VoiceStudioSettings(
         ) {
             val currentActivity = activity
             if (currentActivity == null) {
+                if (mode && transcript.isNotBlank()) {
+                    TextButton(enabled = !busy && !recording, onClick = { showTranscript = true }) { Text("查看转写结果") }
+                }
                 Spacer(Modifier.weight(1f))
             } else {
                 Text(
@@ -374,7 +384,10 @@ internal fun VoiceStudioSettings(
             Button(enabled = !busy && !recording && canRun, onClick = {
                 run(if (mode) VoiceActivity.TRANSCRIBING else VoiceActivity.SYNTHESIZING) {
                     if (mode) {
-                        transcript = transcribeAudio(provider, key, transcribeModel.trim(), checkNotNull(selectedAudio))
+                        val audio = checkNotNull(selectedAudio)
+                        transcript = transcribeAudio(provider, key, transcribeModel.trim(), audio)
+                        transcriptSource = audio.name
+                        showTranscript = true
                     } else {
                         val audio = speechAudio(provider, key, speechModel.trim(), voice.trim(), text)
                         resultAudio = audio
@@ -383,6 +396,27 @@ internal fun VoiceStudioSettings(
                 }
             }) { Text(if (mode) "转写" else "生成语音") }
         }
+    }
+}
+
+@Composable
+private fun VoiceTranscriptResult(
+    text: String,
+    sourceName: String,
+    back: () -> Unit,
+    insert: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("转写结果", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = insert) { Text("插入对话") }
+        }
+        Text(sourceName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider()
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
+        }
+        TextButton(onClick = back) { Text("返回转写设置") }
     }
 }
 
