@@ -287,11 +287,10 @@ internal fun ConfirmAction(title: String, action: String, close: () -> Unit, con
 }
 
 @Composable
-internal fun TranslationDialog(
+internal fun TranslationSettings(
     provider: ProviderProfile,
     apiKey: String,
     insert: (String) -> Unit,
-    close: () -> Unit,
 ) {
     var source by remember { mutableStateOf("") }
     var language by remember { mutableStateOf("英语") }
@@ -299,77 +298,87 @@ internal fun TranslationDialog(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("文本翻译") },
-        text = {
+    fun translate() {
+        val prompt = source
+        val target = language
+        output = ""
+        error = null
+        busy = true
+        scope.launch {
+            try {
+                streamReply(provider, apiKey, listOf(
+                    Message("system", "将用户消息翻译成$target，保留原来的排版，仅输出译文。"),
+                    Message("user", prompt),
+                )) { output += it }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "翻译失败。"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            language, { language = it }, modifier = Modifier.fillMaxWidth(), label = { Text("目标语言") },
+            enabled = !busy, singleLine = true,
+        )
+        if (output.isBlank()) {
+            OutlinedTextField(
+                source, { source = it }, modifier = Modifier.fillMaxWidth().weight(1f),
+                label = { Text("原文") }, enabled = !busy,
+            )
+        } else {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(provider.name + " · " + provider.model, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    language, { language = it }, modifier = Modifier.fillMaxWidth(), label = { Text("目标语言") },
-                    enabled = !busy, singleLine = true,
-                )
                 OutlinedTextField(
                     source, { source = it }, modifier = Modifier.fillMaxWidth(), label = { Text("原文") },
-                    enabled = !busy, minLines = 3, maxLines = 8,
+                    enabled = !busy, minLines = 3, maxLines = 6,
                 )
-                TextButton(enabled = !busy, onClick = {
-                    scope.launch {
-                        try {
-                            pickDocument(provider, apiKey)?.let { source = it.second }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (e: Exception) {
-                            error = e.message ?: "导入失败。"
-                        }
-                    }
-                }) { Text("从文件载入原文") }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (output.isNotBlank()) {
-                    SelectionContainer { Text(output) }
-                    FlowRow {
-                        TextButton(onClick = { insert(output); close() }) { Text("插入对话") }
-                        TextButton(onClick = {
-                            scope.launch {
-                                try {
-                                    exportText("kherry-translation", "txt", output)
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (e: Exception) {
-                                    error = e.message ?: "导出失败。"
-                                }
+                Text("译文", style = MaterialTheme.typography.titleMedium)
+                SelectionContainer { Text(output) }
+                FlowRow {
+                    TextButton(enabled = !busy, onClick = { insert(output) }) { Text("插入对话") }
+                    TextButton(enabled = !busy, onClick = {
+                        scope.launch {
+                            try {
+                                exportText("kherry-translation", "txt", output)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "导出失败。"
                             }
-                        }) { Text("保存译文") }
-                    }
+                        }
+                    }) { Text("保存译文") }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !busy && source.isNotBlank() && language.isNotBlank(), onClick = {
-                val prompt = source
-                val target = language
-                output = ""
-                error = null
-                busy = true
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        HorizontalDivider()
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(enabled = !busy, onClick = {
                 scope.launch {
                     try {
-                        streamReply(provider, apiKey, listOf(
-                            Message("system", "将用户消息翻译成$target，保留原来的排版，仅输出译文。"),
-                            Message("user", prompt),
-                        )) { output += it }
+                        pickDocument(provider, apiKey)?.let { source = it.second }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (e: Exception) {
-                        error = e.message ?: "翻译失败。"
-                    } finally {
-                        busy = false
+                    } catch (failure: Exception) {
+                        error = failure.message ?: "导入失败。"
                     }
                 }
-            }) { Text(if (busy) "翻译中…" else "翻译") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
-    )
+            }) { Text("从文件载入原文") }
+            Button(enabled = !busy && source.isNotBlank() && language.isNotBlank(), onClick = ::translate) {
+                Text(if (busy) "翻译中…" else "翻译")
+            }
+        }
+    }
 }

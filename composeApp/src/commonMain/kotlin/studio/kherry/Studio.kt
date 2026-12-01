@@ -725,7 +725,7 @@ private fun ChatStudio(
                 val closePanel = { dialog = null }
                 val settingsTool = dialog?.takeIf {
                     settingsOpen && settingsSection == SettingsSection.TOOLS &&
-                        (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP)
+                        (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP || it == WorkspacePanel.TRANSLATE)
                 }
                 val restoreFromBackup: (SavedStudio) -> Unit = { restored ->
                     conversations.forEach { it.request?.cancel() }
@@ -756,6 +756,7 @@ private fun ChatStudio(
                     settingsSection == SettingsSection.LIBRARY && it.kind != LibraryKind.FILE
                 }
                 val settingsDetailTitle = when {
+                    settingsTool == WorkspacePanel.TRANSLATE -> "文本翻译"
                     settingsTool != null -> settingsTool.label
                     editingProvider != null -> "供应商配置"
                     editingDocument != null -> "编辑${editingDocument.kind.label}"
@@ -863,6 +864,12 @@ private fun ChatStudio(
                             SettingsSection.TOOLS -> when (settingsTool) {
                                 WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply)
                                 WorkspacePanel.BACKUP -> BackupSettings(::snapshot, restoreFromBackup)
+                                WorkspacePanel.TRANSLATE -> TranslationSettings(
+                                    provider, sessionKeys[provider.id].orEmpty(), insert = {
+                                        insertFromSettings(it)
+                                        closePanel()
+                                    },
+                                )
                                 else -> WorkspaceToolSections { dialog = it }
                             }
                         }
@@ -931,9 +938,7 @@ private fun ChatStudio(
                             if (index < 0) library.add(item) else library[index] = item
                         }, remove = { library.remove(it) }, close = closePanel,
                     )
-                    WorkspacePanel.TRANSLATE -> TranslationDialog(
-                        provider, sessionKeys[provider.id].orEmpty(), ::insertFromSettings, closePanel,
-                    )
+                    WorkspacePanel.TRANSLATE -> Unit
                     WorkspacePanel.WEB -> WebToolsDialog(
                         searchApiKey,
                         updateKey = { searchApiKey = it },
