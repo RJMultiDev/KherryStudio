@@ -965,21 +965,42 @@ private fun WorkspaceToolSections(open: (WorkspacePanel) -> Unit) {
         "内容与创作" to listOf(WorkspacePanel.TRANSLATE, WorkspacePanel.WEB, WorkspacePanel.IMAGE, WorkspacePanel.VOICE),
         "集成与数据" to listOf(WorkspacePanel.MINI_APPS, WorkspacePanel.GATEWAY, WorkspacePanel.BACKUP),
     )
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        groups.forEach { (title, tools) ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    title,
-                    Modifier.padding(start = 4.dp).semantics { heading() },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    tools.forEach { tool ->
-                        FilledTonalButton(onClick = { open(tool) }) { Text(tool.label) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = if (maxWidth >= 520.dp) 3 else 2
+        val colors = MaterialTheme.colorScheme
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            groups.forEach { (title, tools) ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        title,
+                        Modifier.padding(start = 4.dp).semantics { heading() },
+                        color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    tools.chunked(columns).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { tool ->
+                                Surface(
+                                    onClick = { open(tool) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = colors.surfaceContainerHigh,
+                                ) {
+                                    Row(
+                                        Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(tool.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                        StudioGlyph(StudioIcon.NEXT, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
             }
