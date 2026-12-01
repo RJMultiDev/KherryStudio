@@ -384,6 +384,7 @@ private fun ChatStudio(
                 val wide = maxWidth >= 720.dp
                 val centerComposer = wide && maxHeight >= 460.dp && active.messages.isEmpty()
                 val sidebar = wide && preferences.showSidebar
+                val roomForInlineTabs = wide && (maxWidth - if (sidebar) 286.dp else 24.dp) >= 700.dp
                 val edge = if (wide) 12.dp else 0.dp
                 Row(Modifier.fillMaxSize().padding(edge), horizontalArrangement = Arrangement.spacedBy(edge)) {
                     if (sidebar) {
@@ -419,6 +420,7 @@ private fun ChatStudio(
                             .background(colors.surface),
                     ) {
                         val openChats = tabs.mapNotNull { id -> conversations.firstOrNull { it.id == id } }
+                        val inlineTabs = roomForInlineTabs && openChats.size > 1
                         Row(
                             Modifier.fillMaxWidth().background(colors.surfaceContainerLow)
                                 .padding(horizontal = if (wide) 24.dp else 8.dp, vertical = 8.dp),
@@ -430,7 +432,12 @@ private fun ChatStudio(
                                     StudioGlyph(StudioIcon.CHAT, "对话列表")
                                 }
                             }
-                            if (!wide && openChats.size > 1) {
+                            if (inlineTabs) {
+                                WorkspaceTabs(
+                                    openChats, active, { it.title }, ::selectConversation, { closeTab(it.id) },
+                                    Modifier.weight(1f),
+                                )
+                            } else if (openChats.size > 1) {
                                 CompactConversationTitle(
                                     openChats, active, { it.title }, presetItem?.title,
                                     ::selectConversation, { closeTab(it.id) }, Modifier.weight(1f),
@@ -450,7 +457,12 @@ private fun ChatStudio(
                             Box {
                                 FilledTonalButton(
                                     onClick = { modelMenu = true },
-                                    modifier = Modifier.widthIn(max = if (wide) 320.dp else 132.dp),
+                                    modifier = Modifier.widthIn(max = when {
+                                        inlineTabs -> 220.dp
+                                        roomForInlineTabs -> 320.dp
+                                        wide -> 180.dp
+                                        else -> 132.dp
+                                    }),
                                     contentPadding = PaddingValues(horizontal = if (wide) 14.dp else 10.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
                                         containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
@@ -557,9 +569,6 @@ private fun ChatStudio(
 
                                 }
                             }
-                        }
-                        if (wide && openChats.size > 1) {
-                            WorkspaceTabs(openChats, active, { it.title }, ::selectConversation, { closeTab(it.id) })
                         }
                         if (saveError) {
                             TextButton(onClick = { saveAttempt++ }) { Text("保存对话失败，点此重试") }
