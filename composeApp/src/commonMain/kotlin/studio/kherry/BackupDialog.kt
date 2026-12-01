@@ -97,9 +97,25 @@ internal fun BackupSettings(snapshot: () -> SavedStudio, restore: (SavedStudio) 
         status?.let { Text(it) }
     }
     candidate?.let { incoming ->
-        ConfirmAction("用备份替换当前工作区？", "恢复备份", { candidate = null }) {
-            restore(incoming)
-            candidate = null
-        }
+        AlertDialog(
+            onDismissRequest = { candidate = null },
+            title = { Text("恢复工作区") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("当前对话、资料库和供应商配置将被备份内容替换。")
+                    Text("备份包含 ${incoming.conversations.size} 条对话、${incoming.library.size} 项资料和 ${incoming.providers.size} 个供应商。",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            dismissButton = { TextButton(onClick = { candidate = null }) { Text("取消") } },
+            confirmButton = {
+                val colors = MaterialTheme.colorScheme
+                Button(colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                    onClick = {
+                        restore(incoming)
+                        candidate = null
+                    }) { Text("替换工作区并恢复") }
+            },
+        )
     }
 }
