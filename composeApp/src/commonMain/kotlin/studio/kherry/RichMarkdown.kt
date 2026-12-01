@@ -4,21 +4,42 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownCodeBlock
 import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
-import com.mikepenz.markdown.compose.elements.highlightedCodeBlock
-import com.mikepenz.markdown.compose.elements.highlightedCodeFence
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import com.swithun.cmpmermaid.compose.MermaidDiagram
+import dev.snipme.highlights.Highlights
+import dev.snipme.highlights.model.BoldHighlight
+import dev.snipme.highlights.model.ColorHighlight
+import dev.snipme.highlights.model.SyntaxLanguage
+import dev.snipme.highlights.model.SyntaxThemes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.intellij.markdown.MarkdownTokenTypes
 import ru.wertik.orcex.core.LatexParser
 import ru.wertik.orcex.layout.MathLayoutEngine
@@ -29,7 +50,11 @@ import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
 @Composable
 internal fun RichMarkdown(text: String) {
     val components = remember {
-        markdownComponents(codeBlock = highlightedCodeBlock, codeFence = { block ->
+        markdownComponents(codeBlock = { block ->
+            MarkdownCodeBlock(block.content, block.node, block.typography.code) { code, language, style ->
+                ReadableCode(code, language, style)
+            }
+        }, codeFence = { block ->
             val language = block.node.children.firstOrNull { it.type == MarkdownTokenTypes.FENCE_LANG }
                 ?.let { block.content.substring(it.startOffset, it.endOffset).trim().substringBefore(' ').lowercase() }
             if (language in setOf("mermaid", "latex", "math")) {
@@ -43,7 +68,9 @@ internal fun RichMarkdown(text: String) {
                     }
                 }
             } else {
-                highlightedCodeFence(block)
+                MarkdownCodeFence(block.content, block.node, block.typography.code) { code, _, style ->
+                    ReadableCode(code, language, style)
+                }
             }
         })
     }
@@ -61,6 +88,58 @@ internal fun RichMarkdown(text: String) {
         blocks.forEach { block ->
             if (block.formula) DisplayMath(block.text)
             else Markdown(block.text, typography = typography, components = components)
+        }
+    }
+}
+
+@Composable
+private fun ReadableCode(code: String, language: String?, style: TextStyle) {
+    val colors = MaterialTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val plain = remember(code) { AnnotatedString(code) }
+    val highlighted by produceState(plain, code, language, dark) {
+        value = if (code.length > 16_000) plain else withContext(Dispatchers.Default) {
+            runCatching { highlightCode(code, language, dark) }.getOrDefault(plain)
+        }
+    }
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val scrollable = scroll.maxValue in 1 until Int.MAX_VALUE
+    val atEnd = scroll.value == scroll.maxValue
+    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium,
+        color = colors.surfaceContainer) {
+        Column {
+            if (scrollable || !language.isNullOrBlank()) {
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(language?.takeIf { it.isNotBlank() } ?: "代码", Modifier.weight(1f).padding(vertical = 8.dp),
+                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (scrollable) {
+                        TextButton(onClick = { scope.launch { scroll.animateScrollTo(if (atEnd) 0 else scroll.maxValue) } }) {
+                            Text(if (atEnd) "返回行首" else "查看行尾")
+                        }
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(highlighted, style = style.copy(fontFamily = FontFamily.Monospace), softWrap = false)
+            }
+        }
+    }
+}
+
+private fun highlightCode(code: String, language: String?, dark: Boolean): AnnotatedString {
+    val builder = Highlights.Builder().code(code).theme(SyntaxThemes.default(darkMode = dark))
+    language?.let { SyntaxLanguage.getByName(it) }?.let { builder.language(it) }
+    return buildAnnotatedString {
+        append(code)
+        for (highlight in builder.build().getHighlights()) {
+            val span = when (highlight) {
+                is ColorHighlight -> SpanStyle(color = Color(highlight.rgb).copy(alpha = 1f))
+                is BoldHighlight -> SpanStyle(fontWeight = FontWeight.Bold)
+            }
+            addStyle(span, highlight.location.start, highlight.location.end)
         }
     }
 }
