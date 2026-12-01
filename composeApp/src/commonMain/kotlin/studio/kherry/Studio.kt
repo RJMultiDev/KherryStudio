@@ -152,9 +152,11 @@ private fun ChatStudio(
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf<SettingsSection?>(null) }
     var providerEditor by remember { mutableStateOf<ProviderProfile?>(null) }
+    var libraryEditor by remember { mutableStateOf<LibraryItem?>(null) }
 
     fun openSettings(section: SettingsSection? = null) {
         providerEditor = null
+        libraryEditor = null
         settingsSection = section
         settingsOpen = true
     }
@@ -747,14 +749,19 @@ private fun ChatStudio(
                     closePanel()
                 }
                 val editingProvider = providerEditor?.takeIf { settingsSection == SettingsSection.PROVIDERS }
+                val editingDocument = libraryEditor?.takeIf {
+                    settingsSection == SettingsSection.LIBRARY && it.kind != LibraryKind.FILE
+                }
                 val settingsDetailTitle = when {
                     settingsTool != null -> settingsTool.label
                     editingProvider != null -> "供应商配置"
+                    editingDocument != null -> "编辑${editingDocument.kind.label}"
                     else -> null
                 }
                 val leaveSettingsDetail: (() -> Unit)? = when {
                     settingsTool != null -> closePanel
                     editingProvider != null -> ({ providerEditor = null })
+                    editingDocument != null -> ({ libraryEditor = null })
                     else -> null
                 }
                 val acceptQuickReply: (String, String) -> Unit = { prompt, reply ->
@@ -847,6 +854,8 @@ private fun ChatStudio(
                                     }
                                 },
                                 onInsert = ::insertFromSettings,
+                                editing = libraryEditor,
+                                edit = { libraryEditor = it },
                             )
                             SettingsSection.TOOLS -> when (settingsTool) {
                                 WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply)

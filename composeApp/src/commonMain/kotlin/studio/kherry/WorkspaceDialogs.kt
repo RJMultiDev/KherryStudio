@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -27,19 +28,27 @@ internal fun WorkspaceLibrary(
     save: (LibraryItem) -> Unit,
     remove: (LibraryItem) -> Unit,
     onInsert: (String) -> Unit,
+    editing: LibraryItem?,
+    edit: (LibraryItem?) -> Unit,
 ) {
     var section by remember { mutableStateOf(LibraryKind.NOTE) }
     var query by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<LibraryItem?>(null) }
     var deleting by remember { mutableStateOf<LibraryItem?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     var importsOpen by remember(section) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val toDelete = deleting
-    val editor = editing
-    val previewFile = editor?.takeIf { it.kind == LibraryKind.FILE }
+    val listState = rememberLazyListState()
+    val previewFile = editing?.takeIf { it.kind == LibraryKind.FILE }
     DisposableEffect(Unit) { onDispose { stopSpeech() } }
+    if (editing != null && previewFile == null) {
+        LibraryDocumentEditor(editing, save = {
+            save(it)
+            edit(null)
+        })
+        return
+    }
     val results = items.filter { item ->
         item.kind == section && (item.title.contains(query, true) ||
             item.collection.contains(query, true) || (item.kind != LibraryKind.FILE && item.body.contains(query, true)))
@@ -52,7 +61,7 @@ internal fun WorkspaceLibrary(
                     save(file.asLibraryItem(Uuid.random().toString()))
                 } else {
                     val (name, text) = pickDocument(provider, apiKey) ?: return@launch
-                    editing = LibraryItem(Uuid.random().toString(), kind, name, text)
+                    edit(LibraryItem(Uuid.random().toString(), kind, name, text))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -80,7 +89,7 @@ internal fun WorkspaceLibrary(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         stickyHeader {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
@@ -94,7 +103,7 @@ internal fun WorkspaceLibrary(
                     )
                     if (section != LibraryKind.FILE) {
                         FilledTonalIconButton(onClick = {
-                            editing = LibraryItem(Uuid.random().toString(), section, "", "")
+                            edit(LibraryItem(Uuid.random().toString(), section, "", ""))
                         }) { StudioGlyph(StudioIcon.ADD, "新建${section.label}") }
                     }
                     if (section != LibraryKind.PROMPT) {
@@ -162,7 +171,7 @@ internal fun WorkspaceLibrary(
                         }
                     }
                 },
-                modifier = Modifier.clickable { editing = item },
+                modifier = Modifier.clickable { edit(item) },
             )
             HorizontalDivider()
         }
@@ -175,7 +184,7 @@ internal fun WorkspaceLibrary(
     } else if (previewFile != null) {
         val file = remember(previewFile.id) { runCatching { previewFile.mediaFile() }.getOrNull() }
         AlertDialog(
-            onDismissRequest = { stopSpeech(); editing = null },
+            onDismissRequest = { stopSpeech(); edit(null) },
             title = { Text(previewFile.title) },
             text = {
                 if (file == null) Text("文件数据无法读取。")
@@ -206,48 +215,46 @@ internal fun WorkspaceLibrary(
                     }
                 }) { Text("导出") }
             },
-            dismissButton = { TextButton(onClick = { stopSpeech(); editing = null }) { Text("返回") } },
+            dismissButton = { TextButton(onClick = { stopSpeech(); edit(null) }) { Text("返回") } },
         )
-    } else if (editor != null) {
-        var draft by remember(editor.id) { mutableStateOf(editor) }
-        var preview by remember(editor.id) { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text("编辑${editor.kind.label}") },
-            text = {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(
-                        draft.title, { draft = draft.copy(title = it) },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true,
-                    )
-                    if (editor.kind == LibraryKind.SOURCE) {
-                        OutlinedTextField(
-                            draft.collection, { draft = draft.copy(collection = it) },
-                            modifier = Modifier.fillMaxWidth(), label = { Text("知识集合") }, singleLine = true,
-                            supportingText = { Text("同名集合可在对话中一起检索。") },
-                        )
-                    }
-                    if (editor.kind == LibraryKind.NOTE) {
-                        TextButton(onClick = { preview = !preview }) { Text(if (preview) "编辑正文" else "Markdown 预览") }
-                    }
-                    if (preview) {
-                        SelectionContainer { RichMarkdown(draft.body) }
-                    } else {
-                        OutlinedTextField(
-                            draft.body, { draft = draft.copy(body = it) },
-                            modifier = Modifier.fillMaxWidth(), label = { Text("正文") }, minLines = 6, maxLines = 12,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = draft.title.isNotBlank() && draft.body.isNotBlank(), onClick = {
-                    save(draft.copy(title = draft.title.trim(), collection = draft.collection.trim()))
-                    editing = null
-                }) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("取消") } },
+    }
+}
+
+@Composable
+private fun LibraryDocumentEditor(editor: LibraryItem, save: (LibraryItem) -> Unit) {
+    var draft by remember(editor.id) { mutableStateOf(editor) }
+    var preview by remember(editor.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            draft.title, { draft = draft.copy(title = it) },
+            modifier = Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true,
         )
+        if (editor.kind == LibraryKind.SOURCE) {
+            OutlinedTextField(
+                draft.collection, { draft = draft.copy(collection = it) },
+                modifier = Modifier.fillMaxWidth(), label = { Text("知识集合") }, singleLine = true,
+                supportingText = { Text("同名集合可在对话中一起检索。") },
+            )
+        }
+        if (editor.kind == LibraryKind.NOTE) {
+            TextButton(onClick = { preview = !preview }) { Text(if (preview) "编辑正文" else "Markdown 预览") }
+        }
+        if (preview) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                SelectionContainer { RichMarkdown(draft.body) }
+            }
+        } else {
+            OutlinedTextField(
+                draft.body, { draft = draft.copy(body = it) },
+                modifier = Modifier.weight(1f).fillMaxWidth(), label = { Text("正文") },
+            )
+        }
+        HorizontalDivider()
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Button(enabled = draft.title.isNotBlank() && draft.body.isNotBlank(), onClick = {
+                save(draft.copy(title = draft.title.trim(), collection = draft.collection.trim()))
+            }) { Text("保存") }
+        }
     }
 }
 
