@@ -69,24 +69,32 @@ internal fun ProviderSettings(
                     contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
                     shape = MaterialTheme.shapes.medium,
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Row(
-                            Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton,
-                                onClick = { select(profile.id) }),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(8.dp))
-                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                                Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.titleMedium)
-                                Text(profile.protocol.label, style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Row(
+                                Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = { select(profile.id) }),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(8.dp))
+                                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                    Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.titleMedium)
+                                    Text(profile.protocol.label, style = MaterialTheme.typography.labelMedium)
+                                }
                             }
-                        }
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             var modelsOpen by remember { mutableStateOf(false) }
-                            Box {
-                                TextButton(onClick = { modelsOpen = true }, modifier = Modifier.widthIn(max = 180.dp)) {
-                                    Text(profile.model, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Box(Modifier.padding(start = 36.dp)) {
+                                TextButton(
+                                    onClick = { modelsOpen = true },
+                                    contentPadding = PaddingValues(horizontal = 0.dp),
+                                ) {
+                                    Text(profile.model, Modifier.weight(1f, fill = false),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(Modifier.width(4.dp))
+                                    StudioGlyph(StudioIcon.DOWN, "选择模型", Modifier.size(14.dp))
                                 }
                                 DropdownMenu(expanded = modelsOpen, onDismissRequest = { modelsOpen = false }) {
                                     profile.models.forEach { model ->
@@ -100,9 +108,30 @@ internal fun ProviderSettings(
                                     }
                                 }
                             }
-                            TextButton(onClick = { editing = profile }) { Text("编辑") }
-                            if (profiles.size > 1) {
-                                TextButton(onClick = { deleting = profile }) { Text("删除") }
+                        }
+                        var actionsOpen by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { actionsOpen = true }) {
+                                StudioGlyph(StudioIcon.MORE, "${profile.name}供应商操作")
+                            }
+                            DropdownMenu(actionsOpen, onDismissRequest = { actionsOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("编辑") },
+                                    onClick = {
+                                        actionsOpen = false
+                                        editing = profile
+                                    },
+                                )
+                                if (profiles.size > 1) {
+                                    DropdownMenuItem(
+                                        text = { Text("删除") },
+                                        colors = MenuDefaults.itemColors(textColor = colors.error),
+                                        onClick = {
+                                            actionsOpen = false
+                                            deleting = profile
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
