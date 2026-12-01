@@ -1146,6 +1146,9 @@ private fun ConversationList(
         OutlinedTextField(
             query, { query = it }, modifier = Modifier.fillMaxWidth(),
             leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
+            trailingIcon = if (query.isNotEmpty()) {
+                { IconButton(onClick = { query = "" }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索", Modifier.size(18.dp)) } }
+            } else null,
             placeholder = { Text("搜索对话") }, singleLine = true,
             shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outline),
