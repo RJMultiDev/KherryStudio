@@ -41,13 +41,15 @@ internal fun WorkspaceLibrary(
     val scope = rememberCoroutineScope()
     val toDelete = deleting
     val listState = rememberLazyListState()
-    val previewFile = editing?.takeIf { it.kind == LibraryKind.FILE }
-    DisposableEffect(Unit) { onDispose { stopSpeech() } }
-    if (editing != null && previewFile == null) {
-        LibraryDocumentEditor(editing, save = {
-            save(it)
-            edit(null)
-        })
+    if (editing != null) {
+        if (editing.kind == LibraryKind.FILE) {
+            LibraryFilePreview(editing)
+        } else {
+            LibraryDocumentEditor(editing, save = {
+                save(it)
+                edit(null)
+            })
+        }
         return
     }
     val results = items.filter { item ->
@@ -182,42 +184,48 @@ internal fun WorkspaceLibrary(
             remove(toDelete)
             deleting = null
         }
-    } else if (previewFile != null) {
-        val file = remember(previewFile.id) { runCatching { previewFile.mediaFile() }.getOrNull() }
-        AlertDialog(
-            onDismissRequest = { stopSpeech(); edit(null) },
-            title = { Text(previewFile.title) },
-            text = {
-                if (file == null) Text("文件数据无法读取。")
-                else Column {
-                    if (file.name.endsWith(".wav")) {
-                        TextButton(onClick = {
+    }
+}
+
+@Composable
+private fun LibraryFilePreview(item: LibraryItem) {
+    val file = remember(item) { runCatching { item.mediaFile() }.getOrNull() }
+    var error by remember(item.id) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(item.id) { onDispose { stopSpeech() } }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(item.title, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            when {
+                file == null -> Text("文件数据无法读取。")
+                file.name.endsWith(".wav", ignoreCase = true) -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = {
                             try {
                                 playSpeech(file.bytes)
-                            } catch (error: Exception) {
-                                status = error.message ?: "无法播放音频。"
+                            } catch (failure: Exception) {
+                                error = failure.message ?: "无法播放音频。"
                             }
                         }) { Text("播放") }
-                        TextButton(onClick = ::stopSpeech) { Text("停止") }
-                    } else ImagePreview(file.bytes)
-                    status?.let { Text(it) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = file != null, onClick = {
-                    scope.launch {
-                        try {
-                            exportMedia(checkNotNull(file))
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            status = error.message ?: "无法导出文件。"
-                        }
+                        OutlinedButton(onClick = ::stopSpeech) { Text("停止") }
                     }
-                }) { Text("导出") }
-            },
-            dismissButton = { TextButton(onClick = { stopSpeech(); edit(null) }) { Text("返回") } },
-        )
+                }
+                else -> ImagePreview(file.bytes)
+            }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        FilledTonalButton(modifier = Modifier.align(Alignment.End), enabled = file != null, onClick = {
+            scope.launch {
+                try {
+                    exportMedia(checkNotNull(file))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: "无法导出文件。"
+                }
+            }
+        }) { Text("导出") }
     }
 }
 

@@ -778,13 +778,12 @@ private fun ChatStudio(
                     closePanel()
                 }
                 val editingProvider = providerEditor?.takeIf { settingsSection == SettingsSection.PROVIDERS }
-                val editingDocument = libraryEditor?.takeIf {
-                    settingsSection == SettingsSection.LIBRARY && it.kind != LibraryKind.FILE
-                }
+                val editingDocument = libraryEditor?.takeIf { settingsSection == SettingsSection.LIBRARY }
                 val settingsDetailTitle = when {
                     settingsTool == WorkspacePanel.TRANSLATE -> "文本翻译"
                     settingsTool != null -> settingsTool.label
                     editingProvider != null -> "供应商配置"
+                    editingDocument?.kind == LibraryKind.FILE -> "文件预览"
                     editingDocument != null -> "编辑${editingDocument.kind.label}"
                     else -> null
                 }
