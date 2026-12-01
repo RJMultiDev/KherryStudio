@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -28,6 +29,7 @@ internal fun ImageStudioSettings(
     val prompt = if (editing) editPrompt else generationPrompt
     var source by remember { mutableStateOf<MediaFile?>(null) }
     var result by remember { mutableStateOf<MediaFile?>(null) }
+    var showResult by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -45,6 +47,26 @@ internal fun ImageStudioSettings(
                 busy = false
             }
         }
+    }
+    val generated = result
+    if (showResult && generated != null) {
+        GeneratedImageResult(
+            generated,
+            busy = busy,
+            status = status,
+            createAgain = { showResult = false },
+            export = { run { exportMedia(generated) } },
+            edit = {
+                source = generated
+                editing = true
+                showResult = false
+            },
+            store = {
+                store(generated)
+                status = "已存入文件库。"
+            },
+        )
+        return
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(provider.name, style = MaterialTheme.typography.bodySmall)
@@ -92,33 +114,65 @@ internal fun ImageStudioSettings(
                     )
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     status?.let { Text(it) }
-                    result?.let { generated ->
-                        ImagePreview(generated.bytes)
-                        FlowRow {
-                            TextButton(enabled = !busy, onClick = { run { exportMedia(generated) } }) { Text("下载图片") }
-                            TextButton(enabled = !busy, onClick = {
-                                source = generated
-                                editing = true
-                            }) { Text("继续编辑") }
-                            TextButton(enabled = !busy, onClick = {
-                                store(generated)
-                                status = "已存入文件库。"
-                            }) { Text("存入文件库") }
-                        }
-                    }
                 }
             }
         }
         HorizontalDivider()
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (generated != null) {
+                TextButton(enabled = !busy, onClick = { showResult = true }) { Text("查看上次结果") }
+            }
+            Spacer(Modifier.weight(1f))
             Button(
                 enabled = !busy && model.isNotBlank() && prompt.isNotBlank() && (!editing || source != null),
                 onClick = {
                     val imageToEdit = if (editing) source else null
-                    run { result = generateImage(provider, key, model.trim(), prompt.trim(), imageToEdit) }
+                    run {
+                        result = generateImage(provider, key, model.trim(), prompt.trim(), imageToEdit)
+                        showResult = true
+                    }
                 },
             ) { Text(if (editing) "编辑图片" else "生成图片") }
         }
+    }
+}
+
+@Composable
+private fun GeneratedImageResult(
+    file: MediaFile,
+    busy: Boolean,
+    status: String?,
+    createAgain: () -> Unit,
+    export: () -> Unit,
+    edit: () -> Unit,
+    store: () -> Unit,
+) {
+    val bitmap = remember(file.bytes) { runCatching { decodeMediaImage(file.bytes) }.getOrNull() }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("图像结果", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            TextButton(enabled = !busy, onClick = createAgain) { Text("返回创作") }
+        }
+        if (bitmap != null) {
+            BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val ratio = bitmap.width.toFloat() / bitmap.height
+                val width = minOf(maxWidth, maxHeight * ratio, 720.dp)
+                if (width > 0.dp) {
+                    Image(
+                        bitmap, "生成图片",
+                        modifier = Modifier.width(width).aspectRatio(ratio),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+        } else Text("无法预览此图片。")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(enabled = !busy, onClick = export, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("下载图片") }
+            TextButton(enabled = !busy, onClick = edit, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("继续编辑") }
+            TextButton(enabled = !busy, onClick = store, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("存入文件库") }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        status?.let { Text(it) }
     }
 }
 
