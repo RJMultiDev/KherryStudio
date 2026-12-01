@@ -349,7 +349,21 @@ private fun PreferenceChip(
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        leadingIcon = icon,
+        leadingIcon = if (selected || icon != null) {
+            {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selected) {
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
+                            StudioGlyph(StudioIcon.CHECK, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    icon?.invoke()
+                }
+            }
+        } else null,
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
