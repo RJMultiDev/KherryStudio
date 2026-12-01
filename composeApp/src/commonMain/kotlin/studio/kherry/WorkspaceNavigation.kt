@@ -172,6 +172,7 @@ internal fun MiniAppsDialog(
         }
         draft != null -> {
             val address = if (draft.isLocalMiniApp) null else publicWebUrl(draft.body)
+            val invalidAddress = !draft.isLocalMiniApp && draft.body.isNotBlank() && address == null
             AlertDialog(
                 onDismissRequest = { editing = null },
                 title = { Text("编辑网页应用") },
@@ -182,7 +183,10 @@ internal fun MiniAppsDialog(
                         if (!draft.isLocalMiniApp) {
                             OutlinedTextField(draft.body, { editing = draft.copy(body = it) },
                                 Modifier.fillMaxWidth(), label = { Text("HTTPS 地址") }, singleLine = true,
-                                isError = draft.body.isNotBlank() && address == null)
+                                isError = invalidAddress,
+                                supportingText = if (invalidAddress) {
+                                    { Text("请输入有效的 HTTPS 网址（以 https:// 开头）。") }
+                                } else null)
                         } else {
                             Text("单文件 HTML 应用。外部资源受浏览器的页面策略限制。")
                         }
