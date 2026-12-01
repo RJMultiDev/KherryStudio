@@ -198,10 +198,6 @@ internal fun ProviderEditor(
                 }
             }
             OutlinedTextField(
-                draft.model, { draft = draft.copy(model = it) },
-                modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
-            )
-            OutlinedTextField(
                 key, { key = it },
                 enabled = !fetching,
                 modifier = Modifier.fillMaxWidth(), label = { Text("API Key") }, singleLine = true,
@@ -215,6 +211,10 @@ internal fun ProviderEditor(
                 }
             }
             OutlinedTextField(
+                draft.model, { draft = draft.copy(model = it) },
+                modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
+            )
+            OutlinedTextField(
                 available, { available = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("可用模型，每行一个 ID") },
                 minLines = 2, maxLines = 4, enabled = !fetching,
@@ -224,7 +224,7 @@ internal fun ProviderEditor(
         fetchStatus?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedButton(
@@ -251,7 +251,6 @@ internal fun ProviderEditor(
                     }
                 },
             ) { Text(if (fetching) "连接中…" else "测试连接并获取模型") }
-            Spacer(Modifier.weight(1f))
             Button(
                 enabled = !fetching && draft.name.isNotBlank() && validEndpoint && draft.model.isNotBlank(),
                 onClick = {
