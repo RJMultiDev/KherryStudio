@@ -715,15 +715,33 @@ private fun ChatStudio(
                         confirmButton = { TextButton(onClick = { workspaceError = null }) { Text("关闭") } },
                     )
                 }
+                val closePanel = { dialog = null }
+                val quickInSettings = settingsOpen && settingsSection == SettingsSection.TOOLS && dialog == WorkspacePanel.QUICK
+                val acceptQuickReply: (String, String) -> Unit = { prompt, reply ->
+                    openConversation(prompt.take(32), listOf(
+                        Message("user", prompt),
+                        Message("assistant", reply, modelLabel = "${provider.name} · ${provider.model}"),
+                    ))
+                    settingsOpen = false
+                    closePanel()
+                }
                 if (settingsOpen) {
                     var confirmDiscard by remember { mutableStateOf(false) }
                     WorkspaceSettingsDialog(
                         section = settingsSection,
                         compact = maxWidth < 690.dp,
-                        select = { settingsSection = it },
-                        close = {
-                            if (settingsDraft == preferences) settingsOpen = false else confirmDiscard = true
+                        select = {
+                            if (quickInSettings) closePanel()
+                            settingsSection = it
                         },
+                        close = {
+                            if (settingsDraft == preferences) {
+                                if (quickInSettings) closePanel()
+                                settingsOpen = false
+                            } else confirmDiscard = true
+                        },
+                        detailTitle = if (quickInSettings) WorkspacePanel.QUICK.label else null,
+                        leaveDetail = if (quickInSettings) closePanel else null,
                     ) { section ->
                         when (section) {
                             SettingsSection.APPEARANCE -> StudioPreferences(
@@ -784,7 +802,9 @@ private fun ChatStudio(
                                 },
                                 onInsert = ::insertFromSettings,
                             )
-                            SettingsSection.TOOLS -> WorkspaceToolSections { dialog = it }
+                            SettingsSection.TOOLS -> if (quickInSettings) {
+                                QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply)
+                            } else WorkspaceToolSections { dialog = it }
                         }
                     }
                     if (confirmDiscard) {
@@ -794,23 +814,16 @@ private fun ChatStudio(
                             close = { confirmDiscard = false },
                             confirm = {
                                 settingsDraft = preferences
+                                if (quickInSettings) closePanel()
                                 settingsOpen = false
                             },
                         )
                     }
                 }
-                val closePanel = { dialog = null }
                 when (dialog) {
-                    WorkspacePanel.QUICK -> QuickChatDialog(
-                        provider, sessionKeys[provider.id].orEmpty(), accept = { prompt, reply ->
-                            openConversation(prompt.take(32), listOf(
-                                Message("user", prompt),
-                                Message("assistant", reply, modelLabel = "${provider.name} · ${provider.model}"),
-                            ))
-                            settingsOpen = false
-                            closePanel()
-                        }, close = closePanel,
-                    )
+                    WorkspacePanel.QUICK -> if (!quickInSettings) {
+                        QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), acceptQuickReply, closePanel)
+                    }
                     WorkspacePanel.GATEWAY -> GatewayDialog(gateway, gatewayBusy, gatewayError, ::toggleGateway, closePanel)
                     WorkspacePanel.MINI_APPS -> MiniAppsDialog(
                         library.filter { it.kind == LibraryKind.MINI_APP }, save = { app ->

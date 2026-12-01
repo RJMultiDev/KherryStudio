@@ -30,11 +30,13 @@ internal fun WorkspaceSettingsDialog(
     compact: Boolean,
     select: (SettingsSection?) -> Unit,
     close: () -> Unit,
+    detailTitle: String? = null,
+    leaveDetail: (() -> Unit)? = null,
     content: @Composable (SettingsSection) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val page = section ?: if (compact) null else SettingsSection.APPEARANCE
-    val back: (() -> Unit)? = if (compact && page != null) ({ select(null) }) else null
+    val back: (() -> Unit)? = leaveDetail ?: if (compact && page != null) ({ select(null) }) else null
     val indexOnly = compact && page == null
     val currentContent by rememberUpdatedState(content)
     val body = remember {
@@ -56,7 +58,7 @@ internal fun WorkspaceSettingsDialog(
             ) {
                 if (compact) {
                     Column(Modifier.fillMaxWidth().then(if (indexOnly) Modifier.wrapContentHeight() else Modifier.fillMaxHeight())) {
-                        SettingsHeader(page, back, close, Modifier.padding(start = 12.dp, end = 8.dp))
+                        SettingsHeader(page, detailTitle, back, close, Modifier.padding(start = 12.dp, end = 8.dp))
                         HorizontalDivider(color = colors.outlineVariant)
                         if (page == null) {
                             SettingsIndex(select, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 20.dp))
@@ -83,7 +85,7 @@ internal fun WorkspaceSettingsDialog(
                             }
                         }
                         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                            SettingsHeader(selected, back = null, close = close)
+                            SettingsHeader(selected, detailTitle, back = leaveDetail, close = close)
                             val contentWidth = if (selected == SettingsSection.APPEARANCE) {
                                 Modifier.widthIn(max = 570.dp).fillMaxWidth()
                             } else Modifier.fillMaxWidth()
@@ -100,6 +102,7 @@ internal fun WorkspaceSettingsDialog(
 @Composable
 private fun SettingsHeader(
     page: SettingsSection?,
+    detailTitle: String?,
     back: (() -> Unit)?,
     close: () -> Unit,
     modifier: Modifier = Modifier,
@@ -111,7 +114,7 @@ private fun SettingsHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (back != null) {
-            IconButton(onClick = back) { StudioGlyph(StudioIcon.BACK, "返回设置目录") }
+            IconButton(onClick = back) { StudioGlyph(StudioIcon.BACK, if (detailTitle == null) "返回设置目录" else "返回${page?.title.orEmpty()}") }
         } else if (page != null) {
             Surface(
                 modifier = Modifier.size(42.dp),
@@ -123,7 +126,7 @@ private fun SettingsHeader(
             }
         }
         Text(
-            page?.title ?: "设置",
+            detailTitle ?: page?.title ?: "设置",
             Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
         )
