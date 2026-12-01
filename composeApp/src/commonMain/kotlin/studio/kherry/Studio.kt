@@ -725,7 +725,8 @@ private fun ChatStudio(
                 val closePanel = { dialog = null }
                 val settingsTool = dialog?.takeIf {
                     settingsOpen && settingsSection == SettingsSection.TOOLS &&
-                        (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP || it == WorkspacePanel.TRANSLATE)
+                        (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP ||
+                            it == WorkspacePanel.TRANSLATE || it == WorkspacePanel.WEB)
                 }
                 val restoreFromBackup: (SavedStudio) -> Unit = { restored ->
                     conversations.forEach { it.request?.cancel() }
@@ -870,6 +871,18 @@ private fun ChatStudio(
                                         closePanel()
                                     },
                                 )
+                                WorkspacePanel.WEB -> WebToolsSettings(
+                                    searchApiKey,
+                                    updateKey = { searchApiKey = it },
+                                    saveSource = { page ->
+                                        library.add(LibraryItem(Uuid.random().toString(), LibraryKind.SOURCE, page.title,
+                                            "${page.url}\n\n${page.summary}"))
+                                    },
+                                    insert = {
+                                        insertFromSettings(it)
+                                        closePanel()
+                                    },
+                                )
                                 else -> WorkspaceToolSections { dialog = it }
                             }
                         }
@@ -939,16 +952,7 @@ private fun ChatStudio(
                         }, remove = { library.remove(it) }, close = closePanel,
                     )
                     WorkspacePanel.TRANSLATE -> Unit
-                    WorkspacePanel.WEB -> WebToolsDialog(
-                        searchApiKey,
-                        updateKey = { searchApiKey = it },
-                        saveSource = { page ->
-                            library.add(LibraryItem(Uuid.random().toString(), LibraryKind.SOURCE, page.title,
-                                "${page.url}\n\n${page.summary}"))
-                        },
-                        insert = ::insertFromSettings,
-                        close = closePanel,
-                    )
+                    WorkspacePanel.WEB -> Unit
                     WorkspacePanel.IMAGE -> ImageStudioDialog(
                         provider, sessionKeys[provider.id].orEmpty(),
                         store = { library.add(it.asLibraryItem(Uuid.random().toString())) }, closePanel,
