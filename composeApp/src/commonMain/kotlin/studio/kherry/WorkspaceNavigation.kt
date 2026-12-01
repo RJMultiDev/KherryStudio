@@ -2,6 +2,8 @@ package studio.kherry
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -39,34 +41,45 @@ internal fun <T> WorkspaceTabs(
     close: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tabs.forEach { tab ->
-            key(tab) {
-                val isActive = active == tab
-                val colors = MaterialTheme.colorScheme
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = if (isActive) colors.primaryContainer else colors.surfaceContainer,
-                    contentColor = if (isActive) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = { pick(tab) },
-                            modifier = Modifier.semantics {
-                                role = Role.Tab
-                                selected = isActive
-                            },
-                            colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
-                        ) {
-                            Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 140.dp))
+    BoxWithConstraints(modifier) {
+        val viewportWidth = maxWidth
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                key(tab) {
+                    val isActive = active == tab
+                    val colors = MaterialTheme.colorScheme
+                    val requester = remember { BringIntoViewRequester() }
+                    LaunchedEffect(isActive, viewportWidth) {
+                        if (isActive) {
+                            withFrameNanos { }
+                            requester.bringIntoView()
                         }
-                        IconButton(onClick = { close(tab) }) {
-                            StudioGlyph(StudioIcon.CLOSE, "关闭标签页 ${title(tab)}", Modifier.size(16.dp))
+                    }
+                    Surface(
+                        modifier = Modifier.bringIntoViewRequester(requester),
+                        shape = MaterialTheme.shapes.large,
+                        color = if (isActive) colors.primaryContainer else colors.surfaceContainer,
+                        contentColor = if (isActive) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = { pick(tab) },
+                                modifier = Modifier.semantics {
+                                    role = Role.Tab
+                                    selected = isActive
+                                },
+                                colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
+                            ) {
+                                Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 140.dp))
+                            }
+                            IconButton(onClick = { close(tab) }) {
+                                StudioGlyph(StudioIcon.CLOSE, "关闭标签页 ${title(tab)}", Modifier.size(16.dp))
+                            }
                         }
                     }
                 }
