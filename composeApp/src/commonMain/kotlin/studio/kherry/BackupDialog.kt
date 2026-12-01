@@ -1,5 +1,6 @@
 package studio.kherry
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -71,19 +72,26 @@ internal fun BackupSettings(snapshot: () -> SavedStudio, restore: (SavedStudio) 
             password, { password = it }, modifier = Modifier.fillMaxWidth(), label = { Text("密码") },
             singleLine = true, visualTransformation = PasswordVisualTransformation(), enabled = !busy,
         )
-        FlowRow {
-            TextButton(enabled = !busy && url.isNotBlank(), onClick = {
-                run {
-                    putWebDavBackup(url, username, password, encodeBackup(snapshot()))
-                    "已写入 WebDAV。"
-                }
-            }) { Text("上传并覆盖远端文件") }
-            TextButton(enabled = !busy && url.isNotBlank(), onClick = {
+        val canUseWebDav = !busy && url.isNotBlank()
+        val colors = MaterialTheme.colorScheme
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(enabled = canUseWebDav, onClick = {
                 run {
                     candidate = decodeBackup(getWebDavBackup(url, username, password))
                     null
                 }
             }) { Text("下载备份") }
+            OutlinedButton(
+                enabled = canUseWebDav,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
+                border = BorderStroke(1.dp, if (canUseWebDav) colors.error else colors.outlineVariant),
+                onClick = {
+                    run {
+                        putWebDavBackup(url, username, password, encodeBackup(snapshot()))
+                        "已写入 WebDAV。"
+                    }
+                },
+            ) { Text("上传并覆盖远端文件") }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         status?.let { Text(it) }
