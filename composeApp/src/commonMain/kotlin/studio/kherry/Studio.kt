@@ -1208,19 +1208,21 @@ private fun MessageList(
             val sent = message.role == "user"
             Column(Modifier.fillMaxWidth(), horizontalAlignment = if (sent) Alignment.End else Alignment.Start) {
                 val colors = MaterialTheme.colorScheme
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        when {
-                            sent -> "你"
-                            message.incomplete -> "${message.modelLabel ?: "助手"} · 未完成"
-                            else -> message.modelLabel ?: "助手"
-                        },
-                        modifier = Modifier.widthIn(max = 240.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(if (sent) "你" else "助手", style = MaterialTheme.typography.titleSmall)
+                    if (!sent) {
+                        val source = listOfNotNull(message.modelLabel, "未完成".takeIf { message.incomplete }).joinToString(" · ")
+                        if (source.isNotBlank()) {
+                            Text(
+                                source, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                     var actions by remember { mutableStateOf(false) }
                     Box {
                         IconButton(onClick = { actions = true }) {
