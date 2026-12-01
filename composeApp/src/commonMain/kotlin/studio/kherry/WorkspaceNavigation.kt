@@ -75,6 +75,62 @@ internal fun <T> WorkspaceTabs(
 }
 
 @Composable
+internal fun <T> CompactConversationTitle(
+    tabs: List<T>,
+    active: T,
+    title: (T) -> String,
+    subtitle: String?,
+    pick: (T) -> Unit,
+    close: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember(active) { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box(modifier) {
+        TextButton(
+            onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title(active), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                subtitle?.let {
+                    Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            StudioGlyph(StudioIcon.DOWN, "切换打开的对话", Modifier.size(16.dp))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(min = 220.dp, max = 330.dp)) {
+            tabs.forEach { tab ->
+                val selectedTab = active == tab
+                DropdownMenuItem(
+                    modifier = Modifier.semantics { selected = selectedTab },
+                    text = { Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    leadingIcon = {
+                        if (selectedTab) StudioGlyph(StudioIcon.CHECK, modifier = Modifier.size(18.dp))
+                        else Spacer(Modifier.size(18.dp))
+                    },
+                    trailingIcon = if (tabs.size > 1) {
+                        {
+                            IconButton(onClick = {
+                                if (selectedTab) expanded = false
+                                close(tab)
+                            }) { StudioGlyph(StudioIcon.CLOSE, "关闭标签页 ${title(tab)}", Modifier.size(16.dp)) }
+                        }
+                    } else null,
+                    onClick = {
+                        expanded = false
+                        pick(tab)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun MiniAppsDialog(
     entries: List<LibraryItem>,
     save: (LibraryItem) -> Unit,

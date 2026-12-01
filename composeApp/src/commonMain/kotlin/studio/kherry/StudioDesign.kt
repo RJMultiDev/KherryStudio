@@ -88,7 +88,7 @@ private val StudioTypography = Typography().let {
     )
 }
 
-internal enum class StudioIcon { MARK, CHAT, ADD, SEARCH, LIBRARY, TOOLS, MODELS, SETTINGS, MORE, SEND, STOP, IMAGE, CLOSE, BACK, NEXT }
+internal enum class StudioIcon { MARK, CHAT, ADD, SEARCH, LIBRARY, TOOLS, MODELS, SETTINGS, MORE, SEND, STOP, IMAGE, CLOSE, BACK, NEXT, DOWN, CHECK }
 
 @Composable
 internal fun StudioGlyph(glyph: StudioIcon, description: String? = null, modifier: Modifier = Modifier) {
@@ -142,6 +142,8 @@ internal fun StudioGlyph(glyph: StudioIcon, description: String? = null, modifie
             }
             StudioIcon.BACK -> line(14 to 5, 7 to 12, 14 to 19)
             StudioIcon.NEXT -> line(10 to 5, 17 to 12, 10 to 19)
+            StudioIcon.DOWN -> line(5 to 9, 12 to 16, 19 to 9)
+            StudioIcon.CHECK -> line(5 to 12, 10 to 17, 20 to 7)
             StudioIcon.CLOSE -> { line(6 to 6, 18 to 18); line(6 to 18, 18 to 6) }
         }
     }

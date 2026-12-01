@@ -417,6 +417,7 @@ private fun ChatStudio(
                             .clip(if (wide) MaterialTheme.shapes.extraLarge else RoundedCornerShape(0.dp))
                             .background(colors.surface),
                     ) {
+                        val openChats = tabs.mapNotNull { id -> conversations.firstOrNull { it.id == id } }
                         Row(
                             Modifier.fillMaxWidth().background(colors.surfaceContainerLow)
                                 .padding(horizontal = if (wide) 24.dp else 8.dp, vertical = 8.dp),
@@ -428,14 +429,21 @@ private fun ChatStudio(
                                     StudioGlyph(StudioIcon.CHAT, "对话列表")
                                 }
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    active.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                            if (!wide && openChats.size > 1) {
+                                CompactConversationTitle(
+                                    openChats, active, { it.title }, presetItem?.title,
+                                    ::selectConversation, { closeTab(it.id) }, Modifier.weight(1f),
                                 )
-                                presetItem?.let {
-                                    Text(it.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            } else {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        active.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                                    )
+                                    presetItem?.let {
+                                        Text(it.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    }
                                 }
                             }
                             Box {
@@ -549,8 +557,7 @@ private fun ChatStudio(
                                 }
                             }
                         }
-                        if (tabs.size > 1) {
-                            val openChats = tabs.mapNotNull { id -> conversations.firstOrNull { it.id == id } }
+                        if (wide && openChats.size > 1) {
                             WorkspaceTabs(openChats, active, { it.title }, ::selectConversation, { closeTab(it.id) })
                         }
                         if (saveError) {
