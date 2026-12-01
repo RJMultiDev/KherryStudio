@@ -35,6 +35,7 @@ internal fun WorkspaceSettingsDialog(
     val colors = MaterialTheme.colorScheme
     val page = section ?: if (compact) null else SettingsSection.APPEARANCE
     val back: (() -> Unit)? = if (compact && page != null) ({ select(null) }) else null
+    val indexOnly = compact && page == null
     val currentContent by rememberUpdatedState(content)
     val body = remember {
         movableContentOf<SettingsSection> { visible -> key(visible) { currentContent(visible) } }
@@ -48,16 +49,17 @@ internal fun WorkspaceSettingsDialog(
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                Modifier.widthIn(max = 920.dp).heightIn(max = 690.dp).fillMaxSize(),
+                Modifier.widthIn(max = 920.dp).fillMaxWidth().heightIn(max = 690.dp)
+                    .then(if (indexOnly) Modifier.wrapContentHeight() else Modifier.fillMaxHeight()),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = colors.surface,
             ) {
                 if (compact) {
-                    Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxWidth().then(if (indexOnly) Modifier.wrapContentHeight() else Modifier.fillMaxHeight())) {
                         SettingsHeader(page, back, close, Modifier.padding(start = 12.dp, end = 8.dp))
                         HorizontalDivider(color = colors.outlineVariant)
                         if (page == null) {
-                            SettingsIndex(select, Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp))
+                            SettingsIndex(select, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 20.dp))
                         } else {
                             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 body(page)
@@ -82,8 +84,11 @@ internal fun WorkspaceSettingsDialog(
                         }
                         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)) {
                             SettingsHeader(selected, back = null, close = close)
-                            HorizontalDivider(Modifier.padding(top = 8.dp, bottom = 16.dp), color = colors.outlineVariant)
-                            Box(Modifier.weight(1f).fillMaxWidth()) { body(selected) }
+                            val contentWidth = if (selected == SettingsSection.APPEARANCE) {
+                                Modifier.widthIn(max = 570.dp).fillMaxWidth()
+                            } else Modifier.fillMaxWidth()
+                            HorizontalDivider(contentWidth.padding(top = 8.dp, bottom = 16.dp), color = colors.outlineVariant)
+                            Box(Modifier.weight(1f).then(contentWidth)) { body(selected) }
                         }
                     }
                 }

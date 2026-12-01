@@ -289,7 +289,7 @@ internal fun StudioPreferences(
                 }
                 HorizontalDivider()
                 PreferenceGroup("布局") {
-                    Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth()) {
                         PreferenceToggle("宽窗口显示侧边栏", draft.showSidebar) { update(draft.copy(showSidebar = it)) }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         PreferenceToggle("紧凑聊天布局", draft.compact) { update(draft.copy(compact = it)) }

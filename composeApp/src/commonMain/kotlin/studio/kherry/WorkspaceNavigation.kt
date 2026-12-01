@@ -86,20 +86,20 @@ internal fun <T> CompactConversationTitle(
 ) {
     var expanded by remember(active) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    Box(modifier) {
+    Box(modifier, contentAlignment = Alignment.CenterStart) {
         TextButton(
             onClick = { expanded = true },
-            modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
             colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f, fill = false)) {
                 Text(title(active), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                 subtitle?.let {
                     Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            Spacer(Modifier.width(6.dp))
             StudioGlyph(StudioIcon.DOWN, "切换打开的对话", Modifier.size(16.dp))
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(min = 220.dp, max = 330.dp)) {
