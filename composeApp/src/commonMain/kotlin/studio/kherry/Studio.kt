@@ -726,7 +726,7 @@ private fun ChatStudio(
                 val settingsTool = dialog?.takeIf {
                     settingsOpen && settingsSection == SettingsSection.TOOLS &&
                         (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP ||
-                            it == WorkspacePanel.TRANSLATE || it == WorkspacePanel.WEB)
+                            it == WorkspacePanel.TRANSLATE || it == WorkspacePanel.WEB || it == WorkspacePanel.IMAGE)
                 }
                 val restoreFromBackup: (SavedStudio) -> Unit = { restored ->
                     conversations.forEach { it.request?.cancel() }
@@ -883,6 +883,10 @@ private fun ChatStudio(
                                         closePanel()
                                     },
                                 )
+                                WorkspacePanel.IMAGE -> ImageStudioSettings(
+                                    provider, sessionKeys[provider.id].orEmpty(),
+                                    store = { library.add(it.asLibraryItem(Uuid.random().toString())) },
+                                )
                                 else -> WorkspaceToolSections { dialog = it }
                             }
                         }
@@ -953,10 +957,7 @@ private fun ChatStudio(
                     )
                     WorkspacePanel.TRANSLATE -> Unit
                     WorkspacePanel.WEB -> Unit
-                    WorkspacePanel.IMAGE -> ImageStudioDialog(
-                        provider, sessionKeys[provider.id].orEmpty(),
-                        store = { library.add(it.asLibraryItem(Uuid.random().toString())) }, closePanel,
-                    )
+                    WorkspacePanel.IMAGE -> Unit
                     WorkspacePanel.VOICE -> {
                         val lastReply = remember(active.id) {
                             active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty()

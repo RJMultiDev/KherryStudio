@@ -7,21 +7,25 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ImageStudioDialog(
+internal fun ImageStudioSettings(
     provider: ProviderProfile,
     key: String,
     store: (MediaFile) -> Unit,
-    close: () -> Unit,
 ) {
     var model by remember { mutableStateOf("gpt-image-1") }
-    var prompt by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var generationPrompt by remember { mutableStateOf("") }
+    var editPrompt by remember { mutableStateOf("") }
+    val prompt = if (editing) editPrompt else generationPrompt
     var source by remember { mutableStateOf<MediaFile?>(null) }
     var result by remember { mutableStateOf<MediaFile?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -42,48 +46,80 @@ internal fun ImageStudioDialog(
             }
         }
     }
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("图像创作") },
-        text = {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Text(provider.name, style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    model, { model = it }, Modifier.fillMaxWidth(), label = { Text("图像模型 ID") },
-                    singleLine = true, enabled = !busy,
-                )
-                OutlinedTextField(
-                    prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("图像提示词") },
-                    minLines = 3, maxLines = 7, enabled = !busy,
-                )
-                FlowRow {
-                    TextButton(enabled = !busy, onClick = {
-                        run { pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp")?.let { source = it } }
-                    }) { Text(source?.name ?: "选取要编辑的图片") }
-                    if (source != null) TextButton(enabled = !busy, onClick = { source = null }) { Text("移除原图") }
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                status?.let { Text(it) }
-                result?.let { generated ->
-                    ImagePreview(generated.bytes)
-                    FlowRow {
-                        TextButton(enabled = !busy, onClick = { run { exportMedia(generated) } }) { Text("下载图片") }
-                        TextButton(enabled = !busy, onClick = { source = generated }) { Text("继续编辑") }
-                        TextButton(enabled = !busy, onClick = {
-                            store(generated)
-                            status = "已存入文件库。"
-                        }) { Text("存入文件库") }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(provider.name, style = MaterialTheme.typography.bodySmall)
+        SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 300.dp).fillMaxWidth()) {
+            SegmentedButton(
+                selected = !editing, enabled = !busy, onClick = { editing = false },
+                shape = SegmentedButtonDefaults.itemShape(0, 2),
+            ) { Text("生成图片") }
+            SegmentedButton(
+                selected = editing, enabled = !busy, onClick = { editing = true },
+                shape = SegmentedButtonDefaults.itemShape(1, 2),
+            ) { Text("编辑图片") }
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val promptLines = if (maxHeight >= 360.dp) 3 else 1
+            key(editing) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    OutlinedTextField(
+                        model, { model = it }, Modifier.fillMaxWidth(), label = { Text("图像模型 ID") },
+                        singleLine = true, enabled = !busy,
+                    )
+                    if (editing) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f, fill = false),
+                                onClick = {
+                                    run { pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp")?.let { source = it } }
+                                },
+                            ) {
+                                StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(source?.name ?: "选取原图", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (source != null) TextButton(enabled = !busy, onClick = { source = null }) { Text("移除原图") }
+                        }
+                    }
+                    OutlinedTextField(
+                        prompt, { if (editing) editPrompt = it else generationPrompt = it },
+                        Modifier.fillMaxWidth(), label = { Text(if (editing) "修改要求" else "图像提示词") },
+                        minLines = promptLines, maxLines = 7, enabled = !busy,
+                    )
+                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    status?.let { Text(it) }
+                    result?.let { generated ->
+                        ImagePreview(generated.bytes)
+                        FlowRow {
+                            TextButton(enabled = !busy, onClick = { run { exportMedia(generated) } }) { Text("下载图片") }
+                            TextButton(enabled = !busy, onClick = {
+                                source = generated
+                                editing = true
+                            }) { Text("继续编辑") }
+                            TextButton(enabled = !busy, onClick = {
+                                store(generated)
+                                status = "已存入文件库。"
+                            }) { Text("存入文件库") }
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = !busy && model.isNotBlank() && prompt.isNotBlank(), onClick = {
-                run { result = generateImage(provider, key, model.trim(), prompt.trim(), source) }
-            }) { Text(if (source == null) "生成" else "编辑") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
-    )
+        }
+        HorizontalDivider()
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            Button(
+                enabled = !busy && model.isNotBlank() && prompt.isNotBlank() && (!editing || source != null),
+                onClick = {
+                    val imageToEdit = if (editing) source else null
+                    run { result = generateImage(provider, key, model.trim(), prompt.trim(), imageToEdit) }
+                },
+            ) { Text(if (editing) "编辑图片" else "生成图片") }
+        }
+    }
 }
 
 @Composable
