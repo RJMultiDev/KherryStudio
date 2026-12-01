@@ -1,5 +1,6 @@
 package studio.kherry
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -237,11 +238,28 @@ private fun LibraryDocumentEditor(editor: LibraryItem, save: (LibraryItem) -> Un
             )
         }
         if (editor.kind == LibraryKind.NOTE) {
-            TextButton(onClick = { preview = !preview }) { Text(if (preview) "编辑正文" else "Markdown 预览") }
+            SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 240.dp).fillMaxWidth()) {
+                SegmentedButton(
+                    selected = !preview,
+                    onClick = { preview = false },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2),
+                ) { Text("编辑") }
+                SegmentedButton(
+                    selected = preview,
+                    onClick = { preview = true },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                ) { Text("预览") }
+            }
         }
         if (preview) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                SelectionContainer { RichMarkdown(draft.body) }
+            Surface(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp),
+                shape = OutlinedTextFieldDefaults.shape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+                    SelectionContainer { RichMarkdown(draft.body) }
+                }
             }
         } else {
             OutlinedTextField(
