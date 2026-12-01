@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +18,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +45,65 @@ internal fun EditTextDialog(
         },
         confirmButton = { TextButton(onClick = { save(text.trim()) }, enabled = text.isNotBlank()) { Text("保存") } },
         dismissButton = { TextButton(onClick = close) { Text("取消") } },
+    )
+}
+
+@Composable
+internal fun ChatModelPicker(
+    provider: ProviderProfile,
+    pick: (String) -> Unit,
+    manage: () -> Unit,
+    close: () -> Unit,
+    openPreset: (() -> Unit)?,
+) {
+    var query by remember { mutableStateOf("") }
+    val models = remember(provider.models) { provider.models.distinct() }
+    val searchable = models.size > 4
+    val modelList = rememberLazyListState()
+    val filterModels: (String) -> Unit = {
+        query = it
+        modelList.requestScrollToItem(0)
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("${provider.name} 模型", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            if (openPreset != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(provider.model, style = MaterialTheme.typography.titleSmall)
+                    Text("此对话的模型由对话预设选择。")
+                    OutlinedButton(onClick = openPreset) { Text("查看对话预设") }
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (searchable) {
+                        OutlinedTextField(query, filterModels, modifier = Modifier.fillMaxWidth(),
+                            label = { Text("查找模型") }, singleLine = true,
+                            trailingIcon = if (query.isNotEmpty()) {
+                                { IconButton(onClick = { filterModels("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索") } }
+                            } else null)
+                    }
+                    val visibleModels = models.filter { it.contains(query.trim(), ignoreCase = true) }
+                    val listHeight = if (searchable) Modifier.height(256.dp) else Modifier.heightIn(max = 256.dp)
+                    LazyColumn(Modifier.fillMaxWidth().then(listHeight), state = modelList) {
+                        if (visibleModels.isEmpty()) item { Text("没有匹配的模型", Modifier.padding(vertical = 12.dp)) }
+                        items(visibleModels, key = { it }) { model ->
+                            val isCurrentModel = model == provider.model
+                            DropdownMenuItem(
+                                modifier = Modifier.semantics { selected = isCurrentModel },
+                                text = { Text(model) },
+                                trailingIcon = if (isCurrentModel) {
+                                    { StudioGlyph(StudioIcon.CHECK, "当前模型", Modifier.size(18.dp)) }
+                                } else null,
+                                onClick = { pick(model) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = manage) { Text("管理模型供应商") } },
+        dismissButton = { TextButton(onClick = close) { Text("关闭") } },
     )
 }
 

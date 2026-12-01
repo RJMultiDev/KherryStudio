@@ -482,31 +482,25 @@ private fun ChatStudio(
                                     Text(if (wide) "${provider.name} · ${provider.model}" else provider.model,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                DropdownMenu(modelMenu, { modelMenu = false }) {
-                                    if (chatPreset?.providerId == null) {
-                                        provider.models.forEach { model ->
-                                            DropdownMenuItem(
-                                                text = { Text(model) },
-                                                leadingIcon = if (model == provider.model) {
-                                                    { StudioGlyph(StudioIcon.MODELS, "当前模型") }
-                                                } else null,
-                                                onClick = {
-                                                    pickModel(provider.id, model)
-                                                    modelMenu = false
-                                                },
-                                            )
-                                        }
-                                        HorizontalDivider()
-                                    } else {
-                                        DropdownMenuItem(text = { Text("对话预设") }, onClick = {
+                                if (modelMenu) {
+                                    ChatModelPicker(
+                                        provider,
+                                        pick = { model ->
+                                            pickModel(provider.id, model)
                                             modelMenu = false
-                                            dialog = WorkspacePanel.PRESETS
-                                        })
-                                    }
-                                    DropdownMenuItem(text = { Text("管理模型供应商") }, onClick = {
-                                        modelMenu = false
-                                        openSettings(SettingsSection.PROVIDERS)
-                                    })
+                                        },
+                                        manage = {
+                                            modelMenu = false
+                                            openSettings(SettingsSection.PROVIDERS)
+                                        },
+                                        close = { modelMenu = false },
+                                        openPreset = if (chatPreset?.providerId != null) {
+                                            {
+                                                modelMenu = false
+                                                dialog = WorkspacePanel.PRESETS
+                                            }
+                                        } else null,
+                                    )
                                 }
                             }
                             Box {
