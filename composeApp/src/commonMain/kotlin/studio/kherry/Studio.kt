@@ -1032,10 +1032,24 @@ private fun ChatStudio(
                 StudioMaterial(useDark, preferences.accent) {
                     Surface(Modifier.fillMaxSize()) {
                         Column(Modifier.fillMaxSize()) {
-                            FilterChip(
-                                selected = pinnedWindow, onClick = { pinnedWindow = !pinnedWindow },
-                                label = { Text("窗口置顶") }, modifier = Modifier.padding(horizontal = 16.dp),
-                            )
+                            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Text(detached.title, Modifier.weight(1f).semantics { heading() },
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                                    FilterChip(
+                                        selected = pinnedWindow, onClick = { pinnedWindow = !pinnedWindow },
+                                        label = { Text("窗口置顶") },
+                                        leadingIcon = if (pinnedWindow) {
+                                            { StudioGlyph(StudioIcon.CHECK, modifier = Modifier.size(16.dp)) }
+                                        } else null,
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
                             MessageList(detached, edit = null, branch = null, modifier = Modifier.weight(1f).fillMaxWidth())
                         }
                     }
