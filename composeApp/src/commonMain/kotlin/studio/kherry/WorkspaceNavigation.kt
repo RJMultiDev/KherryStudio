@@ -261,6 +261,8 @@ internal fun QuickChatForm(
     var busy by remember { mutableStateOf(false) }
     var lastPrompt by remember { mutableStateOf("") }
     var clipboard by remember { mutableStateOf("") }
+    var clipboardError by remember { mutableStateOf<String?>(null) }
+    var showingAnswer by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf("回答") }
     val scope = rememberCoroutineScope()
     val submit: @Composable () -> Unit = {
@@ -271,7 +273,9 @@ internal fun QuickChatForm(
             lastPrompt = instruction
             reply = ""
             error = null
+            clipboardError = null
             busy = true
+            showingAnswer = true
             scope.launch {
                 try {
                     streamReply(provider, key, listOf(Message("user", lastPrompt))) { reply += it }
@@ -301,9 +305,9 @@ internal fun QuickChatForm(
                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled = !busy, onClick = {
                         val text = clipboardText()
-                        if (text.isNullOrBlank()) error = "剪贴板没有文字。" else {
+                        if (text.isNullOrBlank()) clipboardError = "剪贴板没有文字。" else {
                             clipboard = text.take(100_000)
-                            error = null
+                            clipboardError = null
                         }
                     }) { Text("使用剪贴板") }
                     if (clipboard.isNotBlank()) {
@@ -321,22 +325,47 @@ internal fun QuickChatForm(
                     }
                 }
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            clipboardError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (reply.isNotEmpty()) TextButton(onClick = { showingAnswer = true }) { Text("查看上次回答") }
+        }
+    }
+    val answer: @Composable () -> Unit = {
+        Column(Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(lastPrompt, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(enabled = !busy, onClick = { showingAnswer = false }) { Text("编辑问题") }
+                }
+                HorizontalDivider()
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (reply.isNotEmpty()) SelectionContainer { RichMarkdown(reply) }
+                if (reply.isEmpty() && !busy && error == null) Text("没有收到回答。")
+            }
             if (reply.isNotEmpty()) {
-                SelectionContainer { RichMarkdown(reply) }
-                TextButton(enabled = !busy && error == null, onClick = { accept(lastPrompt, reply) }) { Text("存为新对话") }
+                FilledTonalButton(modifier = Modifier.align(Alignment.End), onClick = { accept(lastPrompt, reply) },
+                    enabled = !busy && error == null) { Text("存为新对话") }
             }
         }
     }
     if (close == null) {
-        fields()
+        if (showingAnswer) answer() else fields()
     } else {
         AlertDialog(
             onDismissRequest = close,
             title = { Text("快速问答") },
-            text = fields,
-            confirmButton = submit,
+            text = { if (showingAnswer) answer() else fields() },
+            confirmButton = { if (!showingAnswer) submit() },
             dismissButton = { TextButton(onClick = close) { Text("关闭") } },
         )
     }
