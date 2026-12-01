@@ -27,6 +27,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.heading
@@ -692,15 +694,9 @@ private fun ChatStudio(
                     }
                 }
                 if (showConversations && !sidebar) {
-                    AlertDialog(
-                        onDismissRequest = { showConversations = false },
-                        title = { Text("对话") },
-                        text = {
-                            ConversationList(conversations, active, ::selectConversation, ::newConversation, Modifier.heightIn(max = 330.dp))
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { showConversations = false }) { Text("关闭") }
-                        },
+                    ConversationPicker(
+                        conversations, active, ::selectConversation, ::newConversation,
+                        close = { showConversations = false },
                     )
                 }
                 val editIndex = editorIndex
@@ -1057,11 +1053,54 @@ private fun WorkspaceToolSections(open: (WorkspacePanel) -> Unit) {
 }
 
 @Composable
-private fun ConversationList(
+private fun ConversationPicker(
     conversations: List<Conversation>,
     active: Conversation,
     select: (Conversation) -> Unit,
     create: () -> Unit,
+    close: () -> Unit,
+) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(
+            Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().heightIn(max = 560.dp).fillMaxHeight(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("对话", Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.headlineSmall)
+                        TextButton(onClick = create) {
+                            StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("新建")
+                        }
+                        IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭对话列表") }
+                    }
+                    HorizontalDivider()
+                    ConversationList(
+                        conversations, active, select, create = null,
+                        modifier = Modifier.fillMaxWidth().weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConversationList(
+    conversations: List<Conversation>,
+    active: Conversation,
+    select: (Conversation) -> Unit,
+    create: (() -> Unit)?,
     modifier: Modifier,
 ) {
     var query by remember { mutableStateOf("") }
@@ -1069,11 +1108,13 @@ private fun ConversationList(
     val matching = conversations.filter { chat ->
         chat.title.contains(query, true) || chat.messages.any { it.content.contains(query, true) }
     }.sortedByDescending { it.pinned }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = create, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("新建对话")
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (create == null) 6.dp else 10.dp)) {
+        if (create != null) {
+            Button(onClick = create, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("新建对话")
+            }
         }
         OutlinedTextField(
             query, { query = it }, modifier = Modifier.fillMaxWidth(),
