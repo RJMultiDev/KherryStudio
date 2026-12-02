@@ -26,10 +26,10 @@ private val touchOrigin by lazy {
     }.getOrNull()
 }
 
-internal actual fun Modifier.settingsTouchScroll(state: ScrollableState): Modifier =
-    if (windows) promotedTouchDragScroll(state) else this
+internal actual fun Modifier.settingsTouchScroll(state: ScrollableState, onDrag: ((Boolean) -> Unit)?): Modifier =
+    if (windows) promotedTouchDragScroll(state, onDrag) else this
 
-internal fun Modifier.promotedTouchDragScroll(state: ScrollableState): Modifier = pointerInput(state) {
+internal fun Modifier.promotedTouchDragScroll(state: ScrollableState, onDrag: ((Boolean) -> Unit)? = null): Modifier = pointerInput(state, onDrag) {
     coroutineScope {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -53,9 +53,14 @@ internal fun Modifier.promotedTouchDragScroll(state: ScrollableState): Modifier 
 
             val deltas = Channel<Float>(Channel.UNLIMITED)
             val scroll = launch(start = CoroutineStart.UNDISPATCHED) {
-                state.scroll(MutatePriority.UserInput) {
-                    scrollBy(initialDelta)
-                    for (delta in deltas) scrollBy(delta)
+                onDrag?.invoke(true)
+                try {
+                    state.scroll(MutatePriority.UserInput) {
+                        scrollBy(initialDelta)
+                        for (delta in deltas) scrollBy(delta)
+                    }
+                } finally {
+                    onDrag?.invoke(false)
                 }
             }
             scroll.invokeOnCompletion { deltas.cancel() }

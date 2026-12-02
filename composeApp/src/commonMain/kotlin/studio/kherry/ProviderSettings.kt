@@ -10,15 +10,21 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -37,13 +43,36 @@ internal fun ProviderSettings(
 ) {
     var createMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ProviderProfile?>(null) }
+    var modelProvider by remember { mutableStateOf<ProviderProfile?>(null) }
+    var query by remember { mutableStateOf("") }
     val removal = deleting
+    val colors = MaterialTheme.colorScheme
+    val list = rememberLazyListState()
+    val search = query.trim()
+    val visible = profiles.filter { profile ->
+        search.isEmpty() || profile.name.contains(search, true) ||
+            profile.protocol.label.contains(search, true) || profile.endpoint.contains(search, true) ||
+            profile.modelIds().any { it.contains(search, true) }
+    }
+    val filterProviders: (String) -> Unit = {
+        query = it
+        list.requestScrollToItem(0)
+    }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = { createMenu = true }) {
-            StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("添加供应商")
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalButton(onClick = { createMenu = true }) {
+                StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("添加供应商")
+            }
+            if (profiles.size > 1 || query.isNotEmpty()) {
+                ProviderSearchField(query, "搜索已配置的供应商", filterProviders, Modifier.widthIn(max = 320.dp))
+            }
         }
         if (createMenu) {
             ProviderPresetPicker(onClose = { createMenu = false }) { preset ->
@@ -52,26 +81,33 @@ internal fun ProviderSettings(
                     ?: preset.profile(nextWorkspaceId(profiles.map { it.id })))
             }
         }
-        val colors = MaterialTheme.colorScheme
-        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.weight(1f).settingsTouchScroll(list),
+            Modifier.weight(1f).selectableGroup().settingsTouchScroll(list),
             state = list,
+            contentPadding = PaddingValues(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(profiles, key = { it.id }) { profile ->
+            if (visible.isEmpty()) item {
+                Text(
+                    if (search.isBlank()) "还没有配置模型供应商。" else "没有匹配的供应商。",
+                    Modifier.padding(horizontal = 12.dp, vertical = 16.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            items(visible, key = { it.id }) { profile ->
                 val selected = profile.id == selectedId
+                val supported = profile.supportedOnPlatform(codexAvailable)
                 Surface(
-                    color = if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
+                    color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
                     contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = MaterialTheme.shapes.large,
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            val supported = profile.supportedOnPlatform(codexAvailable)
                             Row(
                                 Modifier.fillMaxWidth().selectable(selected, enabled = supported,
                                     role = Role.RadioButton, onClick = { select(profile.id) }),
@@ -81,48 +117,40 @@ internal fun ProviderSettings(
                                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                                     Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         style = MaterialTheme.typography.titleMedium)
-                                    Text(profile.protocol.label, style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        if (supported) profile.protocol.label else "仅适用于 Windows 和 Linux",
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
                                 }
                             }
-                            var modelsOpen by remember { mutableStateOf(false) }
-                            Box(Modifier.padding(start = 36.dp)) {
-                                TextButton(
-                                    onClick = { modelsOpen = true },
-                                    enabled = supported,
-                                    contentPadding = PaddingValues(horizontal = 0.dp),
-                                ) {
-                                    Text(profile.model, Modifier.weight(1f, fill = false),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Spacer(Modifier.width(4.dp))
-                                    StudioGlyph(StudioIcon.DOWN, "选择模型", Modifier.size(14.dp))
-                                }
-                                DropdownMenu(expanded = modelsOpen, onDismissRequest = { modelsOpen = false }) {
-                                    profile.modelIds().forEach { model ->
-                                        DropdownMenuItem(
-                                            text = { Text(model) },
-                                            onClick = {
-                                                pickModel(profile.id, model)
-                                                modelsOpen = false
-                                            },
-                                        )
-                                    }
-                                }
+                            TextButton(
+                                modifier = Modifier.padding(start = 36.dp).semantics {
+                                    contentDescription = "选择${profile.name}的模型"
+                                    stateDescription = profile.model
+                                },
+                                onClick = { modelProvider = profile },
+                                enabled = supported && profile.modelIds().isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 0.dp),
+                            ) {
+                                Text(profile.model, Modifier.weight(1f, fill = false),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Spacer(Modifier.width(4.dp))
+                                StudioGlyph(StudioIcon.DOWN, modifier = Modifier.size(14.dp))
                             }
                         }
-                        var actionsOpen by remember { mutableStateOf(false) }
-                        Box {
-                            IconButton(onClick = { actionsOpen = true }) {
-                                StudioGlyph(StudioIcon.MORE, "${profile.name}供应商操作")
-                            }
-                            DropdownMenu(actionsOpen, onDismissRequest = { actionsOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("编辑") },
-                                    onClick = {
-                                        actionsOpen = false
-                                        edit(profile)
-                                    },
-                                )
-                                if (profiles.size > 1) {
+                        TextButton(
+                            modifier = Modifier.semantics {
+                                contentDescription = if (supported) "编辑${profile.name}" else "查看${profile.name}详情"
+                            },
+                            onClick = { edit(profile) },
+                        ) { Text(if (supported) "编辑" else "详情") }
+                        if (profiles.size > 1) {
+                            var actionsOpen by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { actionsOpen = true }) {
+                                    StudioGlyph(StudioIcon.MORE, "${profile.name}供应商操作")
+                                }
+                                DropdownMenu(actionsOpen, onDismissRequest = { actionsOpen = false }) {
                                     DropdownMenuItem(
                                         text = { Text("删除") },
                                         colors = MenuDefaults.itemColors(textColor = colors.error),
@@ -137,6 +165,12 @@ internal fun ProviderSettings(
                     }
                 }
             }
+        }
+    }
+    modelProvider?.let { profile ->
+        ProviderModelPicker(profile, close = { modelProvider = null }) { model ->
+            modelProvider = null
+            pickModel(profile.id, model)
         }
     }
     if (removal != null) {
@@ -156,123 +190,245 @@ internal fun ProviderSettings(
 }
 
 @Composable
+private fun ProviderSearchField(
+    query: String,
+    label: String,
+    update: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        query, update, modifier = modifier,
+        label = { Text(label) }, singleLine = true,
+        leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
+        trailingIcon = if (query.isNotEmpty()) {
+            { IconButton(onClick = { update("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索") } }
+        } else null,
+    )
+}
+
+@Composable
+private fun ProviderModelPicker(profile: ProviderProfile, close: () -> Unit, pick: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val list = rememberLazyListState()
+    val models = profile.modelIds().filter { it.contains(query.trim(), ignoreCase = true) }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("选择${profile.name}的模型", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProviderSearchField(query, "搜索模型", {
+                    query = it
+                    list.requestScrollToItem(0)
+                }, Modifier.fillMaxWidth())
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp).settingsTouchScroll(list), state = list) {
+                    if (models.isEmpty()) item {
+                        Text("没有匹配的模型。", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    items(models, key = { it }) { model ->
+                        val current = profile.model == model
+                        DropdownMenuItem(
+                            modifier = Modifier.semantics { selected = current },
+                            text = { Text(model) },
+                            trailingIcon = if (current) {
+                                { StudioGlyph(StudioIcon.CHECK, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = { pick(model) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("关闭") } },
+    )
+}
+
+@Composable
 internal fun ProviderEditor(
     profile: ProviderProfile,
     requestMode: ModelRequestMode,
     initialKey: String,
     initiallyRemembered: Boolean,
+    reportDirty: (Boolean) -> Unit = {},
     save: (ProviderProfile, String, Boolean) -> Unit,
 ) {
     var draft by remember { mutableStateOf(profile) }
     var key by remember { mutableStateOf(initialKey) }
+    var keyVisible by remember { mutableStateOf(false) }
+    var keyCleared by remember { mutableStateOf(false) }
     var rememberKey by remember { mutableStateOf(initiallyRemembered) }
     var available by remember { mutableStateOf(profile.models.joinToString("\n")) }
     var fetching by remember { mutableStateOf(false) }
     var fetchStatus by remember { mutableStateOf<String?>(null) }
+    var fetchFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val registeredModels = available.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
     val validEndpoint = apiEndpoint(draft.endpoint) != null
+    ReportProviderDraftDirty(
+        draft != profile || key != initialKey || rememberKey != initiallyRemembered ||
+            available != profile.models.joinToString("\n"),
+        reportDirty,
+    )
+
+    fun loadModels() {
+        val selectedProfile = draft
+        val startedWithKey = key
+        fetching = true
+        fetchStatus = null
+        scope.launch {
+            try {
+                val models = fetchAvailableModels(selectedProfile, startedWithKey, requestMode)
+                available = (registeredModels + models).distinct().joinToString("\n")
+                if (draft.model.isBlank()) draft = draft.copy(model = models.first())
+                fetchStatus = "连接成功，获取到 ${models.size} 个模型。"
+                fetchFailed = false
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                fetchStatus = error.message ?: "连接失败。"
+                fetchFailed = true
+            } finally {
+                fetching = false
+            }
+        }
+    }
+
     Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
         Column(
             Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll().padding(bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
-                draft.name, { draft = draft.copy(name = it) },
-                modifier = Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true,
-            )
-            OutlinedTextField(
-                draft.endpoint, {
-                    if (!sameProviderOrigin(draft.endpoint, it)) {
-                        key = ""
-                        rememberKey = false
+            PreferenceGroup("连接") {
+                OutlinedTextField(
+                    draft.name, { draft = draft.copy(name = it) },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("名称") }, singleLine = true,
+                )
+                val invalidEndpoint = draft.endpoint.isNotBlank() && !validEndpoint
+                OutlinedTextField(
+                    draft.endpoint, {
+                        if (!sameProviderOrigin(draft.endpoint, it)) {
+                            keyCleared = keyCleared || key.isNotBlank()
+                            key = ""
+                            keyVisible = false
+                            rememberKey = false
+                        }
+                        draft = draft.copy(endpoint = it)
+                        fetchStatus = null
+                    },
+                    enabled = !fetching,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("API 根地址") }, singleLine = true,
+                    isError = invalidEndpoint,
+                    supportingText = if (invalidEndpoint) {
+                        { Text("请输入 HTTPS 或局域网 HTTP API 根地址。") }
+                    } else null,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProviderProtocol.entries.filterNot { it == ProviderProtocol.CODEX }.forEach { protocol ->
+                        FilterChip(
+                            selected = draft.protocol == protocol,
+                            onClick = {
+                                if (draft.protocol != protocol) {
+                                    draft = draft.copy(protocol = protocol)
+                                    fetchStatus = null
+                                }
+                            },
+                            enabled = !fetching,
+                            label = { Text(protocol.label) },
+                        )
                     }
-                    draft = draft.copy(endpoint = it)
-                },
-                enabled = !fetching,
-                modifier = Modifier.fillMaxWidth(), label = { Text("API 根地址") }, singleLine = true,
-                isError = draft.endpoint.isNotBlank() && !validEndpoint,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProviderProtocol.entries.filterNot { it == ProviderProtocol.CODEX }.forEach { protocol ->
-                    FilterChip(
-                        selected = draft.protocol == protocol,
-                        onClick = { draft = draft.copy(protocol = protocol) },
-                        enabled = !fetching,
-                        label = { Text(protocol.label) },
+                }
+                OutlinedTextField(
+                    key, {
+                        key = it
+                        keyCleared = false
+                        if (key.isBlank()) {
+                            keyVisible = false
+                            rememberKey = false
+                        }
+                        fetchStatus = null
+                    },
+                    enabled = !fetching,
+                    modifier = Modifier.fillMaxWidth(), label = { Text("API Key") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    supportingText = if (keyCleared) {
+                        { Text("地址已更改，旧 API Key 已清除。") }
+                    } else null,
+                    trailingIcon = if (key.isNotBlank()) {
+                        {
+                            TextButton(
+                                modifier = Modifier.semantics {
+                                    contentDescription = if (keyVisible) "隐藏 API Key" else "显示 API Key"
+                                },
+                                onClick = { keyVisible = !keyVisible },
+                            ) { Text(if (keyVisible) "隐藏" else "显示") }
+                        }
+                    } else null,
+                )
+                val canRememberKey = key.isNotBlank() && !fetching
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .toggleable(rememberKey, enabled = canRememberKey, role = Role.Checkbox) { rememberKey = it }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Checkbox(checked = rememberKey, onCheckedChange = null, enabled = canRememberKey)
+                    Column(Modifier.weight(1f)) {
+                        Text("记住 API Key")
+                        Text("启用后会以明文写入本机 SQLite。", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            HorizontalDivider()
+            PreferenceGroup("模型") {
+                OutlinedButton(onClick = ::loadModels, enabled = validEndpoint && !fetching) {
+                    Text(if (fetching) "连接中…" else "测试连接并获取模型")
+                }
+                fetchStatus?.let {
+                    Text(
+                        it,
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (fetchFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                OutlinedTextField(
+                    draft.model, { draft = draft.copy(model = it) },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
+                )
+                OutlinedTextField(
+                    available, { available = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("模型目录，每行一个 ID") },
+                    minLines = 2, maxLines = 4, enabled = !fetching,
+                )
             }
-            OutlinedTextField(
-                key, { key = it },
-                enabled = !fetching,
-                modifier = Modifier.fillMaxWidth(), label = { Text("API Key") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = rememberKey, onCheckedChange = { rememberKey = it }, enabled = key.isNotBlank())
-                Column {
-                    Text("记住 API Key")
-                    Text("启用后会以明文写入本机 SQLite。", style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            OutlinedTextField(
-                draft.model, { draft = draft.copy(model = it) },
-                modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
-            )
-            OutlinedTextField(
-                available, { available = it },
-                modifier = Modifier.fillMaxWidth(), label = { Text("可用模型，每行一个 ID") },
-                minLines = 2, maxLines = 4, enabled = !fetching,
-            )
         }
         HorizontalDivider()
-        fetchStatus?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall) }
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(
-                modifier = Modifier.weight(1f, fill = false),
-                enabled = validEndpoint && !fetching,
-                onClick = {
-                    val selectedProfile = draft
-                    val startedWithKey = key
-                    fetching = true
-                    fetchStatus = null
-                    scope.launch {
-                        try {
-                            val models = fetchAvailableModels(selectedProfile, startedWithKey, requestMode)
-                            available = (registeredModels + models).distinct().joinToString("\n")
-                            if (draft.model.isBlank()) draft = draft.copy(model = models.first())
-                            fetchStatus = "连接成功，获取到 ${models.size} 个模型。"
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            fetchStatus = error.message ?: "连接失败。"
-                        } finally {
-                            fetching = false
-                        }
-                    }
-                },
-            ) { Text(if (fetching) "连接中…" else "测试连接并获取模型") }
-            Button(
-                enabled = !fetching && draft.name.isNotBlank() && validEndpoint && draft.model.isNotBlank(),
-                onClick = {
-                    save(
-                        draft.copy(
-                            name = draft.name.trim(),
-                            endpoint = draft.endpoint.trim(),
-                            model = draft.model.trim(),
-                            models = (listOf(draft.model.trim()) + registeredModels).distinct(),
-                        ),
-                        key.trim(),
-                        rememberKey,
-                    )
-                },
-            ) { Text("保存") }
-        }
+        Button(
+            modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+            enabled = !fetching && draft.name.isNotBlank() && validEndpoint && draft.model.isNotBlank(),
+            onClick = {
+                save(
+                    draft.copy(
+                        name = draft.name.trim(),
+                        endpoint = draft.endpoint.trim(),
+                        model = draft.model.trim(),
+                        models = (listOf(draft.model.trim()) + registeredModels).distinct(),
+                    ),
+                    key.trim(),
+                    rememberKey,
+                )
+            },
+        ) { Text("保存") }
+    }
+}
+
+@Composable
+private fun ReportProviderDraftDirty(dirty: Boolean, report: (Boolean) -> Unit) {
+    val currentReport by rememberUpdatedState(report)
+    SideEffect { currentReport(dirty) }
+    DisposableEffect(Unit) {
+        onDispose { currentReport(false) }
     }
 }
 
@@ -318,6 +474,7 @@ internal fun StudioPreferences(
                     PreferenceGroup("桌面显示") {
                         SettingsChoiceField(
                             "HiDPI 缩放覆盖", desktopScaleLabel(draft.desktopScale), desktopScaleChoices, ::desktopScaleLabel,
+                            isSelected = { it == draft.desktopScale },
                         ) { update(draft.copy(desktopScale = it)) }
                         Text("96 DPI 对应 100%。保存后立即应用。", style = MaterialTheme.typography.bodySmall)
                     }
@@ -525,26 +682,38 @@ internal fun ModelRequestSettings(
 @Composable
 private fun ProviderPresetPicker(onClose: () -> Unit, select: (ProviderPreset) -> Unit) {
     var query by remember { mutableStateOf("") }
+    val list = rememberLazyListState()
+    val search = query.trim()
     val presets = ProviderPreset.entries.filter {
         (it != ProviderPreset.CODEX || codexAvailable) &&
-            (it.title.contains(query.trim(), true) || it.endpoint.contains(query.trim(), true))
+            (it.title.contains(search, true) || it.endpoint.contains(search, true) || it.suggestedModel.contains(search, true))
     }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("添加供应商") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
-                    label = { Text("搜索供应商") }, singleLine = true)
-                val list = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxWidth().height(296.dp).settingsTouchScroll(list), state = list) {
-                    if (presets.isEmpty()) item { Text("没有匹配的供应商", Modifier.padding(12.dp)) }
+                ProviderSearchField(query, "搜索供应商、地址或模型", {
+                    query = it
+                    list.requestScrollToItem(0)
+                }, Modifier.fillMaxWidth())
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 296.dp).settingsTouchScroll(list), state = list) {
+                    if (presets.isEmpty()) item {
+                        Text(
+                            "没有匹配的供应商。",
+                            Modifier.padding(12.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     items(presets, key = { it.name }) { preset ->
                         DropdownMenuItem(
                             text = {
                                 Column {
                                     Text(preset.title, style = MaterialTheme.typography.titleSmall)
                                     if (preset == ProviderPreset.CODEX) Text("使用 ChatGPT 登录", style = MaterialTheme.typography.bodySmall)
+                                    else if (preset == ProviderPreset.CUSTOM) {
+                                        Text("填写自有 API 根地址", style = MaterialTheme.typography.bodySmall)
+                                    }
                                     else if (preset.endpoint.isNotEmpty()) {
                                         Text(preset.endpoint, style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -562,7 +731,11 @@ private fun ProviderPresetPicker(onClose: () -> Unit, select: (ProviderPreset) -
 }
 
 @Composable
-internal fun CodexProviderEditor(profile: ProviderProfile, save: (ProviderProfile) -> Unit) {
+internal fun CodexProviderEditor(
+    profile: ProviderProfile,
+    reportDirty: (Boolean) -> Unit = {},
+    save: (ProviderProfile) -> Unit,
+) {
     if (!codexAvailable) {
         Text("Codex 登录和聊天在 Windows、Linux 桌面端可用。")
         return
@@ -570,15 +743,25 @@ internal fun CodexProviderEditor(profile: ProviderProfile, save: (ProviderProfil
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
     var account by remember { mutableStateOf<CodexAccount?>(null) }
+    var checkingAccount by remember { mutableStateOf(true) }
     var models by remember { mutableStateOf(profile.models) }
     var model by remember { mutableStateOf(profile.model) }
     var status by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var authUrl by remember { mutableStateOf<String?>(null) }
+    ReportProviderDraftDirty(model != profile.model || models != profile.models, reportDirty)
+
     suspend fun loadModels() {
         models = codexModels()
-        if (model !in models) model = DEFAULT_OPENAI_MODEL.takeIf { it in models } ?: models.first()
+        if (model !in models) model = DEFAULT_OPENAI_MODEL.takeIf { it in models } ?: models.firstOrNull().orEmpty()
     }
+
+    fun openAuthorization(url: String) {
+        status = runCatching { uriHandler.openUri(url) }.exceptionOrNull()?.let {
+            "无法打开系统浏览器。请重试或取消登录。"
+        }
+    }
+
     fun runAction(action: suspend () -> Unit) {
         status = null
         job = scope.launch {
@@ -595,7 +778,16 @@ internal fun CodexProviderEditor(profile: ProviderProfile, save: (ProviderProfil
         }
     }
 
-    LaunchedEffect(Unit) { runAction { account = codexAccount() } }
+    LaunchedEffect(Unit) {
+        runAction {
+            try {
+                account = codexAccount()
+                if (account != null && (model.isBlank() || model !in models)) loadModels()
+            } finally {
+                checkingAccount = false
+            }
+        }
+    }
     Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
         Column(
             Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll(),
@@ -604,22 +796,35 @@ internal fun CodexProviderEditor(profile: ProviderProfile, save: (ProviderProfil
             val signedIn = account
             Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (signedIn == null) "使用 ChatGPT 登录" else signedIn.email ?: "已连接 ChatGPT",
-                        style = MaterialTheme.typography.titleMedium)
-                    Text(if (signedIn == null) "安装官方 Codex CLI 并将其加入 PATH。登录会在系统浏览器中完成。"
-                        else signedIn.plan?.let { "ChatGPT $it" } ?: "Codex OAuth",
-                        style = MaterialTheme.typography.bodySmall)
-                    if (signedIn == null) {
+                    Text(
+                        when {
+                            checkingAccount -> "正在检查 Codex 登录状态…"
+                            signedIn == null -> "使用 ChatGPT 登录"
+                            else -> signedIn.email ?: "已连接 ChatGPT"
+                        },
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (!checkingAccount && signedIn == null) {
+                        Text(
+                            "安装官方 Codex CLI 并将其加入 PATH。登录会在系统浏览器中完成。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         Button(enabled = job == null, onClick = {
                             runAction {
                                 account = loginToCodex {
                                     authUrl = it
-                                    uriHandler.openUri(it)
+                                    openAuthorization(it)
                                 }
+                                status = null
                                 loadModels()
                             }
                         }) { Text("登录 ChatGPT") }
-                    } else {
+                    } else if (!checkingAccount && signedIn != null) {
+                        Text(
+                            signedIn.plan?.let { "ChatGPT $it" } ?: "Codex OAuth",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         TextButton(enabled = job == null, onClick = {
                             runAction {
                                 logoutFromCodex()
@@ -630,23 +835,28 @@ internal fun CodexProviderEditor(profile: ProviderProfile, save: (ProviderProfil
                     authUrl?.let { url ->
                         Text("正在等待浏览器完成授权。", style = MaterialTheme.typography.bodySmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { uriHandler.openUri(url) }) { Text("重新打开浏览器") }
+                            TextButton(onClick = { openAuthorization(url) }) { Text("重新打开浏览器") }
                             TextButton(onClick = { job?.cancel() }) { Text("取消登录") }
                         }
                     }
                 }
             }
             if (job != null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (signedIn != null) {
-                SettingsChoiceField("默认模型", model, models, { it }, enabled = job == null) { model = it }
+            status?.let {
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+            }
+            if (!checkingAccount && signedIn != null) {
+                SettingsChoiceField(
+                    "默认模型", model.ifBlank { "请选择模型" }, models, { it },
+                    enabled = job == null, isSelected = { it == model },
+                ) { model = it }
                 OutlinedButton(enabled = job == null, onClick = { runAction { loadModels() } }) { Text("刷新可用模型") }
             }
         }
         HorizontalDivider()
         Button(
             modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
-            enabled = account != null && model.isNotBlank() && job == null,
+            enabled = !checkingAccount && account != null && model.isNotBlank() && model in models && job == null,
             onClick = { save(profile.copy(model = model, models = models)) },
         ) { Text("保存并使用") }
     }

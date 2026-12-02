@@ -2,6 +2,7 @@ package studio.kherry
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,9 +10,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,23 +39,38 @@ internal fun <T> SettingsChoiceField(
     label: (T) -> String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isSelected: ((T) -> Boolean)? = null,
     select: (T) -> Unit,
 ) {
     val available = enabled && options.isNotEmpty()
     val colors = MaterialTheme.colorScheme
-    var expanded by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val expanded = menuOpen && available
+    LaunchedEffect(available) {
+        if (!available) menuOpen = false
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { menuOpen = it && available }) {
             Surface(
                 modifier = Modifier.fillMaxWidth()
                     .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = available)
+                    .onFocusChanged { focused = it.isFocused }
+                    .focusable(enabled = available)
                     .semantics {
                         contentDescription = title
                         stateDescription = value
                     },
                 shape = MaterialTheme.shapes.small,
-                border = BorderStroke(1.dp, if (available) colors.outline else colors.outlineVariant),
+                border = BorderStroke(
+                    width = if (available && focused) 2.dp else 1.dp,
+                    color = when {
+                        !available -> colors.outlineVariant
+                        focused -> colors.primary
+                        else -> colors.outline
+                    },
+                ),
                 contentColor = if (available) colors.onSurface else colors.onSurfaceVariant,
             ) {
                 Row(
@@ -65,11 +83,20 @@ internal fun <T> SettingsChoiceField(
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded)
                 }
             }
-            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, matchAnchorWidth = false) {
+            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { menuOpen = false }, matchAnchorWidth = true) {
                 options.forEach { option ->
+                    val chosen = isSelected?.invoke(option)
                     DropdownMenuItem(
                         text = { Text(label(option), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        onClick = { select(option); expanded = false },
+                        modifier = if (chosen == null) Modifier else Modifier.semantics { selected = chosen },
+                        trailingIcon = if (chosen == true) {
+                            { StudioGlyph(StudioIcon.CHECK, modifier = Modifier.size(16.dp)) }
+                        } else null,
+                        enabled = available,
+                        onClick = {
+                            menuOpen = false
+                            select(option)
+                        },
                     )
                 }
             }
@@ -91,10 +118,6 @@ internal fun WorkspaceSettingsDialog(
     val page = section ?: if (compact) null else SettingsSection.APPEARANCE
     val back: (() -> Unit)? = leaveDetail ?: if (compact && page != null) ({ select(null) }) else null
     val indexOnly = compact && page == null
-    val currentContent by rememberUpdatedState(content)
-    val body = remember {
-        movableContentOf<SettingsSection> { visible -> key(visible) { currentContent(visible) } }
-    }
     Dialog(
         onDismissRequest = back ?: close,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -109,47 +132,35 @@ internal fun WorkspaceSettingsDialog(
                 shape = MaterialTheme.shapes.extraLarge,
                 color = colors.surface,
             ) {
-                if (compact) {
-                    Column(Modifier.fillMaxWidth().then(if (indexOnly) Modifier.wrapContentHeight() else Modifier.fillMaxHeight())) {
-                        SettingsHeader(
-                            page, detailTitle, back, close,
-                            Modifier.padding(start = if (indexOnly) 24.dp else 12.dp, end = 8.dp),
-                        )
-                        if (page == null) {
-                            SettingsIndex(
-                                select,
-                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-                            )
-                        } else {
-                            HorizontalDivider(color = colors.outlineVariant)
-                            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                body(page)
+                Row(Modifier.fillMaxWidth().then(if (indexOnly) Modifier.wrapContentHeight() else Modifier.fillMaxHeight())) {
+                    if (!compact) {
+                        Surface(Modifier.width(224.dp).fillMaxHeight(), color = colors.surfaceContainer) {
+                            Column(Modifier.fillMaxSize().padding(12.dp)) {
+                                Text("设置", Modifier.padding(start = 16.dp, top = 18.dp, bottom = 20.dp).semantics { heading() },
+                                    style = MaterialTheme.typography.headlineSmall)
+                                SettingsSections(requireNotNull(page), select, Modifier.weight(1f))
                             }
                         }
                     }
-                } else {
-                    val selected = requireNotNull(page)
-                    Row(Modifier.fillMaxSize()) {
-                        Surface(
-                            modifier = Modifier.width(224.dp).fillMaxHeight(),
-                            color = colors.surfaceContainer,
-                        ) {
-                            Column(Modifier.fillMaxSize().padding(12.dp)) {
-                                Text(
-                                    "设置",
-                                    Modifier.padding(start = 16.dp, top = 18.dp, bottom = 20.dp).semantics { heading() },
-                                    style = MaterialTheme.typography.headlineSmall,
-                                )
-                                SettingsSections(selected, select, Modifier.weight(1f))
+                    val margins = if (compact) Modifier else Modifier.padding(horizontal = 24.dp, vertical = 16.dp)
+                    Column(Modifier.weight(1f).then(margins)) {
+                        SettingsHeader(page, detailTitle, back, close,
+                            modifier = if (compact) Modifier.padding(start = if (indexOnly) 24.dp else 12.dp, end = 8.dp)
+                                else Modifier,
+                            showSectionContext = compact)
+                        if (page == null) {
+                            SettingsIndex(select,
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp))
+                        } else {
+                            val narrowForm = page == SettingsSection.APPEARANCE || page == SettingsSection.MODEL_REQUEST
+                            val contentWidth = if (!compact && narrowForm) Modifier.widthIn(max = 570.dp).fillMaxWidth()
+                                else Modifier.fillMaxWidth()
+                            HorizontalDivider(contentWidth.then(if (compact) Modifier else Modifier.padding(top = 8.dp, bottom = 16.dp)),
+                                color = colors.outlineVariant)
+                            val padding = if (compact) Modifier.padding(horizontal = 16.dp, vertical = 12.dp) else Modifier
+                            Box(Modifier.weight(1f).then(contentWidth).then(padding)) {
+                                key(page) { content(page) }
                             }
-                        }
-                        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)) {
-                            SettingsHeader(selected, detailTitle, back = leaveDetail, close = close)
-                            val contentWidth = if (selected == SettingsSection.APPEARANCE || selected == SettingsSection.MODEL_REQUEST) {
-                                Modifier.widthIn(max = 570.dp).fillMaxWidth()
-                            } else Modifier.fillMaxWidth()
-                            HorizontalDivider(contentWidth.padding(top = 8.dp, bottom = 16.dp), color = colors.outlineVariant)
-                            Box(Modifier.weight(1f).then(contentWidth)) { body(selected) }
                         }
                     }
                 }
@@ -165,6 +176,7 @@ private fun SettingsHeader(
     back: (() -> Unit)?,
     close: () -> Unit,
     modifier: Modifier = Modifier,
+    showSectionContext: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
@@ -184,11 +196,18 @@ private fun SettingsHeader(
                 Box(contentAlignment = Alignment.Center) { StudioGlyph(page.icon) }
             }
         }
-        Text(
-            detailTitle ?: page?.title ?: "设置",
-            Modifier.weight(1f).semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
-        )
+        Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (showSectionContext && detailTitle != null && page != null) {
+                Text(page.title, color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            }
+            Text(
+                detailTitle ?: page?.title ?: "设置",
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭设置") }
     }
 }

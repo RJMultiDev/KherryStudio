@@ -17,6 +17,43 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private enum class ImageActivity(val label: String) {
+    CHOOSING_FILE("正在选择原图…"),
+    GENERATING("正在生成图片…"),
+    EDITING("正在编辑图片…"),
+    EXPORTING("正在保存图片…"),
+}
+
+private data class MediaNotice(val text: String, val failed: Boolean = false)
+
+private fun mediaRequestIssue(provider: ProviderProfile): String? = when {
+    provider.protocol != ProviderProtocol.OPENAI -> "请切换到提供此媒体接口的 OpenAI 兼容供应商。"
+    apiEndpoint(provider.endpoint) == null -> "请在模型供应商设置中填写有效的 API 根地址。"
+    else -> null
+}
+
+@Composable
+private fun MediaProviderSummary(provider: ProviderProfile, issue: String?) {
+    Text(provider.name, style = MaterialTheme.typography.bodySmall)
+    if (issue != null) Text(issue, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun MediaFeedback(notice: MediaNotice) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        shape = MaterialTheme.shapes.medium,
+        color = if (notice.failed) colors.errorContainer else colors.secondaryContainer,
+        contentColor = if (notice.failed) colors.onErrorContainer else colors.onSecondaryContainer,
+    ) {
+        SelectionContainer(Modifier.heightIn(max = 80.dp).settingsVerticalScroll()) {
+            Text(notice.text, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
 @Composable
 internal fun ImageStudioSettings(
     provider: ProviderProfile,
@@ -32,11 +69,14 @@ internal fun ImageStudioSettings(
     var source by remember { mutableStateOf<MediaFile?>(null) }
     var result by remember { mutableStateOf<MediaFile?>(null) }
     var showResult by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var activity by remember { mutableStateOf<ImageActivity?>(null) }
+    var status by remember { mutableStateOf<MediaNotice?>(null) }
+    val busy = activity != null
+    val requestIssue = mediaRequestIssue(provider)
     val scope = rememberCoroutineScope()
-    fun run(action: suspend () -> Unit) {
-        busy = true
+    fun run(next: ImageActivity, action: suspend () -> Unit) {
+        if (activity != null) return
+        activity = next
         status = null
         scope.launch {
             try {
@@ -44,9 +84,9 @@ internal fun ImageStudioSettings(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                status = error.message ?: "图片操作失败。"
+                status = MediaNotice(error.message ?: "图片操作失败。", failed = true)
             } finally {
-                busy = false
+                activity = null
             }
         }
     }
@@ -54,31 +94,34 @@ internal fun ImageStudioSettings(
     if (showResult && generated != null) {
         GeneratedImageResult(
             generated,
-            busy = busy,
+            activity = activity,
             status = status,
-            createAgain = { showResult = false },
-            export = { run { exportMedia(generated) } },
+            createAgain = { showResult = false; status = null },
+            export = { run(ImageActivity.EXPORTING) {
+                if (exportMedia(generated)) status = MediaNotice("已下载图片。")
+            } },
             edit = {
                 source = generated
                 editing = true
                 showResult = false
+                status = null
             },
             store = {
                 store(generated)
-                status = "已存入文件库。"
+                status = MediaNotice("已存入文件库。")
             },
         )
         return
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(provider.name, style = MaterialTheme.typography.bodySmall)
+        MediaProviderSummary(provider, requestIssue)
         SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 300.dp).fillMaxWidth()) {
             SegmentedButton(
-                selected = !editing, enabled = !busy, onClick = { editing = false },
+                selected = !editing, enabled = !busy, onClick = { editing = false; status = null },
                 shape = SegmentedButtonDefaults.itemShape(0, 2),
             ) { Text("生成图片") }
             SegmentedButton(
-                selected = editing, enabled = !busy, onClick = { editing = true },
+                selected = editing, enabled = !busy, onClick = { editing = true; status = null },
                 shape = SegmentedButtonDefaults.itemShape(1, 2),
             ) { Text("编辑图片") }
         }
@@ -99,7 +142,9 @@ internal fun ImageStudioSettings(
                                 enabled = !busy,
                                 modifier = Modifier.weight(1f, fill = false),
                                 onClick = {
-                                    run { pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp")?.let { source = it } }
+                                    run(ImageActivity.CHOOSING_FILE) {
+                                        pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp")?.let { source = it }
+                                    }
                                 },
                             ) {
                                 StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(16.dp))
@@ -114,22 +159,26 @@ internal fun ImageStudioSettings(
                         Modifier.fillMaxWidth(), label = { Text(if (editing) "修改要求" else "图像提示词") },
                         minLines = promptLines, maxLines = 7, enabled = !busy,
                     )
-                    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    status?.let { Text(it) }
                 }
             }
         }
         HorizontalDivider()
+        activity?.let { stage ->
+            if (stage != ImageActivity.CHOOSING_FILE) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(stage.label, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.labelMedium)
+        }
+        status?.let { MediaFeedback(it) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (generated != null) {
                 TextButton(enabled = !busy, onClick = { showResult = true }) { Text("查看上次结果") }
             }
             Spacer(Modifier.weight(1f))
             Button(
-                enabled = !busy && model.isNotBlank() && prompt.isNotBlank() && (!editing || source != null),
+                enabled = requestIssue == null && !busy && model.isNotBlank() && prompt.isNotBlank() && (!editing || source != null),
                 onClick = {
                     val imageToEdit = if (editing) source else null
-                    run {
+                    run(if (editing) ImageActivity.EDITING else ImageActivity.GENERATING) {
                         result = generateImage(provider, key, model.trim(), prompt.trim(), imageToEdit, requestMode)
                         showResult = true
                     }
@@ -142,13 +191,14 @@ internal fun ImageStudioSettings(
 @Composable
 private fun GeneratedImageResult(
     file: MediaFile,
-    busy: Boolean,
-    status: String?,
+    activity: ImageActivity?,
+    status: MediaNotice?,
     createAgain: () -> Unit,
     export: () -> Unit,
     edit: () -> Unit,
     store: () -> Unit,
 ) {
+    val busy = activity != null
     val bitmap = remember(file.bytes) { runCatching { decodeMediaImage(file.bytes) }.getOrNull() }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -173,8 +223,9 @@ private fun GeneratedImageResult(
             TextButton(enabled = !busy, onClick = edit, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("继续编辑") }
             TextButton(enabled = !busy, onClick = store, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("存入文件库") }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        status?.let { Text(it) }
+        activity?.let { Text(it.label, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.labelMedium) }
+        status?.let { MediaFeedback(it) }
     }
 }
 
@@ -187,6 +238,8 @@ internal fun ImagePreview(bytes: ByteArray) {
 
 private enum class VoiceActivity(val label: String, val isRequest: Boolean = false) {
     CHOOSING_FILE("正在选择音频文件"),
+    STARTING_RECORDING("正在启动麦克风…"),
+    FINISHING_RECORDING("正在保存录音…"),
     TRANSCRIBING("转写中…", isRequest = true),
     SYNTHESIZING("生成语音中…", isRequest = true),
 }
@@ -214,7 +267,8 @@ internal fun VoiceStudioSettings(
     var showTranscript by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var activity by remember { mutableStateOf<VoiceActivity?>(null) }
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<MediaNotice?>(null) }
+    val requestIssue = mediaRequestIssue(provider)
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         onDispose {
@@ -223,6 +277,7 @@ internal fun VoiceStudioSettings(
         }
     }
     fun run(next: VoiceActivity? = null, action: suspend () -> Unit) {
+        if (busy) return
         busy = true
         activity = next
         status = null
@@ -232,7 +287,7 @@ internal fun VoiceStudioSettings(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                status = error.message ?: "语音操作失败。"
+                status = MediaNotice(error.message ?: "语音操作失败。", failed = true)
             } finally {
                 activity = null
                 busy = false
@@ -259,14 +314,14 @@ internal fun VoiceStudioSettings(
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(provider.name, style = MaterialTheme.typography.bodySmall)
+        MediaProviderSummary(provider, requestIssue)
         SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 300.dp).fillMaxWidth()) {
             SegmentedButton(
-                selected = !mode, enabled = !busy && !recording, onClick = { mode = false },
+                selected = !mode, enabled = !busy && !recording, onClick = { mode = false; status = null },
                 shape = SegmentedButtonDefaults.itemShape(0, 2),
             ) { Text("朗读") }
             SegmentedButton(
-                selected = mode, enabled = !busy && !recording, onClick = { mode = true },
+                selected = mode, enabled = !busy && !recording, onClick = { mode = true; status = null },
                 shape = SegmentedButtonDefaults.itemShape(1, 2),
             ) { Text("转写") }
         }
@@ -278,55 +333,78 @@ internal fun VoiceStudioSettings(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (mode) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            val audio = selectedAudio
-                            if (audio != null && !recording) {
-                                Surface(
-                                    onClick = ::chooseAudio, enabled = !busy,
-                                    modifier = Modifier.weight(1f),
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                ) {
-                                    Row(
-                                        Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 5.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        StudioGlyph(StudioIcon.LIBRARY, modifier = Modifier.size(18.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(if (fromRecording) "已录制音频" else "已选文件",
-                                                style = MaterialTheme.typography.labelMedium)
-                                            Text(audio.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.bodySmall)
-                                        }
+                        if (recording) {
+                            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("正在录音", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                        style = MaterialTheme.typography.titleSmall)
+                                    Text("录音最长 2 分钟。", style = MaterialTheme.typography.bodySmall)
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilledTonalButton(enabled = !busy, onClick = {
+                                            run(VoiceActivity.FINISHING_RECORDING) {
+                                                try {
+                                                    selectedAudio = finishMicrophone()
+                                                    fromRecording = true
+                                                } finally {
+                                                    recording = false
+                                                }
+                                            }
+                                        }) { Text("停止并保留") }
+                                        TextButton(enabled = !busy, onClick = {
+                                            run {
+                                                try {
+                                                    discardMicrophone()
+                                                } finally {
+                                                    recording = false
+                                                }
+                                            }
+                                        }) { Text("放弃录音") }
                                     }
                                 }
-                            } else {
-                                TextButton(
-                                    enabled = !busy && !recording,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                    onClick = ::chooseAudio,
-                                ) { Text("选取音频文件") }
                             }
-                            TextButton(enabled = !busy, onClick = {
-                                run {
-                                    if (recording) {
-                                        recording = false
-                                        selectedAudio = finishMicrophone()
-                                        fromRecording = true
-                                    } else {
+                        } else {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                val audio = selectedAudio
+                                if (audio != null) {
+                                    Surface(
+                                        onClick = ::chooseAudio, enabled = !busy,
+                                        modifier = Modifier.weight(1f),
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    ) {
+                                        Row(
+                                            Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 5.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            StudioGlyph(StudioIcon.LIBRARY, modifier = Modifier.size(18.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(if (fromRecording) "已录制音频" else "已选文件",
+                                                    style = MaterialTheme.typography.labelMedium)
+                                                Text(audio.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    TextButton(
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        onClick = ::chooseAudio,
+                                    ) { Text("选取音频文件") }
+                                }
+                                TextButton(enabled = !busy, onClick = {
+                                    run(VoiceActivity.STARTING_RECORDING) {
                                         stopSpeech()
                                         startMicrophone()
                                         recording = true
-                                        transcript = ""
                                     }
-                                }
-                            }) { Text(if (recording) "停止录音" else "麦克风录音") }
+                                }) { Text("麦克风录音") }
+                            }
                         }
-                        if (recording) Text("录音最长 2 分钟。停止后可选择转写。")
                         OutlinedTextField(
                             transcribeModel, { transcribeModel = it }, Modifier.fillMaxWidth(),
-                            label = { Text("转写模型 ID") }, enabled = !busy, singleLine = true,
+                            label = { Text("转写模型 ID") }, enabled = !busy && !recording, singleLine = true,
                         )
                     } else {
                         OutlinedTextField(
@@ -347,15 +425,16 @@ internal fun VoiceStudioSettings(
                             FlowRow {
                                 TextButton(enabled = !busy, onClick = { run { playSpeech(audio.bytes) } }) { Text("播放") }
                                 TextButton(onClick = ::stopSpeech) { Text("停止") }
-                                TextButton(enabled = !busy, onClick = { run { exportMedia(audio) } }) { Text("下载") }
+                                TextButton(enabled = !busy, onClick = { run {
+                                    if (exportMedia(audio)) status = MediaNotice("已下载音频。")
+                                } }) { Text("下载") }
                                 TextButton(enabled = !busy, onClick = {
                                     store(audio)
-                                    status = "已存入文件库。"
+                                    status = MediaNotice("已存入文件库。")
                                 }) { Text("存入文件库") }
                             }
                         }
                     }
-                    status?.let { Text(it) }
                 }
             }
         }
@@ -363,6 +442,7 @@ internal fun VoiceStudioSettings(
         val canRun = if (mode) selectedAudio != null && transcribeModel.isNotBlank()
             else text.isNotBlank() && voice.isNotBlank() && speechModel.isNotBlank()
         if (activity?.isRequest == true) LinearProgressIndicator(Modifier.fillMaxWidth())
+        status?.let { MediaFeedback(it) }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -381,7 +461,7 @@ internal fun VoiceStudioSettings(
                     style = MaterialTheme.typography.labelLarge,
                 )
             }
-            Button(enabled = !busy && !recording && canRun, onClick = {
+            Button(enabled = requestIssue == null && !busy && !recording && canRun, onClick = {
                 run(if (mode) VoiceActivity.TRANSCRIBING else VoiceActivity.SYNTHESIZING) {
                     if (mode) {
                         val audio = checkNotNull(selectedAudio)

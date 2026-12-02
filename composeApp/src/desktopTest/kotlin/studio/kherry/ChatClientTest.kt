@@ -20,6 +20,54 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun draftCommitKeepsFormattingAndExplicitTitles() {
+        val text = "    val example = 1\n"
+        val renamed = Conversation(SavedConversation(1, title = "代码", draft = text))
+        val message = requireNotNull(renamed.draftMessage())
+        renamed.commitDraft(message)
+        assertEquals(text, renamed.messages.single().content)
+        assertEquals("代码", renamed.title)
+        assertEquals("", renamed.draft)
+
+        val firstLine = "x".repeat(31) + "😀"
+        val unnamed = Conversation(SavedConversation(2, draft = "  \n$firstLine\nsecond line"))
+        unnamed.commitDraft(requireNotNull(unnamed.draftMessage()))
+        assertEquals("x".repeat(31), unnamed.title)
+        unnamed.draft = "  "
+        assertEquals(null, unnamed.draftMessage())
+        unnamed.draftImage = ChatImage("test.png", "image/png", "")
+        assertEquals("请分析这张图片。", unnamed.draftMessage()?.content)
+    }
+
+    @Test
+    fun searchFindsDraftAttachmentAndLatestMatchingMessage() {
+        val image = ChatImage("设计图.png", "image/png", "")
+        val chat = Conversation(SavedConversation(1, title = "接口", draft = "本周草稿", messages = listOf(
+            Message("user", "first ANSWER", image = image),
+            Message("assistant", "latest answer"),
+        )))
+        assertEquals("", chat.searchExcerpt(" 接口 "))
+        assertEquals("本周草稿", chat.searchExcerpt("本周"))
+        assertEquals("设计图.png", chat.searchExcerpt("计图"))
+        assertEquals("latest answer", chat.searchExcerpt(" ANSWER "))
+        assertEquals(null, chat.searchExcerpt("找不到"))
+    }
+
+    @Test
+    fun nextDraftSurvivesStreamingAndSaving() = runBlocking {
+        val chat = Conversation(SavedConversation(1, draft = "first"))
+        chat.commitDraft(requireNotNull(chat.draftMessage()))
+        chat.receiveReply("model", replaceLast = false) { receive ->
+            receive("hel")
+            chat.draft = "next"
+            assertEquals("next", chat.snapshot().draft)
+            receive("lo")
+        }
+        assertEquals("next", chat.snapshot().draft)
+        assertEquals("hello", chat.messages.last().content)
+    }
+
+    @Test
     fun stoppedRegenerationKeepsThePreviousCompleteReplyAndSavesItWhileStreaming() = runBlocking {
         val question = Message("user", "original question")
         val oldReply = Message("assistant", "saved answer", modelLabel = "previous")

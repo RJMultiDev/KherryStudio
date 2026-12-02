@@ -36,6 +36,7 @@ class SettingsTouchScrollTest {
             settings.release(Offset(60f, 30f))
 
             assertTrue(settings.scroll.value > 0, "A touch-marked press followed by unmarked AWT moves should scroll")
+            assertEquals(listOf(true, false), settings.dragging)
             assertEquals(0, settings.clicks, "A vertical swipe must not open a row")
         } finally {
             settings.scene.close()
@@ -63,6 +64,7 @@ class SettingsTouchScrollTest {
             settings.release(Offset(60f, 117f))
             assertEquals(0, settings.scroll.value, "Sub-slop touch jitter must not start a scroll")
             assertEquals(beforeTap + 1, settings.clicks)
+            assertTrue(settings.dragging.isEmpty())
         } finally {
             settings.scene.close()
         }
@@ -70,6 +72,7 @@ class SettingsTouchScrollTest {
 
     private class ScrollScene {
         val scroll = ScrollState(0)
+        val dragging = mutableListOf<Boolean>()
         var clicks = 0
         private val source = Canvas()
         private val touchMarker = MouseEvent::class.java.getDeclaredField("causedByTouchEvent").apply {
@@ -77,7 +80,7 @@ class SettingsTouchScrollTest {
         }
         private var eventTime = 1L
         val scene = ImageComposeScene(width = 180, height = 150) {
-            Column(Modifier.fillMaxSize().promotedTouchDragScroll(scroll).verticalScroll(scroll)) {
+            Column(Modifier.fillMaxSize().promotedTouchDragScroll(scroll) { dragging.add(it) }.verticalScroll(scroll)) {
                 repeat(10) {
                     Box(Modifier.fillMaxWidth().height(50.dp).clickable { clicks++ })
                 }

@@ -11,12 +11,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+
+private data class WorkspaceFeedback(val text: String, val failed: Boolean = false)
 
 @OptIn(ExperimentalUuidApi::class)
 @Composable
@@ -30,12 +41,13 @@ internal fun WorkspaceLibrary(
     onInsert: (String) -> Unit,
     editing: LibraryItem?,
     edit: (LibraryItem?) -> Unit,
+    reportDocumentDirty: (Boolean) -> Unit = {},
 ) {
     var section by remember { mutableStateOf(LibraryKind.NOTE) }
     var query by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<LibraryItem?>(null) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var importing by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<WorkspaceFeedback?>(null) }
+    var importing by remember { mutableStateOf<String?>(null) }
     var importsOpen by remember(section) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val toDelete = deleting
@@ -44,50 +56,70 @@ internal fun WorkspaceLibrary(
         if (editing.kind == LibraryKind.FILE) {
             LibraryFilePreview(editing)
         } else {
-            LibraryDocumentEditor(editing, save = {
-                save(it)
-                edit(null)
-            })
+            LibraryDocumentEditor(
+                editing,
+                stored = items.any { it.id == editing.id },
+                reportDirty = reportDocumentDirty,
+                save = {
+                    save(it)
+                    edit(null)
+                },
+            )
         }
         return
     }
+    val search = query.trim()
     val results = items.filter { item ->
-        item.kind == section && (item.title.contains(query, true) ||
-            item.collection.contains(query, true) || (item.kind != LibraryKind.FILE && item.body.contains(query, true)))
+        item.kind == section && (item.title.contains(search, true) ||
+            item.collection.contains(search, true) || (item.kind != LibraryKind.FILE && item.body.contains(search, true)))
     }.sortedBy { it.title }
-    fun importFile(kind: LibraryKind) {
+    fun runImport(progress: String, action: suspend () -> String?) {
+        if (importing != null) return
+        importing = progress
+        status = null
+        listState.requestScrollToItem(0)
         scope.launch {
             try {
-                if (kind == LibraryKind.FILE) {
-                    val file = pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp", "wav") ?: return@launch
-                    save(file.asLibraryItem(Uuid.random().toString()))
-                } else {
-                    val (name, text) = pickDocument(provider, apiKey, requestMode) ?: return@launch
-                    edit(LibraryItem(Uuid.random().toString(), kind, name, text))
-                }
+                status = action()?.let { WorkspaceFeedback(it) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                status = error.message ?: "导入失败。"
+                status = WorkspaceFeedback(error.message ?: "导入失败。", failed = true)
+            } finally {
+                importing = null
+            }
+        }
+    }
+    fun changeQuery(value: String) {
+        if (value == query) return
+        query = value
+        listState.requestScrollToItem(0)
+    }
+    fun importFile(kind: LibraryKind) {
+        runImport("正在导入文件…") {
+            if (kind == LibraryKind.FILE) {
+                val file = pickMediaFile(16_000_000, "png", "jpg", "jpeg", "webp", "wav") ?: return@runImport null
+                save(file.asLibraryItem(Uuid.random().toString()))
+                "已导入「${file.name}」。"
+            } else {
+                val (name, text) = pickDocument(provider, apiKey, requestMode) ?: return@runImport null
+                edit(LibraryItem(Uuid.random().toString(), kind, name, text))
+                null
             }
         }
     }
 
     fun importFolder() {
-        importing = true
-        status = null
-        scope.launch {
-            try {
-                val imported = pickKnowledgeFolder(provider, apiKey, requestMode) ?: return@launch
-                imported.files.forEach(save)
-                status = "已导入 ${imported.files.size} 份资料，跳过 ${imported.skipped} 份。每次最多读取 24 份文档。"
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                status = error.message ?: "目录导入失败。"
-            } finally {
-                importing = false
+        runImport("正在导入目录…") {
+            val imported = pickKnowledgeFolder(provider, apiKey, requestMode) ?: return@runImport null
+            imported.files.forEach(save)
+            val feedback = when {
+                imported.files.isEmpty() && imported.skipped == 0 -> "未找到可导入的文件。"
+                imported.files.isEmpty() -> "未导入文件，跳过了 ${imported.skipped} 份。"
+                imported.skipped == 0 -> "已导入 ${imported.files.size} 份资料。"
+                else -> "已导入 ${imported.files.size} 份资料，跳过 ${imported.skipped} 份。"
             }
+            if (imported.files.size + imported.skipped == 24) "$feedback 每次最多读取 24 份文档。" else feedback
         }
     }
 
@@ -100,17 +132,21 @@ internal fun WorkspaceLibrary(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedTextField(
-                        query, { query = it }, modifier = Modifier.weight(1f),
-                        label = { Text("搜索标题和正文") }, singleLine = true,
+                        query, ::changeQuery, modifier = Modifier.weight(1f),
+                        label = { Text(if (section == LibraryKind.FILE) "搜索文件名" else "搜索${section.label}") },
+                        singleLine = true,
+                        trailingIcon = if (query.isNotEmpty()) {
+                            { IconButton(onClick = { changeQuery("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索") } }
+                        } else null,
                     )
                     if (section != LibraryKind.FILE) {
-                        FilledTonalIconButton(onClick = {
+                        FilledTonalIconButton(enabled = importing == null, onClick = {
                             edit(LibraryItem(Uuid.random().toString(), section, "", ""))
                         }) { StudioGlyph(StudioIcon.ADD, "新建${section.label}") }
                     }
                     if (section != LibraryKind.PROMPT) {
                         Box {
-                            IconButton(onClick = { importsOpen = true }) {
+                            IconButton(enabled = importing == null, onClick = { importsOpen = true }) {
                                 StudioGlyph(StudioIcon.MORE, "导入选项")
                             }
                             DropdownMenu(importsOpen, onDismissRequest = { importsOpen = false }) {
@@ -124,7 +160,7 @@ internal fun WorkspaceLibrary(
                                 if (section == LibraryKind.SOURCE) {
                                     DropdownMenuItem(
                                         text = { Text("导入目录到集合") },
-                                        enabled = !importing,
+                                        enabled = importing == null,
                                         onClick = {
                                             importsOpen = false
                                             importFolder()
@@ -140,13 +176,35 @@ internal fun WorkspaceLibrary(
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(LibraryKind.NOTE, LibraryKind.SOURCE, LibraryKind.PROMPT, LibraryKind.FILE).forEach { kind ->
-                    FilterChip(selected = section == kind, onClick = { section = kind }, label = { Text(kind.label) })
+                    FilterChip(
+                        selected = section == kind,
+                        enabled = importing == null,
+                        onClick = {
+                            if (section != kind) {
+                                section = kind
+                                listState.requestScrollToItem(0)
+                            }
+                        },
+                        label = { Text(kind.label) },
+                    )
                 }
             }
         }
-        if (importing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        status?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
-        if (results.isEmpty()) item { Text("暂无匹配内容", style = MaterialTheme.typography.bodySmall) }
+        importing?.let { progress -> item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(progress, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        } }
+        status?.let { feedback -> item {
+            Text(feedback.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = if (feedback.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        } }
+        if (results.isEmpty() && importing == null) item {
+            Text(if (search.isEmpty()) "暂无${section.label}" else "没有匹配的${section.label}",
+                style = MaterialTheme.typography.bodySmall)
+        }
         items(results, key = { it.id }) { item ->
             var actions by remember { mutableStateOf(false) }
             ListItem(
@@ -156,7 +214,7 @@ internal fun WorkspaceLibrary(
                 } else null,
                 trailingContent = {
                     Box {
-                        IconButton(onClick = { actions = true }) {
+                        IconButton(enabled = importing == null, onClick = { actions = true }) {
                             StudioGlyph(StudioIcon.MORE, "${item.title}的操作", Modifier.size(18.dp))
                         }
                         DropdownMenu(actions, onDismissRequest = { actions = false }) {
@@ -173,7 +231,7 @@ internal fun WorkspaceLibrary(
                         }
                     }
                 },
-                modifier = Modifier.clickable { edit(item) },
+                modifier = Modifier.clickable(enabled = importing == null, role = Role.Button) { edit(item) },
             )
             HorizontalDivider()
         }
@@ -188,8 +246,13 @@ internal fun WorkspaceLibrary(
 
 @Composable
 private fun LibraryFilePreview(item: LibraryItem) {
-    val file = remember(item) { runCatching { item.mediaFile() }.getOrNull() }
-    var error by remember(item.id) { mutableStateOf<String?>(null) }
+    val decoded by produceState<Result<MediaFile>?>(null, item) {
+        value = null
+        value = withContext(Dispatchers.Default) { runCatching { item.mediaFile() } }
+    }
+    val file = decoded?.getOrNull()
+    var status by remember(item.id) { mutableStateOf<WorkspaceFeedback?>(null) }
+    var exporting by remember(item.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     DisposableEffect(item.id) { onDispose { stopSpeech() } }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -197,14 +260,18 @@ private fun LibraryFilePreview(item: LibraryItem) {
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
-                file == null -> Text("文件数据无法读取。")
+                decoded == null -> CircularProgressIndicator(
+                    Modifier.size(28.dp).semantics { contentDescription = "正在读取文件" },
+                )
+                file == null -> Text("文件数据无法读取。", color = MaterialTheme.colorScheme.error)
                 file.name.endsWith(".wav", ignoreCase = true) -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = {
+                            status = null
                             try {
                                 playSpeech(file.bytes)
                             } catch (failure: Exception) {
-                                error = failure.message ?: "无法播放音频。"
+                                status = WorkspaceFeedback(failure.message ?: "无法播放音频。", failed = true)
                             }
                         }) { Text("播放") }
                         OutlinedButton(onClick = ::stopSpeech) { Text("停止") }
@@ -213,70 +280,101 @@ private fun LibraryFilePreview(item: LibraryItem) {
                 else -> ImagePreview(file.bytes)
             }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        FilledTonalButton(modifier = Modifier.align(Alignment.End), enabled = file != null, onClick = {
+        status?.let { feedback ->
+            Text(feedback.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                color = if (feedback.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        FilledTonalButton(modifier = Modifier.align(Alignment.End), enabled = file != null && !exporting, onClick = {
+            val selected = file ?: return@FilledTonalButton
+            if (exporting) return@FilledTonalButton
+            exporting = true
+            status = null
             scope.launch {
                 try {
-                    exportMedia(checkNotNull(file))
+                    if (exportMedia(selected)) status = WorkspaceFeedback("文件已导出。")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    error = failure.message ?: "无法导出文件。"
+                    status = WorkspaceFeedback(failure.message ?: "无法导出文件。", failed = true)
+                } finally {
+                    exporting = false
                 }
             }
-        }) { Text("导出") }
+        }) { Text(if (exporting) "正在导出…" else "导出") }
     }
 }
 
 @Composable
-private fun LibraryDocumentEditor(editor: LibraryItem, save: (LibraryItem) -> Unit) {
+private fun LibraryDocumentEditor(
+    editor: LibraryItem,
+    stored: Boolean,
+    reportDirty: (Boolean) -> Unit,
+    save: (LibraryItem) -> Unit,
+) {
     var draft by remember(editor.id) { mutableStateOf(editor) }
     var preview by remember(editor.id) { mutableStateOf(false) }
+    val report by rememberUpdatedState(reportDirty)
+    val unsavedImport = !stored && (editor.title.isNotBlank() || editor.body.isNotBlank())
+    val dirty = unsavedImport || draft != editor
+    SideEffect { report(dirty) }
+    DisposableEffect(editor.id) { onDispose { report(false) } }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            draft.title, { draft = draft.copy(title = it) },
-            modifier = Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true,
-        )
-        if (editor.kind == LibraryKind.SOURCE) {
-            OutlinedTextField(
-                draft.collection, { draft = draft.copy(collection = it) },
-                modifier = Modifier.fillMaxWidth(), label = { Text("知识集合") }, singleLine = true,
-                supportingText = { Text("同名集合可在对话中一起检索。") },
-            )
-        }
-        if (editor.kind == LibraryKind.NOTE) {
-            SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 240.dp).fillMaxWidth()) {
-                SegmentedButton(
-                    selected = !preview,
-                    onClick = { preview = false },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                ) { Text("编辑") }
-                SegmentedButton(
-                    selected = preview,
-                    onClick = { preview = true },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                ) { Text("预览") }
-            }
-        }
-        if (preview) {
-            Surface(
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp),
-                shape = OutlinedTextFieldDefaults.shape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val short = maxHeight < 360.dp
+            Column(
+                if (short) Modifier.fillMaxWidth().settingsVerticalScroll() else Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(Modifier.settingsVerticalScroll().padding(14.dp)) {
-                    SelectionContainer { RichMarkdown(draft.body) }
+                OutlinedTextField(
+                    draft.title, { draft = draft.copy(title = it) },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true,
+                )
+                if (editor.kind == LibraryKind.SOURCE) {
+                    OutlinedTextField(
+                        draft.collection, { draft = draft.copy(collection = it) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("知识集合") }, singleLine = true,
+                        supportingText = { Text("同名集合可在对话中一起检索。") },
+                    )
+                }
+                if (editor.kind == LibraryKind.NOTE) {
+                    SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 240.dp).fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !preview,
+                            onClick = { preview = false },
+                            shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        ) { Text("编辑") }
+                        SegmentedButton(
+                            selected = preview,
+                            onClick = { preview = true },
+                            shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        ) { Text("预览") }
+                    }
+                }
+                val body = if (short) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth()
+                if (preview) {
+                    Surface(
+                        modifier = body,
+                        shape = OutlinedTextFieldDefaults.shape,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                        Column((if (short) Modifier else Modifier.settingsVerticalScroll()).padding(14.dp)) {
+                            if (draft.body.isBlank()) Text("输入正文后预览。")
+                            else SelectionContainer { RichMarkdown(draft.body) }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(
+                        draft.body, { draft = draft.copy(body = it) },
+                        modifier = body, label = { Text("正文") }, minLines = if (short) 4 else 1,
+                        maxLines = if (short) 8 else Int.MAX_VALUE,
+                    )
                 }
             }
-        } else {
-            OutlinedTextField(
-                draft.body, { draft = draft.copy(body = it) },
-                modifier = Modifier.weight(1f).fillMaxWidth(), label = { Text("正文") },
-            )
         }
         HorizontalDivider()
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            Button(enabled = draft.title.isNotBlank() && draft.body.isNotBlank(), onClick = {
+            Button(enabled = dirty && draft.title.isNotBlank() && draft.body.isNotBlank(), onClick = {
+                report(false)
                 save(draft.copy(title = draft.title.trim(), collection = draft.collection.trim()))
             }) { Text("保存") }
         }
@@ -304,36 +402,73 @@ internal fun TranslationSettings(
     var language by remember { mutableStateOf("英语") }
     var output by remember { mutableStateOf("") }
     var showResult by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var resultSource by remember { mutableStateOf("") }
+    var resultLanguage by remember { mutableStateOf("") }
+    var complete by remember { mutableStateOf(false) }
+    var stopped by remember { mutableStateOf(false) }
+    var translationError by remember { mutableStateOf<String?>(null) }
+    var request by remember { mutableStateOf<Job?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    var importError by remember { mutableStateOf<String?>(null) }
+    var incoming by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportNotice by remember { mutableStateOf<WorkspaceFeedback?>(null) }
+    val busy = request != null
+    val editingEnabled = !busy && !importing
     val scope = rememberCoroutineScope()
     fun translate() {
+        if (request != null || importing || exporting || source.isBlank() || language.isBlank()) return
         val prompt = source
-        val target = language
+        val target = language.trim()
+        resultSource = prompt
+        resultLanguage = target
         output = ""
         showResult = true
-        error = null
-        busy = true
-        scope.launch {
+        translationError = null
+        exportNotice = null
+        complete = false
+        stopped = false
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 streamReply(provider, apiKey, listOf(
                     Message("system", "将用户消息翻译成$target，保留原来的排版，仅输出译文。"),
                     Message("user", prompt),
                 ), requestMode = requestMode) { output += it }
+                complete = output.isNotBlank()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "翻译失败。"
+                translationError = failure.message ?: "翻译失败。"
             } finally {
-                busy = false
+                request = null
+            }
+        }
+        request = job
+        job.start()
+    }
+
+    fun importSource() {
+        if (request != null || importing || exporting) return
+        importing = true
+        importError = null
+        scope.launch {
+            try {
+                val document = pickDocument(provider, apiKey, requestMode) ?: return@launch
+                if (source.isBlank() || source == document.second) source = document.second
+                else incoming = document
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                importError = failure.message ?: "导入失败。"
+            } finally {
+                importing = false
             }
         }
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
-        val resultVisible = output.isNotBlank() && showResult
-        if (output.isNotBlank()) {
+        if (resultLanguage.isNotBlank()) {
             SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 240.dp).fillMaxWidth()) {
                 SegmentedButton(selected = !showResult, onClick = { showResult = false },
                     shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("原文") }
@@ -341,66 +476,116 @@ internal fun TranslationSettings(
                     shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("译文") }
             }
         }
-        if (resultVisible) {
-            Row(
+        if (showResult) {
+            val sameDraft = resultSource == source && resultLanguage == language.trim()
+            Text(
+                "${if (sameDraft) "译文" else "上次译文"} · $resultLanguage",
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (complete) FlowRow(
                 Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
             ) {
-                Text("译文", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(
-                    enabled = !busy, onClick = { insert(output) },
+                    enabled = !exporting, onClick = { insert(output) },
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) { Text("插入对话") }
-                TextButton(enabled = !busy, contentPadding = PaddingValues(horizontal = 8.dp), onClick = {
+                TextButton(enabled = !exporting, contentPadding = PaddingValues(horizontal = 8.dp), onClick = {
+                    if (exporting) return@TextButton
+                    val result = output
+                    exporting = true
+                    exportNotice = null
                     scope.launch {
                         try {
-                            exportText("kherry-translation", "txt", output)
+                            if (exportText("kherry-translation", "txt", result)) exportNotice = WorkspaceFeedback("译文已保存。")
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            error = failure.message ?: "导出失败。"
+                            exportNotice = WorkspaceFeedback(failure.message ?: "导出失败。", failed = true)
+                        } finally {
+                            exporting = false
                         }
                     }
-                }) { Text("保存译文") }
+                }) { Text(if (exporting) "正在保存…" else "保存译文") }
             }
             HorizontalDivider()
-            Column(Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll()) {
-                SelectionContainer { Text(output) }
+            Column(Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val failure = translationError
+                val message = when {
+                    failure != null -> failure
+                    stopped -> "已停止翻译。"
+                    busy && output.isEmpty() -> "等待模型回复…"
+                    !busy && !complete && output.isBlank() -> "没有收到译文。"
+                    else -> null
+                }
+                message?.let {
+                    Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = if (failure == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                }
+                if (output.isNotEmpty()) SelectionContainer { Text(output) }
+            }
+            exportNotice?.let { feedback ->
+                Text(feedback.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (feedback.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            OutlinedTextField(
-                language, { language = it }, modifier = Modifier.fillMaxWidth(), label = { Text("目标语言") },
-                enabled = !busy, singleLine = true,
-            )
-            OutlinedTextField(
-                source, { source = it }, modifier = Modifier.fillMaxWidth().weight(1f),
-                label = { Text("原文") }, enabled = !busy,
-            )
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val short = maxHeight < 250.dp
+                Column(
+                    if (short) Modifier.fillMaxWidth().settingsVerticalScroll() else Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        language, { language = it }, modifier = Modifier.fillMaxWidth(), label = { Text("目标语言") },
+                        enabled = editingEnabled, singleLine = true,
+                    )
+                    OutlinedTextField(
+                        source, { source = it },
+                        modifier = if (short) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f),
+                        label = { Text("原文") }, enabled = editingEnabled,
+                        minLines = if (short) 3 else 1, maxLines = if (short) 7 else Int.MAX_VALUE,
+                    )
+                }
+            }
+            importError?.let {
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+            }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (!resultVisible) {
+        if (busy || importing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) {
+            TextButton(modifier = Modifier.align(Alignment.End), onClick = {
+                stopped = true
+                request?.cancel()
+            }) { Text("停止翻译") }
+        } else if (!showResult) {
             HorizontalDivider()
-            Row(
+            FlowRow(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                TextButton(enabled = !busy, onClick = {
-                    scope.launch {
-                        try {
-                            pickDocument(provider, apiKey, requestMode)?.let { source = it.second }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            error = failure.message ?: "导入失败。"
-                        }
-                    }
-                }) { Text("从文件载入原文") }
-                Button(enabled = !busy && source.isNotBlank() && language.isNotBlank(), onClick = ::translate) {
-                    Text(if (busy) "翻译中…" else "翻译")
+                TextButton(enabled = !importing && !exporting, onClick = ::importSource) {
+                    Text(if (importing) "正在载入…" else "从文件载入原文")
+                }
+                Button(enabled = editingEnabled && !exporting && source.isNotBlank() && language.isNotBlank(), onClick = ::translate) {
+                    Text("翻译")
                 }
             }
         }
+    }
+    incoming?.let { document ->
+        AlertDialog(
+            onDismissRequest = { incoming = null },
+            title = { Text("替换当前原文？") },
+            text = { Text("将用「${document.first}」的内容替换正在编辑的原文。") },
+            dismissButton = { TextButton(onClick = { incoming = null }) { Text("取消") } },
+            confirmButton = {
+                Button(onClick = {
+                    source = document.second
+                    incoming = null
+                }) { Text("替换原文") }
+            },
+        )
     }
 }

@@ -65,6 +65,41 @@ internal class Conversation(saved: SavedConversation) {
     val readingPosition by lazy { ChatReadingPosition() }
     private var completedReplyBeingReplaced by mutableStateOf<Message?>(null)
 
+    fun draftMessage(): Message? {
+        if (draft.isBlank() && draftImage == null) return null
+        return Message("user", draft.ifBlank { "请分析这张图片。" }, image = draftImage)
+    }
+
+    fun commitDraft(message: Message) {
+        if (messages.isEmpty() && title == "新对话") {
+            title = message.content.lineSequence().firstOrNull { it.isNotBlank() }
+                ?.trim()?.take(32)?.dropLastWhile { it.isHighSurrogate() } ?: title
+        }
+        messages.add(message)
+        draft = ""
+        draftImage = null
+    }
+
+    // An empty excerpt means the title itself matched.
+    fun searchExcerpt(query: String): String? {
+        val term = query.trim()
+        if (term.isEmpty() || title.contains(term, ignoreCase = true)) return ""
+        val fields = sequenceOf(draft, draftImage?.name) + messages.asReversed().asSequence()
+            .flatMap { sequenceOf(it.content, it.image?.name) }
+        for (field in fields.filterNotNull()) {
+            val match = field.indexOf(term, ignoreCase = true)
+            if (match < 0) continue
+            val start = (match - 14).coerceAtLeast(0)
+            val end = (match + term.length + 40).coerceAtMost(field.length)
+            return buildString {
+                if (start > 0) append('…')
+                append(field.substring(start, end).replace('\n', ' '))
+                if (end < field.length) append('…')
+            }
+        }
+        return null
+    }
+
     fun snapshot(): SavedConversation {
         val history = messages.toList()
         val savedHistory = completedReplyBeingReplaced?.let { history.dropLast(1) + it } ?: history
@@ -325,14 +360,8 @@ private fun ChatStudio(
         if (conversations.isEmpty()) newConversation() else selectConversation(conversations.first())
     }
 
-    fun insertIntoDraft(text: String) {
-        if (active.request == null) {
-            active.draft = listOf(active.draft, text).filter { it.isNotBlank() }.joinToString("\n\n")
-        }
-    }
-
     fun insertFromSettings(text: String) {
-        insertIntoDraft(text)
+        active.draft = listOf(active.draft, text).filter { it.isNotBlank() }.joinToString("\n\n")
         settingsOpen = false
     }
 
@@ -382,25 +411,11 @@ private fun ChatStudio(
         }
     }
 
-    fun draftMessage(chat: Conversation): Message? {
-        val image = chat.draftImage
-        val text = chat.draft.trim()
-        if (text.isEmpty() && image == null) return null
-        return Message("user", text.ifEmpty { "请分析这张图片。" }, image = image)
-    }
-
-    fun commitDraft(chat: Conversation, message: Message) {
-        if (chat.messages.isEmpty()) chat.title = message.content.take(32)
-        chat.messages.add(message)
-        chat.draft = ""
-        chat.draftImage = null
-    }
-
     fun send() {
         val chat = active
         if (chat.request != null) return
-        val message = draftMessage(chat) ?: return
-        commitDraft(chat, message)
+        val message = chat.draftMessage() ?: return
+        chat.commitDraft(message)
         requestReply(chat)
     }
 
@@ -498,7 +513,7 @@ private fun ChatStudio(
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         active.title, maxLines = if (!wide && presetItem == null) 2 else 1,
-                                        style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                                        overflow = TextOverflow.Ellipsis, style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                                     )
                                     presetItem?.let {
                                         Text(it.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -515,7 +530,7 @@ private fun ChatStudio(
                                         wide -> 180.dp
                                         else -> 132.dp
                                     }),
-                                    contentPadding = PaddingValues(horizontal = if (wide) 14.dp else 10.dp),
+                                    contentPadding = PaddingValues(horizontal = if (wide) 14.dp else 8.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
                                         containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer,
                                     ),
@@ -525,6 +540,7 @@ private fun ChatStudio(
                                         Spacer(Modifier.width(8.dp))
                                     }
                                     Text(if (wide) "${provider.name} · ${provider.model}" else provider.model,
+                                        style = if (wide) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 if (modelMenu) {
@@ -653,8 +669,18 @@ private fun ChatStudio(
                                 )
                             }
                         }
-                        active.error?.let {
-                            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.error)
+                        active.error?.let { error ->
+                            Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                shape = MaterialTheme.shapes.medium, color = colors.errorContainer) {
+                                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(error, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                    TextButton(onClick = { workspaceError = error }) { Text("详情") }
+                                    IconButton(onClick = { active.error = null }) {
+                                        StudioGlyph(StudioIcon.CLOSE, "关闭请求错误")
+                                    }
+                                }
+                            }
                         }
                         val requesting = active.request != null
                         val draftImage = active.draftImage
@@ -682,17 +708,23 @@ private fun ChatStudio(
                                         TextField(
                                             value = active.draft,
                                             onValueChange = { active.draft = it },
-                                            modifier = Modifier.weight(1f).onFocusChanged { composerFocused = it.hasFocus },
-                                            placeholder = { Text("输入消息") },
+                                            modifier = Modifier.weight(1f).onFocusChanged { composerFocused = it.hasFocus }
+                                                .onPreviewKeyEvent { event ->
+                                                    val shortcut = (event.isCtrlPressed || event.isMetaPressed) &&
+                                                        !event.isAltPressed && !event.isShiftPressed &&
+                                                        (event.key == Key.Enter || event.key == Key.NumPadEnter)
+                                                    if (shortcut && event.type == KeyEventType.KeyDown) send()
+                                                    shortcut
+                                                },
+                                            placeholder = { Text(if (requesting) "起草下一条消息" else "输入消息") },
                                             textStyle = MaterialTheme.typography.bodyLarge,
                                             maxLines = 5,
-                                            enabled = !requesting,
                                             colors = TextFieldDefaults.colors(
                                                 focusedContainerColor = transparent, unfocusedContainerColor = transparent,
                                                 disabledContainerColor = transparent, focusedIndicatorColor = transparent,
                                                 unfocusedIndicatorColor = transparent, disabledIndicatorColor = transparent,
                                             ),
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                            keyboardOptions = KeyboardOptions(imeAction = if (requesting) ImeAction.Default else ImeAction.Send),
                                             keyboardActions = KeyboardActions(onSend = { send() }),
                                         )
                                         if (requesting) {
@@ -789,7 +821,11 @@ private fun ChatStudio(
                     AlertDialog(
                         onDismissRequest = { workspaceError = null },
                         title = { Text("操作失败") },
-                        text = { Text(error) },
+                        text = {
+                            Column(Modifier.fillMaxWidth().settingsVerticalScroll()) {
+                                SelectionContainer { Text(error) }
+                            }
+                        },
                         confirmButton = { TextButton(onClick = { workspaceError = null }) { Text("关闭") } },
                     )
                 }
@@ -852,22 +888,30 @@ private fun ChatStudio(
                     closePanel()
                 }
                 if (settingsOpen) {
-                    var confirmDiscard by remember { mutableStateOf(false) }
+                    var editorDirty by remember { mutableStateOf(false) }
+                    var pendingDiscard by remember { mutableStateOf<(() -> Unit)?>(null) }
+                    fun navigate(discardRequired: Boolean, action: () -> Unit) {
+                        if (discardRequired) pendingDiscard = action else action()
+                    }
                     WorkspaceSettingsDialog(
                         section = settingsSection,
                         compact = maxWidth < 690.dp,
-                        select = {
-                            leaveSettingsDetail?.invoke()
-                            settingsSection = it
+                        select = { next ->
+                            navigate(editorDirty) {
+                                leaveSettingsDetail?.invoke()
+                                settingsSection = next
+                            }
                         },
                         close = {
-                            if (settingsDraft == appearance && requestModeDraft == requestMode) {
+                            navigate(editorDirty || settingsDraft != appearance || requestModeDraft != requestMode) {
+                                settingsDraft = appearance
+                                requestModeDraft = requestMode
                                 leaveSettingsDetail?.invoke()
                                 settingsOpen = false
-                            } else confirmDiscard = true
+                            }
                         },
                         detailTitle = settingsDetailTitle,
-                        leaveDetail = leaveSettingsDetail,
+                        leaveDetail = leaveSettingsDetail?.let { leave -> { navigate(editorDirty, leave) } },
                     ) { section ->
                         when (section) {
                             SettingsSection.APPEARANCE -> StudioPreferences(
@@ -890,7 +934,7 @@ private fun ChatStudio(
                             )
                             SettingsSection.PROVIDERS -> if (editingProvider != null) {
                                 if (editingProvider.protocol == ProviderProtocol.CODEX) {
-                                    CodexProviderEditor(editingProvider) { profile ->
+                                    CodexProviderEditor(editingProvider, reportDirty = { editorDirty = it }) { profile ->
                                         val index = providers.indexOfFirst { it.id == profile.id }
                                         if (index == -1) providers.add(profile) else providers[index] = profile
                                         providerId = profile.id
@@ -901,6 +945,7 @@ private fun ChatStudio(
                                     requestMode = requestMode,
                                     initialKey = sessionKeys[editingProvider.id].orEmpty(),
                                     initiallyRemembered = editingProvider.id in savedKeys,
+                                    reportDirty = { editorDirty = it },
                                     save = { profile, apiKey, rememberKey ->
                                         val index = providers.indexOfFirst { it.id == profile.id }
                                         if (index == -1) {
@@ -957,6 +1002,7 @@ private fun ChatStudio(
                                 onInsert = ::insertFromSettings,
                                 editing = libraryEditor,
                                 edit = { libraryEditor = it },
+                                reportDocumentDirty = { editorDirty = it },
                             )
                             SettingsSection.TOOLS -> when (settingsTool) {
                                 WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), requestMode, acceptQuickReply)
@@ -997,16 +1043,14 @@ private fun ChatStudio(
                             }
                         }
                     }
-                    if (confirmDiscard) {
+                    pendingDiscard?.let { proceed ->
                         ConfirmAction(
-                            title = "放弃未保存的偏好设置？",
-                            action = "放弃并关闭",
-                            close = { confirmDiscard = false },
+                            title = "放弃未保存的修改？",
+                            action = "放弃修改",
+                            close = { pendingDiscard = null },
                             confirm = {
-                                settingsDraft = appearance
-                                requestModeDraft = requestMode
-                                leaveSettingsDetail?.invoke()
-                                settingsOpen = false
+                                pendingDiscard = null
+                                proceed()
                             },
                         )
                     }
@@ -1068,7 +1112,7 @@ private fun ChatStudio(
                     WorkspacePanel.VOICE -> Unit
                     WorkspacePanel.COMPARE -> {
                         val chat = active
-                        val message = remember(chat.id) { draftMessage(chat) }
+                        val message = remember(chat.id) { chat.draftMessage() }
                         if (message != null) {
                             val history = remember(chat.id, message) {
                                 val group = knowledgeSelection
@@ -1080,7 +1124,7 @@ private fun ChatStudio(
                                     ?: preferences.systemPrompt, context, chatPreset?.contextMessages)
                             }
                             CompareDialog(providers.filter { it.supportedOnPlatform(codexAvailable) }, sessionKeys, history, requestMode, adopt = { answer ->
-                                commitDraft(chat, message)
+                                chat.commitDraft(message)
                                 chat.messages.add(answer)
                                 closePanel()
                             }, close = closePanel)
@@ -1232,9 +1276,14 @@ private fun ConversationList(
 ) {
     var query by remember { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
-    val matching = conversations.filter { chat ->
-        chat.title.contains(query, true) || chat.messages.any { it.content.contains(query, true) }
-    }.sortedByDescending { it.pinned }
+    val listState = rememberLazyListState()
+    fun filter(value: String) {
+        query = value
+        listState.requestScrollToItem(0)
+    }
+    val matching = conversations.mapNotNull { chat ->
+        chat.searchExcerpt(query)?.let { excerpt -> chat to excerpt }
+    }.sortedByDescending { (chat, _) -> chat.pinned }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (create == null) 6.dp else 10.dp)) {
         if (create != null) {
             Button(onClick = create, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -1244,23 +1293,24 @@ private fun ConversationList(
             }
         }
         OutlinedTextField(
-            query, { query = it }, modifier = Modifier.fillMaxWidth(),
+            query, ::filter, modifier = Modifier.fillMaxWidth(),
             leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
             trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { query = "" }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索", Modifier.size(18.dp)) } }
+                { IconButton(onClick = { filter("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索", Modifier.size(18.dp)) } }
             } else null,
             placeholder = { Text("搜索对话") }, singleLine = true,
             shape = RoundedCornerShape(50),
             colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outline),
         )
         LazyColumn(
-            Modifier.weight(1f, fill = false),
+            Modifier.weight(1f, fill = false).settingsTouchScroll(listState),
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (matching.isEmpty()) item {
                 Text("没有匹配的对话", Modifier.padding(12.dp), color = colors.onSurfaceVariant)
             }
-            items(matching, key = { it.id }) { chat ->
+            items(matching, key = { it.first.id }) { (chat, excerpt) ->
                 val selected = chat == active
                 Surface(
                     selected = selected,
@@ -1277,8 +1327,21 @@ private fun ConversationList(
                     ) {
                         StudioGlyph(if (chat.pinned) StudioIcon.PIN else StudioIcon.CHAT,
                             if (chat.pinned) "置顶" else null, Modifier.size(16.dp))
-                        Text(chat.title, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                            Text(chat.title, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                            val supporting = when {
+                                excerpt.isNotEmpty() -> excerpt
+                                chat.request != null -> "正在回复…"
+                                chat.draft.isNotBlank() -> "草稿 · ${chat.draft.trimStart()}"
+                                chat.draftImage != null -> "待发送图片 · ${chat.draftImage?.name.orEmpty()}"
+                                else -> null
+                            }
+                            if (supporting != null) {
+                                Text(supporting, maxLines = if (excerpt.isEmpty()) 1 else 2,
+                                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
                 }
             }
@@ -1304,6 +1367,9 @@ private fun MessageList(
     }
     val state = position.list
     val waiting = chat.request != null && chat.messages.lastOrNull()?.incomplete == false
+    val setDragging = remember(position) {
+        { dragging: Boolean -> position.following = !dragging && !state.canScrollForward }
+    }
     val scrollObserver = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -1350,7 +1416,7 @@ private fun MessageList(
     }
     Box(modifier) {
         LazyColumn(
-            Modifier.fillMaxSize().nestedScroll(scrollObserver),
+            Modifier.fillMaxSize().nestedScroll(scrollObserver).settingsTouchScroll(state, setDragging),
             state = state,
             contentPadding = PaddingValues(if (compact) 12.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
@@ -1365,7 +1431,12 @@ private fun MessageList(
                     ) {
                         Text(if (sent) "你" else "助手", style = MaterialTheme.typography.titleSmall)
                         if (!sent) {
-                            val source = listOfNotNull(message.modelLabel, "未完成".takeIf { message.incomplete }).joinToString(" · ")
+                            val status = when {
+                                !message.incomplete -> null
+                                chat.request != null && index == chat.messages.lastIndex -> "正在生成"
+                                else -> "未完成"
+                            }
+                            val source = listOfNotNull(status, message.modelLabel).joinToString(" · ")
                             if (source.isNotBlank()) {
                                 Text(
                                     source, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
@@ -1456,9 +1527,7 @@ private fun MessageList(
             ) { StudioGlyph(StudioIcon.DOWN, "回到最新消息") }
         }
         if (state.canScrollBackward || state.canScrollForward) {
-            ChatScrollbar(state, Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp)) { dragging ->
-                position.following = !dragging && !state.canScrollForward
-            }
+            ChatScrollbar(state, Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 8.dp), setDragging)
         }
     }
 }

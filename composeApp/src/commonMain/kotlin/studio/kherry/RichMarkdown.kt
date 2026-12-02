@@ -7,6 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -176,24 +179,44 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
     val scope = rememberCoroutineScope()
     val scrollable = scroll.maxValue in 1 until Int.MAX_VALUE
     val atEnd = scroll.value == scroll.maxValue
+    var wrapOverride by remember { mutableStateOf<Boolean?>(null) }
+    var wrappedLines by remember { mutableStateOf(false) }
+    val sourceLines = remember(code) { code.count { it == '\n' } + 1 }
+    var copied by remember(code) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1600)
+            copied = false
+        }
+    }
     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium,
         color = colors.surfaceContainer) {
-        Column {
-            if (scrollable || !language.isNullOrBlank()) {
+        BoxWithConstraints {
+            val wrap = wrapOverride ?: (maxWidth < 420.dp && sourceLines <= 6 && code.length <= 500)
+            val overflowsLine = if (wrap) wrappedLines else scrollable
+            Column {
                 Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(language?.takeIf { it.isNotBlank() } ?: "代码", Modifier.weight(1f).padding(vertical = 8.dp),
                         style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (scrollable) {
+                    if (overflowsLine) {
+                        TextButton(onClick = { wrapOverride = !wrap }) { Text(if (wrap) "横向查看" else "换行") }
+                    }
+                    if (scrollable && !wrap) {
                         TextButton(onClick = { scope.launch { scroll.animateScrollTo(if (atEnd) 0 else scroll.maxValue) } }) {
                             Text(if (atEnd) "返回行首" else "查看行尾")
                         }
                     }
+                    TextButton(onClick = { copyText(code); copied = true }) {
+                        Text(if (copied) "已复制" else "复制")
+                    }
                 }
-            }
-            Box(Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(highlighted, style = style.copy(fontFamily = FontFamily.Monospace), softWrap = false)
+                val codeWidth = if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(scroll)
+                Box(codeWidth.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text(highlighted, style = style.copy(fontFamily = FontFamily.Monospace), softWrap = wrap,
+                        onTextLayout = { wrappedLines = it.lineCount > sourceLines })
+                }
             }
         }
     }

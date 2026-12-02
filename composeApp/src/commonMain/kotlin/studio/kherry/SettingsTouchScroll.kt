@@ -6,7 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
-internal expect fun Modifier.settingsTouchScroll(state: ScrollableState): Modifier
+internal expect fun Modifier.settingsTouchScroll(state: ScrollableState, onDrag: ((Boolean) -> Unit)? = null): Modifier
 
 @Composable
 internal fun Modifier.settingsVerticalScroll(enabled: Boolean = true): Modifier {

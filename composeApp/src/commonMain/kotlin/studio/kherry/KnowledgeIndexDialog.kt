@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private data class IndexForm(val providerId: Int?, val model: String)
+
 @Composable
 internal fun KnowledgeIndexDialog(
     library: List<LibraryItem>,
@@ -23,25 +25,40 @@ internal fun KnowledgeIndexDialog(
     close: () -> Unit,
 ) {
     val sources = library.filter { it.kind == LibraryKind.SOURCE }
-    val compatible = providers.filter { it.protocol == ProviderProtocol.OPENAI }
+    val compatible = providers.filter { it.protocol == ProviderProtocol.OPENAI && apiEndpoint(it.endpoint) != null }
     val groups = listOf("") + sources.map { it.collection }.filter { it.isNotBlank() }.distinct().sorted()
     var group by remember { mutableStateOf("") }
-    var providerId by remember { mutableStateOf(compatible.firstOrNull()?.id) }
-    var model by remember { mutableStateOf("text-embedding-3-small") }
+    val drafts = remember { mutableStateMapOf<String, IndexForm>() }
     var status by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var justBuilt by remember { mutableStateOf(false) }
-    val provider = compatible.firstOrNull { it.id == providerId }
+    var removal by remember { mutableStateOf<LibraryItem?>(null) }
     val selected = sources.filter { group.isBlank() || it.collection == group }
     val existing = library.firstOrNull { it.kind == LibraryKind.VECTOR_INDEX && it.collection == group }
     val index = remember(existing) { existing?.readKnowledgeIndex() }
-    val current = index?.revisions == selected.associate { it.id to it.sourceRevision() }
+    val storedProvider = index?.let { meta ->
+        compatible.firstOrNull { it.id == meta.providerId && it.endpoint == meta.endpoint }
+    }
+    val form = drafts[group] ?: IndexForm(storedProvider?.id ?: compatible.firstOrNull()?.id,
+        index?.model ?: "text-embedding-3-small")
+    val provider = compatible.firstOrNull { it.id == form.providerId }
+    val current = storedProvider != null && index?.revisions == selected.associate { it.id to it.sourceRevision() }
+    val hasText = selected.any { it.body.isNotBlank() }
+    val buildHint = when {
+        sources.isEmpty() -> "请先在资料库导入知识资料。"
+        !hasText -> "该集合需要至少一份含正文的知识资料。"
+        compatible.isEmpty() -> "请在模型供应商中添加支持 Embeddings 的 OpenAI 兼容服务。"
+        provider == null -> "请选择向量供应商。"
+        form.model.isBlank() -> "请填写所选供应商的 Embedding 模型 ID。"
+        else -> null
+    }
     val collectionName = group.ifBlank { "全部资料" }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
-        onDismissRequest = close,
+        onDismissRequest = { if (removal == null) close() },
         title = { Text("知识库向量索引") },
         text = {
             Column(
@@ -54,6 +71,8 @@ internal fun KnowledgeIndexDialog(
                         busy -> "正在构建索引"
                         current && justBuilt -> "索引已构建"
                         current -> "索引已就绪"
+                        index == null -> "无法读取索引，需重新构建"
+                        storedProvider == null -> "构建供应商已变更，需重新构建"
                         else -> "资料已变更，需重新构建"
                     }
                     Surface(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
@@ -72,6 +91,9 @@ internal fun KnowledgeIndexDialog(
                                 else -> collectionName
                             }
                             Text(detail, style = MaterialTheme.typography.bodySmall)
+                            if (!busy && index != null && storedProvider != null) {
+                                Text("${storedProvider.name} · ${index.model}", style = MaterialTheme.typography.bodySmall)
+                            }
                             if (busy) {
                                 if (batch == null) LinearProgressIndicator(Modifier.fillMaxWidth())
                                 else LinearProgressIndicator(progress = { batch.first.toFloat() / batch.second },
@@ -80,7 +102,8 @@ internal fun KnowledgeIndexDialog(
                         }
                     }
                 }
-                status?.let { Text(it) }
+                status?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsChoiceField("知识集合", group.ifBlank { "全部资料" }, groups,
                         { it.ifBlank { "全部资料" } }, enabled = !busy, modifier = Modifier.weight(1f)) {
@@ -89,32 +112,37 @@ internal fun KnowledgeIndexDialog(
                         justBuilt = false
                     }
                     SettingsChoiceField("向量供应商", provider?.name ?: "无可用供应商", compatible, { it.name },
-                        enabled = !busy, modifier = Modifier.weight(1.25f)) { providerId = it.id }
+                        enabled = !busy, modifier = Modifier.weight(1.25f)) {
+                        drafts[group] = form.copy(providerId = it.id)
+                        status = null
+                    }
                 }
-                OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Embedding 模型 ID") },
+                OutlinedTextField(form.model, { drafts[group] = form.copy(model = it); status = null },
+                    Modifier.fillMaxWidth(), label = { Text("Embedding 模型 ID") },
                     singleLine = true, enabled = !busy)
                 val sourceSummary = if (selected.isEmpty()) "所选集合暂无资料。" else "已选 ${selected.size} 份资料。"
                 Text("$sourceSummary 构建时向所选供应商发送文本，索引存于本机。",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                buildHint?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 if (existing != null) {
-                    TextButton(enabled = !busy, onClick = {
-                        remove(existing)
-                        justBuilt = false
-                        status = "已移除向量索引。"
-                    }) { Text("移除索引") }
+                    TextButton(enabled = !busy, onClick = { removal = existing },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text("移除索引")
+                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && provider != null && selected.isNotEmpty() && model.isNotBlank(), onClick = {
+            TextButton(enabled = !busy && buildHint == null, onClick = {
                 val target = checkNotNull(provider)
                 busy = true
                 status = null
+                failed = false
                 progress = null
                 justBuilt = false
                 scope.launch {
                     try {
-                        val item = buildKnowledgeIndex(group, selected, target, model.trim(), keys[target.id].orEmpty(), requestMode) { done, total ->
+                        val item = buildKnowledgeIndex(group, selected, target, form.model.trim(), keys[target.id].orEmpty(), requestMode) { done, total ->
                             progress = done to total
                         }
                         save(item)
@@ -122,13 +150,23 @@ internal fun KnowledgeIndexDialog(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
+                        failed = true
                         status = failure.message ?: "建立索引失败。"
                     } finally {
                         busy = false
                     }
                 }
-            }) { Text("构建索引") }
+            }) { Text(if (existing == null) "构建索引" else "重新构建") }
         },
         dismissButton = { TextButton(onClick = close) { Text(if (busy) "取消并关闭" else "关闭") } },
     )
+    removal?.let { target ->
+        ConfirmAction("移除「${target.collection.ifBlank { "全部资料" }}」的向量索引？", "移除索引", { removal = null }) {
+            remove(target)
+            removal = null
+            justBuilt = false
+            failed = false
+            status = "已移除向量索引。"
+        }
+    }
 }

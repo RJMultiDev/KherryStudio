@@ -11,13 +11,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
@@ -275,36 +279,44 @@ internal fun QuickChatForm(
     var prompt by remember { mutableStateOf("") }
     var reply by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var request by remember { mutableStateOf<Job?>(null) }
+    val busy = request != null
+    var stopped by remember { mutableStateOf(false) }
     var lastPrompt by remember { mutableStateOf("") }
+    var answerModel by remember { mutableStateOf("") }
     var clipboard by remember { mutableStateOf("") }
+    var clipboardLimited by remember { mutableStateOf(false) }
     var clipboardError by remember { mutableStateOf<String?>(null) }
     var showingAnswer by remember { mutableStateOf(false) }
     var action by remember { mutableStateOf("回答") }
     val scope = rememberCoroutineScope()
     val submit: @Composable () -> Unit = {
         Button(enabled = !busy && (prompt.isNotBlank() || clipboard.isNotBlank()), onClick = {
+            if (request != null) return@Button
             val instruction = if (clipboard.isBlank()) prompt.trim() else {
                 listOf("$action 以下文字。", prompt.trim(), clipboard).filter { it.isNotBlank() }.joinToString("\n\n")
             }
             lastPrompt = instruction
+            answerModel = "${provider.name} · ${provider.model}"
             reply = ""
             error = null
+            stopped = false
             clipboardError = null
-            busy = true
             showingAnswer = true
-            scope.launch {
+            val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
-                    streamReply(provider, key, listOf(Message("user", lastPrompt)), requestMode = requestMode) { reply += it }
+                    streamReply(provider, key, listOf(Message("user", instruction)), requestMode = requestMode) { reply += it }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     error = failure.message ?: "请求失败。"
                 } finally {
-                    busy = false
+                    request = null
                 }
             }
-        }) { Text("提交") }
+            request = job
+            job.start()
+        }) { Text("提问") }
     }
     val fields: @Composable () -> Unit = {
         Column(
@@ -324,17 +336,32 @@ internal fun QuickChatForm(
                         val text = clipboardText()
                         if (text.isNullOrBlank()) clipboardError = "剪贴板没有文字。" else {
                             clipboard = text.take(100_000)
+                            clipboardLimited = text.length > clipboard.length
                             clipboardError = null
                         }
                     }) { Text("使用剪贴板") }
                     if (clipboard.isNotBlank()) {
-                        TextButton(enabled = !busy, onClick = { clipboard = "" }) { Text("移除剪贴板文字") }
+                        TextButton(enabled = !busy, onClick = {
+                            clipboard = ""
+                            clipboardLimited = false
+                            clipboardError = null
+                        }) { Text("移除剪贴板文字") }
                     }
                 }
                 if (close == null) submit()
             }
             if (clipboard.isNotBlank()) {
-                Text(clipboard, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (clipboardLimited) "剪贴板 · 仅附加前 100,000 个字符" else "剪贴板 · ${clipboard.length} 个字符",
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelMedium)
+                        Text(clipboard, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("回答", "总结", "解释", "改写").forEach { operation ->
                         FilterChip(selected = action == operation, enabled = !busy,
@@ -342,7 +369,9 @@ internal fun QuickChatForm(
                     }
                 }
             }
-            clipboardError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            clipboardError?.let {
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+            }
             if (reply.isNotEmpty()) TextButton(onClick = { showingAnswer = true }) { Text("查看上次回答") }
         }
     }
@@ -353,25 +382,33 @@ internal fun QuickChatForm(
                     Column(Modifier.weight(1f)) {
                         Text(lastPrompt, style = MaterialTheme.typography.titleSmall, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
-                        Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall,
+                        Text(answerModel, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(enabled = !busy, onClick = { showingAnswer = false }) { Text("编辑问题") }
                 }
                 HorizontalDivider()
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             Column(
                 Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll(enabled = close == null),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                error?.let {
+                    Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+                }
+                if (stopped) Text("已停止生成。", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (reply.isNotEmpty()) SelectionContainer { RichMarkdown(reply) }
-                if (reply.isEmpty() && !busy && error == null) Text("没有收到回答。")
+                if (reply.isEmpty() && !busy && !stopped && error == null) Text("没有收到回答。")
             }
-            if (reply.isNotEmpty()) {
-                FilledTonalButton(modifier = Modifier.align(Alignment.End), onClick = { accept(lastPrompt, reply) },
-                    enabled = !busy && error == null) { Text("存为新对话") }
+            if (busy) {
+                TextButton(modifier = Modifier.align(Alignment.End), onClick = {
+                    stopped = true
+                    request?.cancel()
+                }) { Text("停止生成") }
+            } else if (reply.isNotEmpty() && !stopped && error == null) {
+                FilledTonalButton(modifier = Modifier.align(Alignment.End), onClick = { accept(lastPrompt, reply) }) { Text("存为新对话") }
             }
         }
     }

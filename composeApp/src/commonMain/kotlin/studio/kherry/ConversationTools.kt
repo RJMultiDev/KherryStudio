@@ -24,6 +24,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -41,9 +42,10 @@ internal fun EditTextDialog(
         onDismissRequest = close,
         title = { Text(title) },
         text = {
-            OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = lines, maxLines = lines + 3)
+            OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(),
+                singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else lines + 3)
         },
-        confirmButton = { TextButton(onClick = { save(text.trim()) }, enabled = text.isNotBlank()) { Text("保存") } },
+        confirmButton = { TextButton(onClick = { save(if (lines == 1) text.trim() else text) }, enabled = text.isNotBlank()) { Text("保存") } },
         dismissButton = { TextButton(onClick = close) { Text("取消") } },
     )
 }
@@ -146,6 +148,7 @@ internal fun CompareDialog(
     }
     val picked = remember { mutableStateListOf<ModelChoice>() }
     val results = remember { mutableStateMapOf<ModelChoice, ComparisonResult>() }
+    var comparison by remember { mutableStateOf<Job?>(null) }
     var busy by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -155,7 +158,7 @@ internal fun CompareDialog(
         val selected = picked.toList()
         selected.forEach { results[it] = ComparisonResult() }
         busy = true
-        scope.launch {
+        comparison = scope.launch {
             try {
                 coroutineScope {
                     selected.forEach { choice ->
@@ -167,6 +170,7 @@ internal fun CompareDialog(
                                     buffer.append(it)
                                     results[choice] = ComparisonResult(buffer.toString())
                                 }
+                                check(buffer.isNotBlank()) { "服务未返回文本回复。" }
                                 results[choice] = ComparisonResult(buffer.toString(), done = true)
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -177,13 +181,18 @@ internal fun CompareDialog(
                     }
                 }
             } finally {
+                selected.forEach { choice ->
+                    val latest = results.getValue(choice)
+                    if (!latest.done) results[choice] = latest.copy(done = true, error = "已停止生成。")
+                }
                 busy = false
             }
         }
     }
 
     if (results.isNotEmpty()) {
-        ComparisonResultsDialog(picked, results, busy, adopt, close)
+        ComparisonResultsDialog(picked, results, busy, stop = { comparison?.cancel() },
+            reselect = { results.clear() }, adopt = adopt, close = close)
         return
     }
 
@@ -238,6 +247,8 @@ private fun ComparisonResultsDialog(
     models: List<ModelChoice>,
     results: Map<ModelChoice, ComparisonResult>,
     busy: Boolean,
+    stop: () -> Unit,
+    reselect: () -> Unit,
     adopt: (Message) -> Unit,
     close: () -> Unit,
 ) {
@@ -259,7 +270,9 @@ private fun ComparisonResultsDialog(
                     ) {
                         Text("多模型对比", Modifier.weight(1f).semantics { heading() },
                             style = MaterialTheme.typography.titleLarge)
-                        TextButton(onClick = close) { Text(if (busy) "停止并关闭" else "关闭") }
+                        if (busy) TextButton(onClick = stop) { Text("停止生成") }
+                        else TextButton(onClick = reselect) { Text("重新选模型") }
+                        IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭对比结果") }
                     }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         if (maxWidth >= 640.dp) {
