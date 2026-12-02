@@ -21,6 +21,20 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun conversationActivityUpdatesOnceTheStreamCompletes() = runBlocking {
+        val chat = Conversation(SavedConversation(
+            1, messages = listOf(Message("user", "hello")), createdAt = 100, lastActivityAt = 200,
+        ))
+        chat.receiveReply("fixture", replaceLast = false) { receive ->
+            receive("one")
+            assertEquals(200L, chat.snapshot().lastActivityAt)
+            receive(" two")
+            assertEquals(200L, chat.snapshot().lastActivityAt)
+        }
+        assertTrue(checkNotNull(chat.snapshot().lastActivityAt) > 200L)
+    }
+
+    @Test
     fun quoteToDraftPreservesMarkdownAndRestoresTheOriginalInputWithItsImage() {
         val image = ChatImage("draft.png", "image/png", "")
         val excerpt = "  **原文**\n\n```kt\n  val x = 1\n```"

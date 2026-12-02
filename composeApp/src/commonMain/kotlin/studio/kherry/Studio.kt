@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,10 +62,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 internal class Conversation(saved: SavedConversation) {
     val id = saved.id
+    val createdAt = saved.createdAt
+    var lastActivityAt by mutableStateOf(saved.lastActivityAt ?: createdAt)
+        private set
     val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
     var title by mutableStateOf(saved.title)
     private data class InputHistory(val original: TextFieldValue, val image: ChatImage?, val entries: List<String>, val index: Int)
@@ -213,12 +218,18 @@ internal class Conversation(saved: SavedConversation) {
         else messages.add(contextBreak)
     }
 
+    private fun recordActivity() {
+        val now = Clock.System.now().toEpochMilliseconds()
+        lastActivityAt = maxOf(now, lastActivityAt ?: now)
+    }
+
     fun commitDraft(message: Message) {
         if (messages.isEmpty() && title == "新对话") {
             title = message.content.lineSequence().firstOrNull { it.isNotBlank() }
                 ?.trim()?.take(32)?.dropLastWhile { it.isHighSurrogate() } ?: title
         }
         messages.add(message)
+        recordActivity()
         draft = ""
         draftImage = null
     }
@@ -248,7 +259,7 @@ internal class Conversation(saved: SavedConversation) {
         val savedHistory = completedReplyBeingReplaced?.let { history.dropLast(1) + it } ?: history
         val browsing = inputHistory
         return SavedConversation(id, title, browsing?.original?.text ?: draft, savedHistory, pinned, presetId,
-            if (browsing == null) draftImage else browsing.image)
+            if (browsing == null) draftImage else browsing.image, createdAt, lastActivityAt)
     }
 
     suspend fun receiveReply(
@@ -270,6 +281,7 @@ internal class Conversation(saved: SavedConversation) {
             }
             check(reply.isNotBlank()) { "服务未返回文本回复。" }
             messages[replyIndex] = Message("assistant", reply.toString(), modelLabel = modelLabel)
+            recordActivity()
         } finally {
             if (previous != null && messages[replyIndex].incomplete) messages[replyIndex] = previous
             completedReplyBeingReplaced = null
@@ -535,13 +547,33 @@ private fun ChatStudio(
         draftImage: ChatImage? = null,
     ): Conversation {
         val id = nextWorkspaceId(conversations.map { it.id })
-        val chat = Conversation(SavedConversation(id, title, draft, messages, presetId = presetId, draftImage = draftImage))
+        val now = Clock.System.now().toEpochMilliseconds()
+        val chat = Conversation(SavedConversation(
+            id, title, draft, messages, presetId = presetId, draftImage = draftImage,
+            createdAt = now, lastActivityAt = now,
+        ))
         conversations.add(0, chat)
         selectConversation(chat)
         return chat
     }
 
     fun newConversation() { openConversation() }
+
+    fun changeConversationSort(sort: ConversationSort) {
+        preferences = preferences.copy(conversationSort = sort)
+    }
+
+    fun moveActiveConversation(up: Boolean) {
+        if (preferences.conversationSort.field != ConversationSortField.MANUAL) return
+        val index = conversations.indexOf(active)
+        val neighbor = conversations.manualNeighbor(active, up)
+        if (index < 0 || neighbor < 0) return
+        val other = conversations[neighbor]
+        Snapshot.withMutableSnapshot {
+            conversations[neighbor] = active
+            conversations[index] = other
+        }
+    }
 
     fun deleteConversation() {
         val removed = active
@@ -683,7 +715,10 @@ private fun ChatStudio(
                                 StudioMark()
                                 Text("Kherry Studio", style = MaterialTheme.typography.titleLarge)
                             }
-                            ConversationList(conversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f))
+                            ConversationList(
+                                conversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f),
+                                preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
+                            )
                             WorkspaceShortcut(
                                 "设置", StudioIcon.SETTINGS,
                                 onClick = { openSettings() },
@@ -1171,6 +1206,7 @@ private fun ChatStudio(
                 if (showConversations && !sidebar) {
                     ConversationPicker(
                         conversations, active, ::selectConversation, ::newConversation,
+                        preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
                         close = { showConversations = false },
                     )
                 }
@@ -1646,6 +1682,9 @@ private fun ConversationPicker(
     active: Conversation,
     select: (Conversation) -> Unit,
     create: () -> Unit,
+    sort: ConversationSort,
+    changeSort: (ConversationSort) -> Unit,
+    moveActive: (Boolean) -> Unit,
     close: () -> Unit,
 ) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1674,6 +1713,7 @@ private fun ConversationPicker(
                     ConversationList(
                         conversations, active, select, create = null,
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
+                        sort = sort, changeSort = changeSort, moveActive = moveActive,
                     )
                 }
             }
@@ -1688,6 +1728,9 @@ private fun ConversationList(
     select: (Conversation) -> Unit,
     create: (() -> Unit)?,
     modifier: Modifier,
+    sort: ConversationSort,
+    changeSort: (ConversationSort) -> Unit,
+    moveActive: (Boolean) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     val colors = MaterialTheme.colorScheme
@@ -1696,9 +1739,10 @@ private fun ConversationList(
         query = value
         listState.requestScrollToItem(0)
     }
-    val matching = conversations.mapNotNull { chat ->
+    val ordered by remember(conversations, sort) { derivedStateOf { conversations.sortedConversations(sort) } }
+    val matching = ordered.mapNotNull { chat ->
         chat.searchExcerpt(query)?.let { excerpt -> chat to excerpt }
-    }.sortedByDescending { (chat, _) -> chat.pinned }
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(if (create == null) 6.dp else 10.dp)) {
         if (create != null) {
             Button(onClick = create, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
@@ -1707,16 +1751,28 @@ private fun ConversationList(
                 Text("新建对话")
             }
         }
-        OutlinedTextField(
-            query, ::filter, modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
-            trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { filter("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索", Modifier.size(18.dp)) } }
-            } else null,
-            placeholder = { Text("搜索对话") }, singleLine = true,
-            shape = RoundedCornerShape(50),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outline),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                query, ::filter, modifier = Modifier.weight(1f),
+                leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    { IconButton(onClick = { filter("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索", Modifier.size(18.dp)) } }
+                } else null,
+                placeholder = { Text("搜索对话") }, singleLine = true,
+                shape = RoundedCornerShape(50),
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outline),
+            )
+            val manualActions = sort.field == ConversationSortField.MANUAL && query.isBlank()
+            ConversationSortMenu(
+                sort, change = {
+                    changeSort(it)
+                    listState.requestScrollToItem(0)
+                },
+                moveUp = if (manualActions && conversations.manualNeighbor(active, up = true) >= 0) ({ moveActive(true) }) else null,
+                moveDown = if (manualActions && conversations.manualNeighbor(active, up = false) >= 0) ({ moveActive(false) }) else null,
+                showManualActions = manualActions,
+            )
+        }
         LazyColumn(
             Modifier.weight(1f, fill = false).settingsTouchScroll(listState),
             state = listState,

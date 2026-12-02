@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Clock
 
 @Serializable
 internal data class SavedConversation(
@@ -18,6 +19,8 @@ internal data class SavedConversation(
     val pinned: Boolean = false,
     val presetId: String? = null,
     val draftImage: ChatImage? = null,
+    val createdAt: Long? = null,
+    val lastActivityAt: Long? = null,
 )
 
 @Serializable
@@ -48,6 +51,7 @@ internal data class ChatPreferences(
     val showCodeLineNumbers: Boolean = false,
     val collapseLongCode: Boolean = false,
     val scrollToLatestOnSend: Boolean = true,
+    val conversationSort: ConversationSort = ConversationSort(),
 )
 
 internal const val DEFAULT_CHAT_FONT_SIZE = 16
@@ -118,7 +122,10 @@ internal class StudioStorage(
             previous = existing
             return existing
         }
-        val legacy = readLegacy()?.let { storageJson.decodeFromString<SavedStudio>(it) } ?: SavedStudio()
+        val legacy = readLegacy()?.let { storageJson.decodeFromString<SavedStudio>(it) } ?: run {
+            val now = Clock.System.now().toEpochMilliseconds()
+            SavedStudio(conversations = listOf(SavedConversation(0, createdAt = now, lastActivityAt = now)))
+        }
         dao.save(legacy, previous = null)
         previous = legacy
         legacy

@@ -21,6 +21,28 @@ import kotlin.test.assertTrue
 
 class StudioStorageTest {
     @Test
+    fun conversationSortingKeepsPinsAndUnknownTimesStableAcrossDirections() {
+        val older2 = Conversation(SavedConversation(1, "Plan 2", createdAt = 100, lastActivityAt = 300))
+        val newer10 = Conversation(SavedConversation(2, "Plan 10", createdAt = 200, lastActivityAt = 200))
+        val legacyA = Conversation(SavedConversation(3, "Legacy A"))
+        val legacyB = Conversation(SavedConversation(4, "Legacy B"))
+        val pinA = Conversation(SavedConversation(5, "Z pinned", pinned = true, createdAt = 1))
+        val pinB = Conversation(SavedConversation(6, "A pinned", pinned = true, createdAt = 2))
+        val chats = listOf(legacyB, pinA, newer10, legacyA, pinB, older2)
+        fun ids(field: ConversationSortField, descending: Boolean) =
+            chats.sortedConversations(ConversationSort(field, descending)).map { it.id }
+
+        assertEquals(listOf(5, 6, 1, 2, 4, 3), ids(ConversationSortField.ACTIVITY, true))
+        assertEquals(listOf(5, 6, 2, 1, 4, 3), ids(ConversationSortField.ACTIVITY, false))
+        assertEquals(listOf(5, 6, 2, 1, 4, 3), ids(ConversationSortField.CREATED, true))
+        assertEquals(listOf(5, 6, 3, 4, 1, 2), ids(ConversationSortField.NAME, false))
+        assertEquals(listOf(5, 6, 4, 2, 3, 1), ids(ConversationSortField.MANUAL, true))
+        assertEquals(4, chats.manualNeighbor(pinA, up = false))
+        assertEquals(-1, chats.manualNeighbor(pinA, up = true))
+        assertEquals(0, chats.manualNeighbor(newer10, up = true))
+    }
+
+    @Test
     fun readsOnlyFilesWithinTheLimitAndAcceptsAnExactSize() = runBlocking {
         val path = Files.createTempFile("kherry-import-test", ".txt")
         try {
@@ -184,6 +206,7 @@ class StudioStorageTest {
                         imported.conversations.single().copy(
                             messages = listOf(Message("user", "问题", image = fixture), Message("assistant", "**部分回复**", true)),
                             draftImage = fixture,
+                            createdAt = 120, lastActivityAt = 124,
                         ),
                     ),
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
@@ -194,6 +217,7 @@ class StudioStorageTest {
                         desktopScale = 150, chatFontSize = 22, codeWrapMode = CodeWrapMode.WRAP,
                         showCodeLineNumbers = true, collapseLongCode = true, renderUserMarkdown = true,
                         sendShortcut = SendShortcut.SHIFT_ENTER, scrollToLatestOnSend = false,
+                        conversationSort = ConversationSort(ConversationSortField.NAME, descending = false),
                     ),
                 )
                 storage.save(changed)
@@ -203,7 +227,9 @@ class StudioStorageTest {
             open(databaseFile).use { db ->
                 val storage = StudioStorage(db.studioDao()) { error("JSON was imported a second time") }
                 assertEquals(updated, storage.load())
-                assertEquals(updated.preferences, decodeBackup(encodeBackup(updated)).preferences)
+                val restored = decodeBackup(encodeBackup(updated))
+                assertEquals(updated.preferences, restored.preferences)
+                assertEquals(updated.conversations, restored.conversations)
                 val trimmed = updated.copy(
                     conversations = listOf(updated.conversations.single().copy(messages = emptyList(), draftImage = null)),
                     providers = listOf(updated.providers.single().copy(models = listOf("test-chat"))),
@@ -260,7 +286,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
@@ -275,6 +301,9 @@ class WorkspaceMigrationTest {
                     assertEquals(false, loaded.preferences.showCodeLineNumbers)
                     assertEquals(false, loaded.preferences.collapseLongCode)
                     assertEquals(true, loaded.preferences.scrollToLatestOnSend)
+                    assertEquals(ConversationSort(), loaded.preferences.conversationSort)
+                    assertEquals(null, loaded.conversations.single().createdAt)
+                    assertEquals(null, loaded.conversations.single().lastActivityAt)
                     assertEquals(SendShortcut.PRIMARY_ENTER, loaded.preferences.sendShortcut)
                     assertEquals(ModelRequestMode.NATIVE, loaded.preferences.modelRequestMode)
                     val entry = TranslationRecord("translation", 12, " source ", " 结果\n", "中文", "fixture")

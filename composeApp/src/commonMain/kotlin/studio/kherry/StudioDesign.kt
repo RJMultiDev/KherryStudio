@@ -123,7 +123,7 @@ private val StudioTypography = Typography().let {
 
 internal enum class StudioIcon {
     MARK, CHAT, ADD, SEARCH, LIBRARY, TOOLS, MODELS, REQUESTS, SETTINGS, MORE,
-    SEND, STOP, IMAGE, PIN, CLOSE, BACK, NEXT, DOWN, CHECK,
+    SEND, STOP, IMAGE, PIN, CLOSE, BACK, NEXT, DOWN, CHECK, SORT,
 }
 
 @Composable
@@ -149,6 +149,11 @@ internal fun StudioGlyph(glyph: StudioIcon, description: String? = null, modifie
             }
             StudioIcon.CHAT -> line(4 to 5, 20 to 5, 20 to 16, 9 to 16, 4 to 20, 4 to 5)
             StudioIcon.ADD -> { line(5 to 12, 19 to 12); line(12 to 5, 12 to 19) }
+            StudioIcon.SORT -> {
+                line(4 to 6, 20 to 6)
+                line(4 to 12, 15 to 12)
+                line(4 to 18, 10 to 18)
+            }
             StudioIcon.SEARCH -> {
                 drawCircle(ink, 5.2f * unit, point(10, 10), style = Stroke(1.8f * unit))
                 line(14 to 14, 20 to 20)

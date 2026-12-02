@@ -18,6 +18,8 @@ internal data class ConversationRow(
     @ColumnInfo(defaultValue = "0") val pinned: Boolean,
     val presetId: String?,
     val draftImageJson: String?,
+    val createdAt: Long?,
+    val lastActivityAt: Long?,
 )
 
 @Entity(
@@ -86,6 +88,8 @@ internal data class StudioSettingsRow(
     @ColumnInfo(defaultValue = "0") val showCodeLineNumbers: Boolean,
     @ColumnInfo(defaultValue = "0") val collapseLongCode: Boolean,
     @ColumnInfo(defaultValue = "1") val scrollToLatestOnSend: Boolean,
+    @ColumnInfo(defaultValue = "'ACTIVITY'") val conversationSortField: String,
+    @ColumnInfo(defaultValue = "1") val conversationSortDescending: Boolean,
     @ColumnInfo(defaultValue = "'PRIMARY_ENTER'") val sendShortcut: String,
 )
 
@@ -190,6 +194,8 @@ internal abstract class StudioDao {
                     chat.pinned,
                     chat.presetId,
                     chat.draftImageJson?.let(::decodeChatImage),
+                    chat.createdAt,
+                    chat.lastActivityAt,
                 )
             },
             activeId = settings.activeId,
@@ -222,6 +228,10 @@ internal abstract class StudioDao {
                 showCodeLineNumbers = settings.showCodeLineNumbers,
                 collapseLongCode = settings.collapseLongCode,
                 scrollToLatestOnSend = settings.scrollToLatestOnSend,
+                conversationSort = ConversationSort(
+                    ConversationSortField.entries.firstOrNull { it.name == settings.conversationSortField } ?: ConversationSortField.ACTIVITY,
+                    settings.conversationSortDescending,
+                ),
                 sendShortcut = SendShortcut.entries.firstOrNull { it.name == settings.sendShortcut } ?: SendShortcut.PRIMARY_ENTER,
             ),
             translationHistory = translationHistory(),
@@ -242,11 +252,12 @@ internal abstract class StudioDao {
         studio.conversations.forEachIndexed { index, chat ->
             val old = chatsById[chat.id]
             if (old == null || old.index != index || old.value.title != chat.title || old.value.draft != chat.draft ||
-                old.value.pinned != chat.pinned || old.value.presetId != chat.presetId || old.value.draftImage != chat.draftImage
+                old.value.pinned != chat.pinned || old.value.presetId != chat.presetId || old.value.draftImage != chat.draftImage ||
+                old.value.createdAt != chat.createdAt || old.value.lastActivityAt != chat.lastActivityAt
             ) {
                 putConversation(ConversationRow(
                     chat.id, index, chat.title, chat.draft, chat.pinned, chat.presetId,
-                    chat.draftImage?.let(::encodeChatImage),
+                    chat.draftImage?.let(::encodeChatImage), chat.createdAt, chat.lastActivityAt,
                 ))
             }
             val previousMessages = old?.value?.messages.orEmpty()
@@ -314,6 +325,8 @@ internal abstract class StudioDao {
                     showCodeLineNumbers = studio.preferences.showCodeLineNumbers,
                     collapseLongCode = studio.preferences.collapseLongCode,
                     scrollToLatestOnSend = studio.preferences.scrollToLatestOnSend,
+                    conversationSortField = studio.preferences.conversationSort.field.name,
+                    conversationSortDescending = studio.preferences.conversationSort.descending,
                     sendShortcut = studio.preferences.sendShortcut.name,
                 ),
             )
@@ -323,7 +336,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class, TranslationRecord::class],
-    version = 16,
+    version = 17,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -454,13 +467,22 @@ internal val studioMigration15To16 = object : Migration(15, 16) {
     }
 }
 
+internal val studioMigration16To17 = object : Migration(16, 17) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE conversations ADD COLUMN createdAt INTEGER")
+        connection.execSQL("ALTER TABLE conversations ADD COLUMN lastActivityAt INTEGER")
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN conversationSortField TEXT NOT NULL DEFAULT 'ACTIVITY'")
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN conversationSortDescending INTEGER NOT NULL DEFAULT 1")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()
