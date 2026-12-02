@@ -15,8 +15,10 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.StringSelection
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
@@ -438,6 +440,30 @@ class WorkspaceToolsTest {
         assertExport("no suffix", "image/webp", webp, "no suffix.webp")
         assertExport("CON.png", "image/png", png, "图片.png")
         assertFailsWith<IllegalStateException> { ChatImage("broken.png", "image/png", "YQ==").originalMediaFile() }
+    }
+
+    @Test
+    fun onlyNativeFileListsCanBecomeDroppedImages() = runBlocking {
+        fun transfer(files: List<Any>): Transferable = object : Transferable {
+            override fun getTransferDataFlavors() = arrayOf(DataFlavor.javaFileListFlavor)
+            override fun isDataFlavorSupported(flavor: DataFlavor) = flavor == DataFlavor.javaFileListFlavor
+            override fun getTransferData(flavor: DataFlavor): Any = files
+        }
+        val directory = Files.createTempDirectory("kherry-image-drop")
+        try {
+            val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+            val image = Files.write(directory.resolve("drop image.png"), png).toFile()
+            assertNull(droppedLocalFiles(StringSelection(image.toURI().toString())))
+            assertNull(droppedLocalFiles(transfer(listOf(image, image.toURI().toString()))))
+            assertNull(droppedLocalFiles(transfer(listOf(File("relative.png")))))
+            val files = checkNotNull(droppedLocalFiles(transfer(listOf(image, image))))
+            assertEquals(List(2) { "drop image.png" }, readDroppedChatImages(files, emptyList()).map { it.name })
+            val mixed = checkNotNull(droppedLocalFiles(transfer(listOf(image, directory.toFile()))))
+            assertFailsWith<IllegalArgumentException> { readDroppedChatImages(mixed, emptyList()) }
+            assertContentEquals(png, Files.readAllBytes(image.toPath()))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {

@@ -47,7 +47,7 @@ internal object ChatImageListSerializer : JsonTransformingSerializer<List<ChatIm
     override fun transformSerialize(element: JsonElement): JsonElement = element.jsonArray.singleOrNull() ?: element
 }
 
-private fun checkChatImageCount(count: Int) {
+internal fun checkChatImageCount(count: Int) {
     require(count <= MAX_CHAT_IMAGES) { "每条消息最多可添加 $MAX_CHAT_IMAGES 张图片。" }
 }
 

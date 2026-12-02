@@ -1241,17 +1241,36 @@ private fun ChatStudio(
                                 })
                         }
                         var composerFocused by remember { mutableStateOf(false) }
+                        var imageDropHint by remember(active) { mutableStateOf<ChatImageDropHint?>(null) }
+                        val canDropImages = !requesting && !pickingChatImage && active !in archiving &&
+                            active.archivedAt == null && active.draftImagesForAppend.size < MAX_CHAT_IMAGES
+                        val currentDropHint = imageDropHint.takeIf { canDropImages }
+                        val imageDropTarget = key(active) {
+                            Modifier.chatImageDropTarget(canDropImages, onHint = { imageDropHint = it }) { files ->
+                                val chat = active
+                                if (pickingChatImage || chat.request != null || chat.archivedAt != null ||
+                                    chat in archiving || chat !in conversations || chat.draftImagesForAppend.size >= MAX_CHAT_IMAGES
+                                ) false else {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        addChatImages(chat) { readDroppedChatImages(files, chat.draftImagesForAppend) }
+                                    }
+                                    true
+                                }
+                            }
+                        }
                         Box(Modifier.fillMaxWidth().padding(horizontal = if (wide) 24.dp else 10.dp)
                             .padding(bottom = if (centerComposer) 0.dp else if (wide) 20.dp else 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Surface(
-                                modifier = Modifier.widthIn(max = if (centerComposer) 640.dp else 800.dp).fillMaxWidth(),
+                                modifier = Modifier.widthIn(max = if (centerComposer) 640.dp else 800.dp).fillMaxWidth()
+                                    .then(imageDropTarget),
                                 shape = MaterialTheme.shapes.extraLarge,
                                 color = colors.surfaceContainerHigh,
                                 border = BorderStroke(
-                                    if (composerFocused) 2.dp else 1.dp,
+                                    if (composerFocused || currentDropHint != null) 2.dp else 1.dp,
                                     when {
+                                        currentDropHint != null -> colors.tertiary
                                         composerFocused -> colors.primary
                                         useDark -> colors.outline
                                         else -> colors.outlineVariant
@@ -1410,6 +1429,19 @@ private fun ChatStudio(
                                             }
                                         }
                                     }
+                                }
+                            }
+                            currentDropHint?.let { hint ->
+                                Surface(
+                                    Modifier.align(Alignment.Center),
+                                    shape = MaterialTheme.shapes.large,
+                                    color = colors.tertiaryContainer,
+                                    contentColor = colors.onTertiaryContainer,
+                                ) {
+                                    Text(
+                                        hint.label, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
                                 }
                             }
                         }
