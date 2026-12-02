@@ -30,6 +30,40 @@ import kotlin.test.assertTrue
 
 class NodeModelHttpTest {
     @Test
+    fun zhipuPresetStreamsFinalTextThroughBothTransports() = runBlocking {
+        val profile = ProviderPreset.ZHIPU.profile(9)
+        assertEquals("https://open.bigmodel.cn/api/paas/v4", profile.endpoint)
+        assertEquals("glm-5.2", profile.model)
+        withNodeServer { server, root ->
+            val requests = java.util.concurrent.ConcurrentLinkedQueue<Pair<String?, String>>()
+            server.createContext("/api/paas/v4/chat/completions") { exchange ->
+                requests.add(exchange.requestHeaders.getFirst("Authorization") to
+                    exchange.requestBody.bufferedReader().use { it.readText() })
+                val events = listOf(
+                    """{"choices":[{"delta":{"reasoning_content":"thinking"}}]}""",
+                    """{"choices":[{"delta":{"content":"答"}}]}""",
+                    """{"choices":[{"delta":{"content":"案"},"finish_reason":"stop"}]}""",
+                ).joinToString("") { "data: $it\n\n" }.encodeToByteArray()
+                exchange.responseHeaders.set("Content-Type", "text/event-stream")
+                exchange.sendResponseHeaders(200, events.size.toLong())
+                exchange.responseBody.use { it.write(events) }
+            }
+            val local = profile.copy(endpoint = root + java.net.URI(profile.endpoint).path)
+            for (mode in listOf(ModelRequestMode.NATIVE, ModelRequestMode.NODE_JS)) {
+                val chunks = mutableListOf<String>()
+                withTimeout(10_000) {
+                    streamReply(local, "fixture", listOf(Message("user", "你好")), requestMode = mode) { chunks.add(it) }
+                }
+                assertEquals(listOf("答", "案"), chunks)
+                val (auth, body) = requests.remove()
+                assertEquals("Bearer fixture", auth)
+                assertEquals("glm-5.2", parseObject(body)?.text("model"))
+                assertEquals("true", parseObject(body)?.text("stream"))
+            }
+        }
+    }
+
+    @Test
     fun chatClosesTheExternalConnectionAfterTheFinalEvent() = runBlocking {
         withNodeServer { server, root ->
             val disconnected = CompletableDeferred<Unit>()

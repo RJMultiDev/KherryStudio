@@ -284,7 +284,7 @@ internal fun ProviderEditor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                fetchStatus = error.message ?: "连接失败。"
+                fetchStatus = "未能获取模型目录，可手动填写模型 ID。" + error.message.orEmpty()
                 fetchFailed = true
             } finally {
                 fetching = false

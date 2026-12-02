@@ -49,6 +49,7 @@ internal enum class ProviderPreset(
     GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     QWEN("通义千问", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
+    ZHIPU("智谱 AI（GLM）", "https://open.bigmodel.cn/api/paas/v4", "glm-5.2"),
     MOONSHOT("Moonshot", "https://api.moonshot.cn/v1", "kimi-k2.5"),
     SILICONFLOW("硅基流动", "https://api.siliconflow.cn/v1", ""),
     MISTRAL("Mistral", "https://api.mistral.ai/v1", "mistral-small-latest"),
