@@ -119,6 +119,10 @@ compose.desktop {
             packageName = "KherryStudio"
             packageVersion = "0.1.2"
             modules("java.net.http", "jdk.crypto.ec", "java.scripting", "jdk.jsobject", "jdk.xml.dom", "jdk.unsupported")
+            if ("linux" in desktopOs) {
+                // FileKit's XDG portal uses D-Bus over a local Unix socket.
+                modules("jdk.security.auth", "jdk.net")
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ package studio.kherry
 
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.dialogs.openFileSaver
@@ -17,8 +18,15 @@ import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-internal suspend fun exportText(name: String, extension: String, contents: String): Boolean {
-    val file = FileKit.openFileSaver(suggestedName = name, defaultExtension = extension) ?: return false
+internal suspend fun exportText(
+    name: String,
+    extension: String,
+    contents: String,
+    dialogSettings: FileKitDialogSettings = FileKitDialogSettings.createDefault(),
+): Boolean {
+    val file = FileKit.openFileSaver(
+        suggestedName = name, defaultExtension = extension, dialogSettings = dialogSettings,
+    ) ?: return false
     file.writeString(contents)
     return true
 }

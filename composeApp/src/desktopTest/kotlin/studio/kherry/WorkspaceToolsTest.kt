@@ -28,6 +28,15 @@ import kotlin.test.assertTrue
 
 class WorkspaceToolsTest {
     @Test
+    fun codeFileExtensionsUseKnownAliasesAndNeverUseAnUnknownTagAsAPath() {
+        assertEquals("kt", codeFileExtension("  Kotlin title=example"))
+        assertEquals("js", codeFileExtension("JS"))
+        assertEquals("cpp", codeFileExtension("C++"))
+        assertEquals("txt", codeFileExtension("../../file"))
+        assertEquals("txt", codeFileExtension(null))
+    }
+
+    @Test
     fun singleMessageMarkdownKeepsOriginalTextAndEmbedsAttachment() {
         val text = "    val answer = 42\n"
         val message = Message("user", text)

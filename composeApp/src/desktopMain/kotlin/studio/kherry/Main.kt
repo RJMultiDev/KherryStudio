@@ -1,5 +1,7 @@
 package studio.kherry
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +21,8 @@ import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import io.github.vinceglb.filekit.dialogs.FileKitDialogParent
+import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
 import java.awt.KeyEventDispatcher
@@ -70,14 +74,16 @@ fun main() = application {
                 manager.removeKeyEventDispatcher(numberKeys)
             }
         }
-        Studio(closeRequested, quickRequests, numberedTabShortcut = { event, select ->
-            numberKeys.handle(event.awtEventOrNull, select)
-        }) { saved ->
-            if (saved) {
-                stopEmbeddedWebEngine()
-                closeCodexService()
-                exitApplication()
-            } else closeRequested = false
+        WithCodeFileDialogParent(window) {
+            Studio(closeRequested, quickRequests, numberedTabShortcut = { event, select ->
+                numberKeys.handle(event.awtEventOrNull, select)
+            }) { saved ->
+                if (saved) {
+                    stopEmbeddedWebEngine()
+                    closeCodexService()
+                    exitApplication()
+                } else closeRequested = false
+            }
         }
     }
 }
@@ -182,7 +188,15 @@ internal actual fun DetachedWorkspaceWindow(
     Window(
         onCloseRequest = close, title = title, alwaysOnTop = pinned,
         state = rememberWindowState(width = 700.dp, height = 580.dp),
-    ) { content() }
+    ) { WithCodeFileDialogParent(window, content) }
+}
+
+@Composable
+private fun WithCodeFileDialogParent(window: java.awt.Window, content: @Composable () -> Unit) {
+    val settings = remember(window) {
+        FileKitDialogSettings(title = "保存代码", parent = FileKitDialogParent.awt(window))
+    }
+    CompositionLocalProvider(LocalCodeFileDialogSettings provides settings, content = content)
 }
 
 internal actual fun clipboardText(): String? = runCatching {

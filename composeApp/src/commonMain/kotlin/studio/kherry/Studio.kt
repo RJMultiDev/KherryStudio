@@ -305,7 +305,11 @@ internal fun Studio(
         }
         return
     }
-    ChatStudio(data, closeRequested, quickRequests, numberedTabShortcut, finishClose)
+    val scope = rememberCoroutineScope()
+    val codeFileExporter = remember(scope) { CodeFileExporter(scope) }
+    CompositionLocalProvider(LocalCodeFileExporter provides codeFileExporter) {
+        ChatStudio(data, closeRequested, quickRequests, numberedTabShortcut, finishClose)
+    }
 }
 
 @Composable
@@ -598,7 +602,7 @@ private fun ChatStudio(
     StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode,
             preferences.showCodeLineNumbers, preferences.collapseLongCode) {
         val colors = MaterialTheme.colorScheme
-        Surface(Modifier.fillMaxSize(), color = colors.surfaceContainer) {
+        WorkspaceFeedbackSurface(clipboardFeedback, color = colors.surfaceContainer) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .onPreviewKeyEvent { event ->
                     val canNavigateTabs = event.type == KeyEventType.KeyDown && dialog == null && !settingsOpen &&
@@ -1102,7 +1106,6 @@ private fun ChatStudio(
                         if (centerComposer) Spacer(Modifier.weight(1f))
                     }
                 }
-                SnackbarHost(clipboardFeedback, Modifier.align(Alignment.BottomCenter).padding(12.dp))
                 if (showConversations && !sidebar) {
                     ConversationPicker(
                         conversations, active, ::selectConversation, ::newConversation,
@@ -1479,7 +1482,7 @@ private fun ChatStudio(
             DetachedWorkspaceWindow(detached.title, pinnedWindow, close = { detachedId = null }) {
                 StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode,
                     preferences.showCodeLineNumbers, preferences.collapseLongCode) {
-                    Surface(Modifier.fillMaxSize()) {
+                    WorkspaceFeedbackSurface(remember { SnackbarHostState() }) {
                         Column(Modifier.fillMaxSize()) {
                             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                                 Row(

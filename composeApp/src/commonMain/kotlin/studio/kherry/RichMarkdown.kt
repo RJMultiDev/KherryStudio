@@ -192,6 +192,9 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
     }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    val codeFileExporter = LocalCodeFileExporter.current
+    val feedback = LocalCodeFileFeedback.current
+    val dialogSettings = LocalCodeFileDialogSettings.current
     val scrollable = scroll.maxValue in 1 until Int.MAX_VALUE
     val atEnd = scroll.value == scroll.maxValue
     val wrapMode = LocalCodeWrapMode.current
@@ -247,6 +250,12 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
                     }
                     TextButton(onClick = { copyText(code); copied = true }) {
                         Text(if (copied) "已复制" else "复制")
+                    }
+                    if (codeFileExporter != null && feedback != null) {
+                        TextButton(
+                            enabled = !codeFileExporter.saving && code.isNotEmpty(),
+                            onClick = { codeFileExporter.save(code, language, dialogSettings, feedback) },
+                        ) { Text("保存代码") }
                     }
                 }
                 val codeWidth = if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(scroll)
