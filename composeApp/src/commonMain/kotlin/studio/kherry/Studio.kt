@@ -161,10 +161,10 @@ internal class Conversation(saved: SavedConversation) {
     val readingPosition by lazy { ChatReadingPosition() }
     private var completedReplyBeingReplaced by mutableStateOf<Message?>(null)
 
-    fun insertQuickPhrase(original: TextFieldValue, phrase: String): Boolean {
-        if (original.text != draft || original.composition != null || draftField.composition != null || phrase.isBlank()) return false
+    fun insertDraftText(original: TextFieldValue, text: String): Boolean {
+        if (original.text != draft || original.composition != null || draftField.composition != null || text.isBlank()) return false
         val start = original.selection.min
-        draftField = TextFieldValue(draft.replaceRange(start, original.selection.max, phrase), TextRange(start + phrase.length))
+        draftField = TextFieldValue(draft.replaceRange(start, original.selection.max, text), TextRange(start + text.length))
         return true
     }
 
@@ -1217,6 +1217,10 @@ private fun ChatStudio(
                         val composerFocus = remember { FocusRequester() }
                         var selectionBeforeBlur by remember(active) { mutableStateOf<TextFieldValue?>(null) }
                         var phraseTarget by remember(active) { mutableStateOf<TextFieldValue?>(null) }
+                        var pickingDraftText by remember { mutableStateOf(false) }
+                        var draftTextPreview by remember(active) {
+                            mutableStateOf<DraftTextFileInsertion?>(null)
+                        }
                         var returnFocus by remember(active) { mutableStateOf(false) }
                         LaunchedEffect(returnFocus) {
                             if (returnFocus) {
@@ -1240,7 +1244,7 @@ private fun ChatStudio(
                             QuickPhrasePicker(library, close = { phraseTarget = null; returnFocus = true },
                                 insert = { phrase ->
                                     phraseTarget = null
-                                    if (chat.insertQuickPhrase(target, phrase.body)) returnFocus = true
+                                    if (chat.insertDraftText(target, phrase.body)) returnFocus = true
                                     else workspaceError = "草稿已更改，请重新选择插入位置。"
                                 },
                                 manage = { create ->
@@ -1249,7 +1253,28 @@ private fun ChatStudio(
                                     if (create) libraryEditor = LibraryItem(Uuid.random().toString(), LibraryKind.PROMPT, "", "")
                                 })
                         }
+                        draftTextPreview?.let { (file, target, previousUserMessage) ->
+                            val chat = active
+                            DraftTextFileDialog(file, close = { draftTextPreview = null }) {
+                                if (draftTextPreview != null) {
+                                    draftTextPreview = null
+                                    if (active === chat && chat in conversations && chat !in archiving &&
+                                        chat.archivedAt == null && !chat.browsingInputs &&
+                                        chat.messages.lastOrNull { it.role == "user" } === previousUserMessage &&
+                                        chat.insertDraftText(target, file.text)
+                                    ) returnFocus = true
+                                    else workspaceError = "草稿已变化，请重新选择插入位置。"
+                                }
+                            }
+                        }
                         var composerFocused by remember { mutableStateOf(false) }
+                        val captureDraftSelection = Modifier.pointerInput(active) {
+                            awaitEachGesture {
+                                // Toolbar buttons can collapse the editor selection when taking focus.
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (composerFocused) selectionBeforeBlur = active.draftField
+                            }
+                        }
                         var imageDropHint by remember(active) { mutableStateOf<ChatImageDropHint?>(null) }
                         val canDropImages = !requesting && !pickingChatImage && active !in archiving &&
                             active.archivedAt == null && active.draftImagesForAppend.size < MAX_CHAT_IMAGES
@@ -1402,13 +1427,7 @@ private fun ChatStudio(
                                     }
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         AssistChip(enabled = active.draftField.composition == null,
-                                            modifier = Modifier.pointerInput(active) {
-                                                awaitEachGesture {
-                                                    // The chip takes focus on press, which can collapse the editor selection.
-                                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                                                    if (composerFocused) selectionBeforeBlur = active.draftField
-                                                }
-                                            },
+                                            modifier = captureDraftSelection,
                                             onClick = {
                                                 phraseTarget = selectionBeforeBlur?.takeIf { it.text == active.draft } ?: active.draftField
                                                 selectionBeforeBlur = null
@@ -1428,6 +1447,34 @@ private fun ChatStudio(
                                             enabled = !requesting && !pickingChatImage && active.draftImagesForAppend.size < MAX_CHAT_IMAGES,
                                             onClick = { pasteChatImage(active, shortcut = false) },
                                             label = { Text("粘贴图片") },
+                                        )
+                                        AssistChip(
+                                            enabled = !pickingDraftText && !active.browsingInputs &&
+                                                active.draftField.composition == null,
+                                            modifier = captureDraftSelection,
+                                            label = { Text("插入文本文件") },
+                                            onClick = {
+                                                val chat = active
+                                                val target = selectionBeforeBlur?.takeIf { it.text == chat.draft } ?: chat.draftField
+                                                selectionBeforeBlur = null
+                                                val previousUserMessage = chat.messages.lastOrNull { it.role == "user" }
+                                                pickingDraftText = true
+                                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                    try {
+                                                        val file = pickDraftTextFile() ?: return@launch
+                                                        if (active === chat && chat in conversations && chat !in archiving &&
+                                                            chat.archivedAt == null && !chat.browsingInputs &&
+                                                            chat.messages.lastOrNull { it.role == "user" } === previousUserMessage
+                                                        ) draftTextPreview = DraftTextFileInsertion(file, target, previousUserMessage)
+                                                    } catch (cancelled: CancellationException) {
+                                                        throw cancelled
+                                                    } catch (error: Exception) {
+                                                        workspaceError = error.message ?: "无法读取文本文件。"
+                                                    } finally {
+                                                        pickingDraftText = false
+                                                    }
+                                                }
+                                            },
                                         )
                                         if (library.any { it.kind == LibraryKind.SOURCE }) {
                                             Box {

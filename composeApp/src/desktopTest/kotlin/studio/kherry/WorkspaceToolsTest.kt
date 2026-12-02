@@ -466,6 +466,24 @@ class WorkspaceToolsTest {
         }
     }
 
+    @Test
+    fun draftTextFilePreservesSourceTextAndRejectsInvalidInput() {
+        val body = "行一\r\n  line two\n"
+        assertEquals(DraftTextFile("sample.MD", body), readDraftTextFile(MediaFile("sample.MD", ("\uFEFF" + body).encodeToByteArray())))
+        assertFailsWith<IllegalStateException> {
+            readDraftTextFile(MediaFile("broken.txt", byteArrayOf(0xC3.toByte(), 0x28)))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            readDraftTextFile(MediaFile("binary.txt", byteArrayOf(0, 20, 30)))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            readDraftTextFile(MediaFile("long.log", "x".repeat(100_001).encodeToByteArray()))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            readDraftTextFile(MediaFile("not-text.docx", body.encodeToByteArray()))
+        }
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->

@@ -141,14 +141,14 @@ class ChatClientTest {
         val chat = Conversation(SavedConversation(1, draft = "abcde", draftImages = listOf(image)))
         chat.request = kotlinx.coroutines.Job()
         val target = chat.draftField.copy(selection = androidx.compose.ui.text.TextRange(4, 1))
-        assertTrue(chat.insertQuickPhrase(target, "\n{{name}}\n"))
+        assertTrue(chat.insertDraftText(target, "\n{{name}}\n"))
         assertEquals("a\n{{name}}\ne", chat.snapshot().draft)
         assertEquals(chat.draft.length - 1, chat.draftField.selection.start)
         assertEquals(listOf(image), chat.draftImages)
         assertTrue(chat.messages.isEmpty())
-        assertTrue(!chat.insertQuickPhrase(target, "stale"))
+        assertTrue(!chat.insertDraftText(target, "stale"))
         chat.draftField = chat.draftField.copy(composition = androidx.compose.ui.text.TextRange(1, 2))
-        assertTrue(!chat.insertQuickPhrase(chat.draftField, "composing"))
+        assertTrue(!chat.insertDraftText(chat.draftField, "composing"))
     }
 
     @Test
