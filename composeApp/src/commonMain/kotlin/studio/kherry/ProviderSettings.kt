@@ -506,6 +506,9 @@ internal fun StudioPreferences(
                         "代码块长行显示", draft.codeWrapMode.label, CodeWrapMode.entries, { it.label },
                         isSelected = { it == draft.codeWrapMode },
                     ) { update(draft.copy(codeWrapMode = it)) }
+                    PreferenceToggle("显示代码块行号", draft.showCodeLineNumbers) {
+                        update(draft.copy(showCodeLineNumbers = it))
+                    }
                     PreferenceToggle("渲染我发送的 Markdown", draft.renderUserMarkdown) {
                         update(draft.copy(renderUserMarkdown = it))
                     }

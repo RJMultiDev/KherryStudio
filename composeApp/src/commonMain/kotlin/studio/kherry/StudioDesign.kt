@@ -32,6 +32,7 @@ internal fun StudioMaterial(
     accent: StudioAccent,
     desktopScale: Int = 0,
     codeWrapMode: CodeWrapMode = CodeWrapMode.AUTO,
+    showCodeLineNumbers: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, accent) {
@@ -87,7 +88,12 @@ internal fun StudioMaterial(
             val density = if (canDetachWorkspaceWindow && desktopScale in 75..250) {
                 Density(desktopScale / 100f, native.fontScale)
             } else native
-            CompositionLocalProvider(LocalDensity provides density, LocalCodeWrapMode provides codeWrapMode, content = content)
+            CompositionLocalProvider(
+                LocalDensity provides density,
+                LocalCodeWrapMode provides codeWrapMode,
+                LocalShowCodeLineNumbers provides showCodeLineNumbers,
+                content = content,
+            )
         },
     )
 }

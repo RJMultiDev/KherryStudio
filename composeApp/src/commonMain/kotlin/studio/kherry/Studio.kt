@@ -595,7 +595,7 @@ private fun ChatStudio(
 
     val useDark = preferences.theme == StudioTheme.DARK ||
         (preferences.theme == StudioTheme.SYSTEM && isSystemInDarkTheme())
-    StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode) {
+    StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode, preferences.showCodeLineNumbers) {
         val colors = MaterialTheme.colorScheme
         Surface(Modifier.fillMaxSize(), color = colors.surfaceContainer) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
@@ -1476,7 +1476,7 @@ private fun ChatStudio(
         val detached = detachedId?.let { id -> conversations.firstOrNull { it.id == id } }
         if (canDetachWorkspaceWindow && detached != null) {
             DetachedWorkspaceWindow(detached.title, pinnedWindow, close = { detachedId = null }) {
-                StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode) {
+                StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode, preferences.showCodeLineNumbers) {
                     Surface(Modifier.fillMaxSize()) {
                         Column(Modifier.fillMaxSize()) {
                             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {

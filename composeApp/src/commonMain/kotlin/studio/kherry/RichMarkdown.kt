@@ -1,5 +1,6 @@
 package studio.kherry
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
@@ -28,6 +30,9 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +73,7 @@ import ru.wertik.orcex.render.compose.OrcexMath
 import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
 
 internal val LocalCodeWrapMode = compositionLocalOf { CodeWrapMode.AUTO }
+internal val LocalShowCodeLineNumbers = compositionLocalOf { false }
 
 @Composable
 internal fun RichMarkdown(text: String) {
@@ -185,6 +191,7 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
     val wrapMode = LocalCodeWrapMode.current
     var wrapOverride by remember(wrapMode, language) { mutableStateOf<Boolean?>(null) }
     var wrappedLines by remember { mutableStateOf(false) }
+    val showLineNumbers = LocalShowCodeLineNumbers.current
     val sourceLines = remember(code) { code.count { it == '\n' } + 1 }
     var copied by remember(code) { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -222,12 +229,81 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
                     }
                 }
                 val codeWidth = if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(scroll)
-                Box(codeWidth.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text(highlighted, style = style.copy(fontFamily = FontFamily.Monospace), softWrap = wrap,
-                        onTextLayout = { wrappedLines = it.lineCount > sourceLines })
+                val codeStyle = style.copy(fontFamily = FontFamily.Monospace)
+                if (showLineNumbers) {
+                    NumberedCode(highlighted, codeStyle, sourceLines, wrap, codeWidth) {
+                        wrappedLines = it.lineCount > sourceLines
+                    }
+                } else {
+                    Box(codeWidth.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(highlighted, style = codeStyle, softWrap = wrap,
+                            onTextLayout = { wrappedLines = it.lineCount > sourceLines })
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NumberedCode(
+    code: AnnotatedString,
+    style: TextStyle,
+    sourceLines: Int,
+    wrap: Boolean,
+    codeWidth: Modifier,
+    onTextLayout: (TextLayoutResult) -> Unit,
+) {
+    val measurer = rememberTextMeasurer(cacheSize = 10)
+    val density = LocalDensity.current
+    val digits = remember(measurer, style, density) {
+        (0..9).map { measurer.measure(it.toString(), style, softWrap = false) }
+    }
+    val digitWidth = digits.maxOf { it.size.width }
+    val gutterWidth = with(density) { (digitWidth * sourceLines.toString().length).toDp() }
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    var layout by remember(code.text) { mutableStateOf<TextLayoutResult?>(null) }
+    val numberedBaselines = remember(code.text, layout) {
+        val measured = layout
+        if (measured == null) emptyList() else codeLineBaselines(code.text, measured)
+    }
+
+    Box(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp)) {
+        Box(Modifier.padding(start = gutterWidth + 8.dp)) {
+            Box(codeWidth.padding(end = 12.dp)) {
+                Text(code, style = style, softWrap = wrap, onTextLayout = {
+                    layout = it
+                    onTextLayout(it)
+                })
+            }
+        }
+        Canvas(Modifier.matchParentSize()) {
+            val xEnd = gutterWidth.toPx()
+            numberedBaselines.forEach { (number, baseline) ->
+                var x = xEnd
+                var remaining = number
+                while (remaining > 0) {
+                    val digit = digits[remaining % 10]
+                    x -= digitWidth
+                    drawText(digit, color = color, topLeft = Offset(x, baseline - digit.firstBaseline))
+                    remaining /= 10
+                }
+            }
+        }
+    }
+}
+
+private fun codeLineBaselines(code: String, layout: TextLayoutResult): List<Pair<Int, Float>> = buildList {
+    var previousVisualLine = -1
+    var sourceLine = 1
+    for (offset in 0..code.length) {
+        if (offset != 0 && code[offset - 1] != '\n') continue
+        val visualLine = layout.getLineForOffset(offset)
+        if (visualLine > previousVisualLine) {
+            add(sourceLine to layout.getLineBaseline(visualLine))
+            previousVisualLine = visualLine
+        }
+        sourceLine++
     }
 }
 
