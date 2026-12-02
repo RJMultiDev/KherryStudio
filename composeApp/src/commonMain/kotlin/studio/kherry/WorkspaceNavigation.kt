@@ -38,7 +38,7 @@ internal expect val canDetachWorkspaceWindow: Boolean
 internal enum class CloseTabs { THIS, OTHERS, RIGHT }
 
 @Composable
-private fun TabActions(title: String, hasRight: Boolean, onClose: (CloseTabs) -> Unit) {
+private fun TabActions(title: String, hasRight: Boolean, shortcut: Int?, onClose: (CloseTabs) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) {
@@ -49,6 +49,8 @@ private fun TabActions(title: String, hasRight: Boolean, onClose: (CloseTabs) ->
                 expanded = false
                 onClose(which)
             }
+            if (shortcut != null) Text("切换到此标签 · Alt + $shortcut", Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium)
             DropdownMenuItem(text = { Text("关闭此标签") }, onClick = { close(CloseTabs.THIS) })
             DropdownMenuItem(text = { Text("关闭其他标签") }, onClick = { close(CloseTabs.OTHERS) })
             DropdownMenuItem(text = { Text("关闭右侧标签") }, enabled = hasRight, onClick = { close(CloseTabs.RIGHT) })
@@ -64,6 +66,7 @@ internal fun <T> WorkspaceTabs(
     pick: (T) -> Unit,
     close: (T, CloseTabs) -> Unit,
     modifier: Modifier = Modifier,
+    showNumberShortcuts: Boolean = false,
 ) {
     BoxWithConstraints(modifier) {
         val viewportWidth = maxWidth
@@ -74,7 +77,7 @@ internal fun <T> WorkspaceTabs(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            tabs.forEach { tab ->
+            tabs.forEachIndexed { index, tab ->
                 key(tab) {
                     val isActive = active == tab
                     val colors = MaterialTheme.colorScheme
@@ -103,7 +106,7 @@ internal fun <T> WorkspaceTabs(
                                 Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = titleWidth))
                             }
-                            TabActions(title(tab), hasRight = tab != tabs.last()) { close(tab, it) }
+                            TabActions(title(tab), hasRight = index < tabs.lastIndex, shortcut = (index + 1).takeIf { showNumberShortcuts && it <= 9 }) { close(tab, it) }
                         }
                     }
                 }
@@ -121,6 +124,7 @@ internal fun <T> CompactConversationTitle(
     pick: (T) -> Unit,
     close: (T, CloseTabs) -> Unit,
     modifier: Modifier = Modifier,
+    showNumberShortcuts: Boolean = false,
     titleLines: Int = 1,
 ) {
     var expanded by remember(active) { mutableStateOf(false) }
@@ -143,7 +147,7 @@ internal fun <T> CompactConversationTitle(
             StudioGlyph(StudioIcon.DOWN, "切换打开的对话", Modifier.size(16.dp))
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.widthIn(min = 220.dp, max = 330.dp)) {
-            tabs.forEach { tab ->
+            tabs.forEachIndexed { index, tab ->
                 val selectedTab = active == tab
                 DropdownMenuItem(
                     modifier = Modifier.semantics { selected = selectedTab },
@@ -154,7 +158,7 @@ internal fun <T> CompactConversationTitle(
                     },
                     trailingIcon = if (tabs.size > 1) {
                         {
-                            TabActions(title(tab), hasRight = tab != tabs.last()) {
+                            TabActions(title(tab), hasRight = index < tabs.lastIndex, shortcut = (index + 1).takeIf { showNumberShortcuts && it <= 9 }) {
                                 expanded = false
                                 close(tab, it)
                             }

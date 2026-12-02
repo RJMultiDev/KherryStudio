@@ -240,6 +240,7 @@ internal class ChatReadingPosition {
 internal fun Studio(
     closeRequested: Boolean = false,
     quickRequests: Int = 0,
+    numberedTabShortcut: ((KeyEvent, (Int) -> Boolean) -> Boolean)? = null,
     finishClose: (saved: Boolean) -> Unit = {},
 ) {
     var loaded by remember { mutableStateOf<SavedStudio?>(null) }
@@ -278,7 +279,7 @@ internal fun Studio(
         }
         return
     }
-    ChatStudio(data, closeRequested, quickRequests, finishClose)
+    ChatStudio(data, closeRequested, quickRequests, numberedTabShortcut, finishClose)
 }
 
 @Composable
@@ -286,6 +287,7 @@ private fun ChatStudio(
     initial: SavedStudio,
     closeRequested: Boolean,
     quickRequests: Int,
+    numberedTabShortcut: ((KeyEvent, (Int) -> Boolean) -> Boolean)?,
     finishClose: (saved: Boolean) -> Unit,
 ) {
     val conversations = remember {
@@ -570,10 +572,19 @@ private fun ChatStudio(
         Surface(Modifier.fillMaxSize(), color = colors.surfaceContainer) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.Tab && event.isCtrlPressed &&
-                        !event.isMetaPressed && !event.isAltPressed && dialog == null && !settingsOpen &&
+                    val canNavigateTabs = event.type == KeyEventType.KeyDown && dialog == null && !settingsOpen &&
                         !showConversations && !workspaceMenu && !modelMenu && !knowledgeMenu && editorIndex == null &&
-                        workspaceError == null && active.draftField.composition == null) {
+                        workspaceError == null && active.draftField.composition == null
+                    val selectedByNumber = canNavigateTabs && numberedTabShortcut?.invoke(event) { index ->
+                        val id = tabs.getOrNull(index)
+                        val target = id?.let { conversations.firstOrNull { chat -> chat.id == it } }
+                        if (target != null) selectConversation(target)
+                        target != null
+                    } == true
+                    if (selectedByNumber) {
+                        true
+                    } else if (canNavigateTabs && event.key == Key.Tab && event.isCtrlPressed &&
+                        !event.isMetaPressed && !event.isAltPressed) {
                         cycleTab(backward = event.isShiftPressed)
                     } else if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) &&
                         event.key == Key.F && dialog == null && !settingsOpen && active.messages.isNotEmpty()) {
@@ -638,12 +649,13 @@ private fun ChatStudio(
                             if (inlineTabs) {
                                 WorkspaceTabs(
                                     openChats, active, { it.title }, ::selectConversation, ::closeTabs,
-                                    Modifier.weight(1f),
+                                    Modifier.weight(1f), showNumberShortcuts = numberedTabShortcut != null,
                                 )
                             } else if (openChats.size > 1) {
                                 CompactConversationTitle(
                                     openChats, active, { it.title }, presetItem?.title,
                                     ::selectConversation, ::closeTabs, Modifier.weight(1f),
+                                    showNumberShortcuts = numberedTabShortcut != null,
                                     titleLines = if (!wide && presetItem == null) 2 else 1,
                                 )
                             } else {

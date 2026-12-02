@@ -1,10 +1,12 @@
 package studio.kherry
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.compose.ui.geometry.CornerRadius
@@ -19,6 +21,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
+import java.awt.KeyEventDispatcher
+import java.awt.KeyboardFocusManager
+import java.awt.event.KeyEvent as AwtKeyEvent
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
@@ -55,13 +60,45 @@ fun main() = application {
                 window.requestFocus()
             }
         }
-        Studio(closeRequested, quickRequests) { saved ->
+        val numberKeys = remember(window) { NumberedTabKeys() }
+        DisposableEffect(numberKeys) {
+            val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            manager.addKeyEventDispatcher(numberKeys)
+            onDispose { manager.removeKeyEventDispatcher(numberKeys) }
+        }
+        Studio(closeRequested, quickRequests, numberedTabShortcut = { event, select ->
+            numberKeys.handle(event.awtEventOrNull, select)
+        }) { saved ->
             if (saved) {
                 stopEmbeddedWebEngine()
                 closeCodexService()
                 exitApplication()
             } else closeRequested = false
         }
+    }
+}
+
+// AWT delivers a separate KEY_TYPED even after Compose consumes the shortcut press.
+internal class NumberedTabKeys : KeyEventDispatcher {
+    private var handledPress: AwtKeyEvent? = null
+
+    fun handle(key: AwtKeyEvent?, select: (Int) -> Boolean): Boolean {
+        if (key == null || !key.isAltDown || key.isAltGraphDown || key.isControlDown || key.isShiftDown ||
+            key.isMetaDown || key.keyLocation != AwtKeyEvent.KEY_LOCATION_STANDARD ||
+            key.keyCode !in AwtKeyEvent.VK_1..AwtKeyEvent.VK_9) return false
+        if (!select(key.keyCode - AwtKeyEvent.VK_1)) return false
+        handledPress = key
+        key.consume()
+        return true
+    }
+
+    override fun dispatchKeyEvent(event: AwtKeyEvent): Boolean {
+        val press = handledPress ?: return false
+        handledPress = null
+        if (event.id != AwtKeyEvent.KEY_TYPED || event.component !== press.component ||
+            event.keyChar != press.keyChar) return false
+        event.consume()
+        return true
     }
 }
 
