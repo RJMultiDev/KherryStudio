@@ -71,7 +71,7 @@ internal fun ProviderSettings(
                 Text("添加供应商")
             }
             if (profiles.size > 1 || query.isNotEmpty()) {
-                ProviderSearchField(query, "搜索已配置的供应商", filterProviders, Modifier.widthIn(max = 320.dp))
+                SettingsSearchField(query, "搜索已配置的供应商", filterProviders, Modifier.widthIn(max = 320.dp))
             }
         }
         if (createMenu) {
@@ -190,7 +190,7 @@ internal fun ProviderSettings(
 }
 
 @Composable
-private fun ProviderSearchField(
+internal fun SettingsSearchField(
     query: String,
     label: String,
     update: (String) -> Unit,
@@ -222,7 +222,7 @@ private fun ProviderModelPicker(
         title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProviderSearchField(query, "搜索模型", {
+                SettingsSearchField(query, "搜索模型", {
                     query = it
                     list.requestScrollToItem(0)
                 }, Modifier.fillMaxWidth())
@@ -723,7 +723,7 @@ private fun ProviderPresetPicker(onClose: () -> Unit, select: (ProviderPreset) -
         title = { Text("添加供应商") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProviderSearchField(query, "搜索供应商、地址或模型", {
+                SettingsSearchField(query, "搜索供应商、地址或模型", {
                     query = it
                     list.requestScrollToItem(0)
                 }, Modifier.fillMaxWidth())

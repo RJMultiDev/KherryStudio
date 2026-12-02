@@ -433,6 +433,7 @@ internal fun TranslationSettings(
 ) {
     var source by remember { mutableStateOf("") }
     var language by remember { mutableStateOf("英语") }
+    var choosingLanguage by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var replaceWith by remember { mutableStateOf<TranslationRecord?>(null) }
     var resultModel by remember { mutableStateOf("") }
@@ -526,6 +527,12 @@ internal fun TranslationSettings(
         replaceWith = null
     }
 
+    if (choosingLanguage) {
+        TranslationLanguagePicker(language, close = { choosingLanguage = false }) { selected ->
+            language = selected
+            choosingLanguage = false
+        }
+    }
     if (historyOpen && replaceWith == null) {
         TranslationHistoryDialog(history, close = { historyOpen = false }, remove = remove, load = { item ->
             if (source.isNotBlank() && (source != item.source || language.trim() != item.language)) replaceWith = item
@@ -627,6 +634,11 @@ internal fun TranslationSettings(
                 ) {
                     OutlinedTextField(
                         language, { language = it }, modifier = Modifier.fillMaxWidth(), label = { Text("目标语言") },
+                        trailingIcon = {
+                            IconButton(enabled = editingEnabled, onClick = { choosingLanguage = true }) {
+                                StudioGlyph(StudioIcon.DOWN, "选择常用语言")
+                            }
+                        },
                         enabled = editingEnabled, singleLine = true,
                     )
                     OutlinedTextField(
