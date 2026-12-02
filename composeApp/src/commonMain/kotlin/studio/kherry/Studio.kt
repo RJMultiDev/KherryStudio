@@ -370,6 +370,7 @@ private fun ChatStudio(
     var gatewayError by remember { mutableStateOf<String?>(null) }
     var searchApiKey by remember { mutableStateOf("") }
     var findOpen by remember(active) { mutableStateOf(false) }
+    var questionNavigationOpen by remember(active) { mutableStateOf(false) }
     var foundMessage by remember(active) { mutableStateOf<Int?>(null) }
     var workspaceMenu by remember { mutableStateOf(false) }
     var messageToolSource by remember { mutableStateOf<Pair<WorkspacePanel, String>?>(null) }
@@ -609,7 +610,7 @@ private fun ChatStudio(
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .onPreviewKeyEvent { event ->
                     val canNavigateTabs = event.type == KeyEventType.KeyDown && dialog == null && !settingsOpen &&
-                        !showConversations && !workspaceMenu && !modelMenu && !knowledgeMenu && messageEditor == null &&
+                        !showConversations && !workspaceMenu && !modelMenu && !knowledgeMenu && !questionNavigationOpen && messageEditor == null &&
                         workspaceError == null && active.draftField.composition == null
                     val selectedByNumber = canNavigateTabs && numberedTabShortcut?.invoke(event) { index ->
                         val id = tabs.getOrNull(index)
@@ -781,6 +782,14 @@ private fun ChatStudio(
                                         workspaceMenu = false
                                         active.navigateInputHistory(older = true)
                                     })
+                                    DropdownMenuItem(
+                                        text = { Text("提问导航") },
+                                        enabled = active.messages.any { it.isQuestion },
+                                        onClick = {
+                                            workspaceMenu = false
+                                            questionNavigationOpen = true
+                                        },
+                                    )
                                     DropdownMenuItem(text = { Text("在此对话查找") }, enabled = active.messages.isNotEmpty(), onClick = {
                                         workspaceMenu = false
                                         findOpen = true
@@ -900,6 +909,8 @@ private fun ChatStudio(
                                         libraryEditor = reply.replyLibraryDraft(Uuid.random().toString(), active.title, kind, knowledgeSelection.orEmpty())
                                     },
                                     foundMessage = foundMessage,
+                                    questionNavigationOpen = questionNavigationOpen,
+                                    closeQuestionNavigation = { questionNavigationOpen = false },
                                     retry = ::retry,
                                     delete = { index, expected ->
                                         if (active.deleteMessage(index, expected)) {
@@ -1486,6 +1497,7 @@ private fun ChatStudio(
                 StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode,
                     preferences.showCodeLineNumbers, preferences.collapseLongCode) {
                     WorkspaceFeedbackSurface(remember { SnackbarHostState() }) {
+                        var showQuestions by remember(detached) { mutableStateOf(false) }
                         Column(Modifier.fillMaxSize()) {
                             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                                 Row(
@@ -1495,6 +1507,10 @@ private fun ChatStudio(
                                 ) {
                                     Text(detached.title, Modifier.weight(1f).semantics { heading() },
                                         maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                                    TextButton(
+                                        enabled = detached.messages.any { it.isQuestion },
+                                        onClick = { showQuestions = true },
+                                    ) { Text("提问导航") }
                                     FilterChip(
                                         selected = pinnedWindow, onClick = { pinnedWindow = !pinnedWindow },
                                         label = { Text("窗口置顶") },
@@ -1505,8 +1521,12 @@ private fun ChatStudio(
                                 }
                             }
                             HorizontalDivider()
-                            MessageList(detached, edit = null, branch = null, renderUserMarkdown = preferences.renderUserMarkdown, chatFontSize = preferences.chatFontSize,
-                                modifier = Modifier.weight(1f).fillMaxWidth())
+                            MessageList(
+                                detached, edit = null, branch = null,
+                                renderUserMarkdown = preferences.renderUserMarkdown, chatFontSize = preferences.chatFontSize,
+                                questionNavigationOpen = showQuestions, closeQuestionNavigation = { showQuestions = false },
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
                         }
                     }
                 }
@@ -1710,16 +1730,12 @@ private fun MessageList(
     openMessageTool: ((WorkspacePanel, String) -> Unit)? = null,
     createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
     foundMessage: Int? = null,
+    questionNavigationOpen: Boolean = false,
+    closeQuestionNavigation: () -> Unit = {},
     retry: (() -> Unit)? = null,
     delete: ((Int, Message) -> Unit)? = null,
     position: ChatReadingPosition = remember(chat) { ChatReadingPosition() },
 ) {
-    if (chat.messages.isEmpty()) {
-        Box(modifier, contentAlignment = Alignment.Center) {
-            Text("暂无消息", style = MaterialTheme.typography.titleLarge)
-        }
-        return
-    }
     var pendingDelete by remember(chat) { mutableStateOf<Pair<Int, Message>?>(null) }
     pendingDelete?.let { (index, message) ->
         AlertDialog(
@@ -1751,6 +1767,24 @@ private fun MessageList(
     val state = position.list
     var outlineMessage by remember(chat) { mutableStateOf<Message?>(null) }
     var outlineJump by remember(chat) { mutableStateOf<Pair<Message, MarkdownHeadingJump>?>(null) }
+    var locatedQuestion by remember(chat) { mutableStateOf<QuestionAnchor?>(null) }
+    LaunchedEffect(locatedQuestion) {
+        if (locatedQuestion != null) {
+            delay(1600)
+            locatedQuestion = null
+        }
+    }
+    if (questionNavigationOpen) {
+        QuestionNavigationDialog(chat, position, closeQuestionNavigation) navigate@{ question ->
+            closeQuestionNavigation()
+            val index = question.locateIn(chat.messages)
+            if (index < 0) return@navigate
+            outlineJump = null
+            position.following = false
+            locatedQuestion = QuestionAnchor(index, question.message)
+            state.requestScrollToItem(index)
+        }
+    }
     var messageViewport by remember(position) { mutableStateOf<LayoutCoordinates?>(null) }
     val headingTopMargin = with(LocalDensity.current) { 16.dp.toPx() }
     outlineMessage?.let { message ->
@@ -1776,6 +1810,12 @@ private fun MessageList(
         }
     }
 
+    if (chat.messages.isEmpty()) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text("暂无消息", style = MaterialTheme.typography.titleLarge)
+        }
+        return
+    }
     val waiting = chat.request != null && chat.messages.lastOrNull()?.incomplete == false
     val setDragging = remember(position) {
         { dragging: Boolean -> position.following = !dragging && !state.canScrollForward }
@@ -1948,9 +1988,18 @@ private fun MessageList(
                             }
                         }
                     }
+                    val questionLocated = locatedQuestion?.let { it.index == index && it.message === message } == true
                     Surface(
-                        color = if (sent) colors.primaryContainer else Color.Transparent,
-                        contentColor = if (sent) colors.onPrimaryContainer else colors.onSurface,
+                        color = when {
+                            questionLocated -> colors.secondaryContainer
+                            sent -> colors.primaryContainer
+                            else -> Color.Transparent
+                        },
+                        contentColor = when {
+                            questionLocated -> colors.onSecondaryContainer
+                            sent -> colors.onPrimaryContainer
+                            else -> colors.onSurface
+                        },
                         shape = if (sent) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else MaterialTheme.shapes.extraSmall,
                         modifier = Modifier.widthIn(max = 720.dp),
                     ) {

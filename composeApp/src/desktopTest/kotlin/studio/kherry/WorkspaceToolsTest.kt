@@ -28,6 +28,22 @@ import kotlin.test.assertTrue
 
 class WorkspaceToolsTest {
     @Test
+    fun questionNavigationKeepsHistoryAcrossContextBreaksAndRevalidatesTheSelectedMessage() {
+        val first = Message("user", "duplicate")
+        val again = first.copy()
+        val picture = Message("user", "", image = ChatImage("example.png", "image/png", ""))
+        val reply = Message("assistant", "reply")
+        val history = listOf(reply, first, reply, contextBreak, reply, again, picture)
+        val questions = history.questionAnchors()
+        assertEquals(listOf(1, 5, 6), questions.map { it.index })
+        assertEquals(1, history.questionAt(2))
+        assertEquals(null, history.questionAt(4))
+        assertEquals(6, history.questionAt(history.size))
+        assertEquals(4, questions[1].locateIn(history.drop(1)))
+        assertEquals(-1, questions[1].locateIn(history.filter { it !== again }))
+    }
+
+    @Test
     fun messageOutlineKeepsDuplicateHeadingAnchorsAcrossMathAndSkipsCode() {
         val math = "$" + "$"
         val text = """
