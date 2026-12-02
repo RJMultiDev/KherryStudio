@@ -442,6 +442,7 @@ internal fun TranslationSettings(
     var importError by remember { mutableStateOf<String?>(null) }
     var incoming by remember { mutableStateOf<Pair<String, String>?>(null) }
     var exporting by remember { mutableStateOf(false) }
+    var copyNotice by remember { mutableStateOf<WorkspaceFeedback?>(null) }
     var exportNotice by remember { mutableStateOf<WorkspaceFeedback?>(null) }
     val busy = request != null
     val editingEnabled = !busy && !importing
@@ -455,6 +456,7 @@ internal fun TranslationSettings(
         output = ""
         showResult = true
         translationError = null
+        copyNotice = null
         exportNotice = null
         complete = false
         stopped = false
@@ -508,12 +510,23 @@ internal fun TranslationSettings(
         }
         if (showResult) {
             val sameDraft = resultSource == source && resultLanguage == language.trim()
-            Text(
-                "${if (sameDraft) "译文" else "上次译文"} · $resultLanguage",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${if (sameDraft) "译文" else "上次译文"} · $resultLanguage",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(enabled = output.isNotBlank(), onClick = {
+                    copyNotice = try {
+                        copyText(output)
+                        WorkspaceFeedback(if (complete) "已复制译文。" else "已复制当前译文片段。")
+                    } catch (failure: Exception) {
+                        WorkspaceFeedback("无法写入剪贴板，请重试。", failed = true)
+                    }
+                }) { Text(if (complete || output.isBlank()) "复制译文" else "复制片段") }
+            }
             if (complete) FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
@@ -555,6 +568,10 @@ internal fun TranslationSettings(
                         color = if (failure == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
                 }
                 if (output.isNotEmpty()) SelectionContainer { Text(output) }
+            }
+            copyNotice?.let { feedback ->
+                Text(feedback.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (feedback.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             exportNotice?.let { feedback ->
                 Text(feedback.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
