@@ -7,14 +7,17 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.openFilePicker
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import io.github.vinceglb.filekit.name
+import io.github.vinceglb.filekit.sink
 import io.github.vinceglb.filekit.source
 import io.github.vinceglb.filekit.write
 import io.github.vinceglb.filekit.writeString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
+import kotlinx.io.writeString
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -29,6 +32,18 @@ internal suspend fun exportText(
     ) ?: return false
     file.writeString(contents)
     return true
+}
+
+internal suspend fun exportConversationMarkdown(snapshot: SavedConversation, embedImages: Boolean): Int? {
+    val file = FileKit.openFileSaver(suggestedName = "kherry-conversation", defaultExtension = "md") ?: return null
+    return withContext(Dispatchers.IO) {
+        file.sink().buffered().use { output ->
+            writeConversationMarkdown(snapshot.title, snapshot.messages, embedImages) { part ->
+                coroutineContext.ensureActive()
+                output.writeString(part)
+            }
+        }
+    }
 }
 
 internal suspend fun pickTextFile(vararg extensions: String): Pair<String, String>? {

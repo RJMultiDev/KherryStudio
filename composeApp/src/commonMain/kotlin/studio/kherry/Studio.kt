@@ -434,6 +434,8 @@ private fun ChatStudio(
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active) { mutableStateOf(false) }
     var copyConversationJob by remember { mutableStateOf<Job?>(null) }
+    var conversationExport by remember { mutableStateOf<SavedConversation?>(null) }
+    var exportingConversation by remember { mutableStateOf(false) }
     val clipboardFeedback = remember { SnackbarHostState() }
     var workspaceError by remember { mutableStateOf<String?>(null) }
     val appearance = preferences.copy(modelRequestMode = ModelRequestMode.NATIVE)
@@ -461,6 +463,25 @@ private fun ChatStudio(
     var reservedConversationId by remember { mutableStateOf<Int?>(null) }
     val archiveUndoTokens = remember { mutableMapOf<Conversation, Any>() }
     val scope = rememberCoroutineScope()
+    fun saveConversationMarkdown(snapshot: SavedConversation, embedImages: Boolean) {
+        if (exportingConversation) return
+        exportingConversation = true
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                exportConversationMarkdown(snapshot, embedImages)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                workspaceError = error.message ?: "导出 Markdown 失败。"
+                null
+            } finally {
+                exportingConversation = false
+            }
+            if (result != null) clipboardFeedback.showSnackbar(
+                if (result == 0) "已导出对话 Markdown。" else "已导出，$result 张无法读取的图片仅保留文件名。",
+            )
+        }
+    }
 
     LaunchedEffect(quickRequests) {
         if (quickRequests > 0) dialog = WorkspacePanel.QUICK
@@ -1067,19 +1088,16 @@ private fun ChatStudio(
                                             clipboardFeedback.showSnackbar("已复制对话 Markdown")
                                         }
                                     })
-                                    DropdownMenuItem(text = { Text("导出 Markdown") }, enabled = active.messages.isNotEmpty(), onClick = {
-                                        workspaceMenu = false
-                                        val markdown = conversationMarkdown(active.snapshot())
-                                        scope.launch {
-                                            try {
-                                                exportText("kherry-conversation", "md", markdown)
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (error: Exception) {
-                                                workspaceError = error.message ?: "导出失败。"
-                                            }
-                                        }
-                                    })
+                                    DropdownMenuItem(
+                                        text = { Text("导出 Markdown") },
+                                        enabled = active.messages.isNotEmpty() && !exportingConversation,
+                                        onClick = {
+                                            workspaceMenu = false
+                                            val snapshot = active.snapshot()
+                                            if (snapshot.messages.any { it.images.isNotEmpty() }) conversationExport = snapshot
+                                            else saveConversationMarkdown(snapshot, embedImages = false)
+                                        },
+                                    )
                                     HorizontalDivider()
                                     DropdownMenuItem(text = { Text("多模型对比当前草稿") }, enabled = available && (active.draft.isNotBlank() || active.draftImages.isNotEmpty()),
                                         onClick = { panel(WorkspacePanel.COMPARE) })
@@ -1517,6 +1535,12 @@ private fun ChatStudio(
                             }
                         }
                         if (centerComposer) Spacer(Modifier.weight(1f))
+                    }
+                }
+                conversationExport?.let { snapshot ->
+                    ConversationMarkdownExportDialog(snapshot, close = { conversationExport = null }) { embedImages ->
+                        conversationExport = null
+                        saveConversationMarkdown(snapshot, embedImages)
                     }
                 }
                 if (showConversations && !sidebar) {

@@ -484,6 +484,37 @@ class WorkspaceToolsTest {
         }
     }
 
+    @Test
+    fun conversationMarkdownCanEmbedOrderedImagesBeforeRawMessages() {
+        val firstBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1)
+        val secondBytes = firstBytes.copyOf().apply { this[lastIndex] = 2 }
+        val images = listOf(firstBytes, secondBytes).map { ChatImage("same[name].png", "image/png", Base64.Default.encode(it)) }
+        val damaged = ChatImage("broken.webp", "image/webp", "?")
+        val history = listOf(
+            Message("assistant", "```unfinished", incomplete = true),
+            contextBreak,
+            Message("user", "", images = images + damaged),
+        )
+        val markdown = buildString {
+            assertEquals(1, writeConversationMarkdown("Offline", history, embedImages = true) { append(it) })
+        }
+        assertTrue(markdown.contains("第 2 条消息"))
+        assertTrue(markdown.contains("![same\\[name\\].png]"))
+        assertTrue(markdown.indexOf("## 内嵌图片") < markdown.indexOf("```unfinished"))
+        assertTrue(markdown.contains("无法读取图片：broken.webp"))
+        val encoded = Regex("data:image/png;base64,([A-Za-z0-9+/=]+)").findAll(markdown).toList()
+        assertEquals(2, encoded.size)
+        assertContentEquals(firstBytes, Base64.Default.decode(encoded[0].groupValues[1]))
+        assertContentEquals(secondBytes, Base64.Default.decode(encoded[1].groupValues[1]))
+        val namesOnly = conversationMarkdown("Offline", history)
+        assertFalse(namesOnly.contains("data:image"))
+        assertTrue(namesOnly.contains("图片附件：same[name].png"))
+        val plainHistory = listOf(Message("user", "ordinary text"))
+        assertEquals(conversationMarkdown("Offline", plainHistory), buildString {
+            writeConversationMarkdown("Offline", plainHistory, embedImages = true) { append(it) }
+        })
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->

@@ -29,9 +29,7 @@ internal fun Message.replyLibraryDraft(id: String, conversationTitle: String, ki
 internal fun Message.standaloneMarkdown(): String {
     if (images.isEmpty()) return content
     return (listOf(content).filter { it.isNotEmpty() } + images.map { attachment ->
-        val alt = attachment.name.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-            .replace('\r', ' ').replace('\n', ' ')
-        "![$alt](data:${attachment.mimeType};base64,${attachment.data})"
+        "![${attachment.name.markdownImageAlt()}](data:${attachment.mimeType};base64,${attachment.data})"
     }).joinToString("\n\n")
 }
 
@@ -61,14 +59,53 @@ internal fun relevantPassages(query: String, sources: List<LibraryItem>): String
 internal fun conversationMarkdown(chat: SavedConversation): String = conversationMarkdown(chat.title, chat.messages)
 
 internal fun conversationMarkdown(title: String, messages: List<Message>): String = buildString {
-    appendLine("# ${title.replace('\n', ' ')}")
-    messages.forEach { message ->
-        appendLine()
+    writeConversationMarkdown(title, messages, embedImages = false) { append(it) }
+}
+
+private fun String.markdownImageAlt(): String =
+    replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]").replace('\r', ' ').replace('\n', ' ')
+
+/** Returns the number of unreadable images whose filenames were preserved in the export. */
+internal fun writeConversationMarkdown(
+    title: String,
+    messages: List<Message>,
+    embedImages: Boolean,
+    write: (String) -> Unit,
+): Int {
+    write("# ${title.replace('\r', ' ').replace('\n', ' ')}\n")
+    var skippedImages = 0
+    if (embedImages && messages.any { it.images.isNotEmpty() }) {
+        // Generated markup goes before raw Markdown, which may end mid-fence while streaming.
+        write("\n## 内嵌图片\n")
+        var messageNumber = 0
+        for (message in messages) {
+            if (message == contextBreak) continue
+            messageNumber++
+            if (message.images.isEmpty()) continue
+            write("\n### 第 $messageNumber 条消息\n")
+            for (image in message.images) {
+                val format = try {
+                    supportedImageMimeType(image.bytes())
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+                val name = image.name.markdownImageAlt()
+                if (format == null) {
+                    skippedImages++
+                    write("\n无法读取图片：$name\n")
+                } else {
+                    write("\n![$name](data:$format;base64,")
+                    write(image.data)
+                    write(")\n")
+                }
+            }
+        }
+        write("\n## 对话记录\n")
+    }
+    for (message in messages) {
         if (message == contextBreak) {
-            appendLine("---")
-            appendLine()
-            appendLine("新上下文")
-            return@forEach
+            write("\n---\n\n新上下文\n")
+            continue
         }
         val label = if (message.role == "user") "用户" else message.modelLabel ?: "助手"
         val state = when {
@@ -76,11 +113,12 @@ internal fun conversationMarkdown(title: String, messages: List<Message>): Strin
             message.edited -> "（已编辑）"
             else -> ""
         }
-        appendLine("## $label$state")
-        appendLine()
-        appendLine(message.content)
-        message.images.forEach { appendLine("\n图片附件：${it.name.replace('\n', ' ')}") }
+        write("\n## $label$state\n\n")
+        write(message.content)
+        write("\n")
+        for (image in message.images) write("\n图片附件：${image.name.replace('\n', ' ')}\n")
     }
+    return skippedImages
 }
 
 internal fun LibraryItem.mediaFile(): MediaFile = MediaFile(title, Base64.Default.decode(body))
