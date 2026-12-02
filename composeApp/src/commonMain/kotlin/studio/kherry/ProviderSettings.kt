@@ -467,7 +467,15 @@ internal fun ModelRequestSettings(
                         ) {
                             RadioButton(selected = selected, onClick = null)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(choice.label, style = type.titleMedium)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    itemVerticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(choice.label, style = type.titleMedium)
+                                    if (selected && choice != current) {
+                                        Text("待保存", style = type.labelMedium, color = colors.primary)
+                                    }
+                                }
                                 Text(
                                     if (native) "使用应用内的 Ktor 客户端连接供应商。"
                                     else "每次请求启动独立进程。需要 PATH 中的 Node.js 22 或更新版本。",
