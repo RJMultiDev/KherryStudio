@@ -1,5 +1,6 @@
 package studio.kherry
 
+import io.ktor.server.request.receiveText
 import io.ktor.http.ContentType
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
@@ -113,6 +114,32 @@ class ChatClientTest {
         val withContext = requestHistory(raw, "my prompt", "my source", 2)
         assertEquals(listOf(answer, latest), withContext.drop(1))
         assertTrue(withContext.first().content.endsWith("my source"))
+    }
+
+    @Test
+    fun resetHistoryOnlySendsTheNewTopicAcrossBothTransports() = runBlocking {
+        val payloads = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+            routing {
+                post("/chat/completions") {
+                    payloads.add(call.receiveText())
+                    call.respondText("""{"choices":[{"message":{"content":"ok"}}]}""", ContentType.Application.Json)
+                }
+            }
+        }.startSuspend(wait = false)
+        try {
+            val provider = ProviderProfile(0, "fixture", "http://127.0.0.1:${server.engine.resolvedConnectors().first().port}", "test")
+            val timeline = listOf(Message("user", "old-topic"), contextBreak, Message("user", "new-topic"))
+            val history = requestHistory(timeline, "fixture-policy", "", null)
+            for (mode in ModelRequestMode.entries) {
+                streamReply(provider, "", history, requestMode = mode) {}
+                val payload = payloads.remove()
+                assertTrue("new-topic" in payload && "fixture-policy" in payload)
+                assertTrue("old-topic" !in payload && contextBreak.role !in payload)
+            }
+        } finally {
+            server.stopSuspend(0, 500)
+        }
     }
 
     @Test

@@ -66,6 +66,12 @@ internal fun conversationMarkdown(chat: SavedConversation): String = buildString
     appendLine("# ${chat.title.replace('\n', ' ')}")
     chat.messages.forEach { message ->
         appendLine()
+        if (message == contextBreak) {
+            appendLine("---")
+            appendLine()
+            appendLine("新上下文")
+            return@forEach
+        }
         val label = if (message.role == "user") "用户" else message.modelLabel ?: "助手"
         val state = if (message.incomplete) "（未完成）" else ""
         appendLine("## $label$state")

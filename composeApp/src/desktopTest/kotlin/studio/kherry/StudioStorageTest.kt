@@ -65,6 +65,40 @@ class StudioStorageTest {
     }
 
     @Test
+    fun contextBoundariesSurviveReopenBackupAndBranching() = runBlocking<Unit> {
+        val directory = Files.createTempDirectory("kherry-context")
+        val file = directory.resolve("studio.db")
+        val chat = Conversation(SavedConversation(0, messages = listOf(Message("user", "first"))))
+        try {
+            chat.toggleContextBreak()
+            chat.commitDraft(Message("user", "second"))
+            val branch = chat.messages.toList()
+            chat.toggleContextBreak()
+            chat.commitDraft(Message("user", "third"))
+            chat.toggleContextBreak()
+            chat.toggleContextBreak()
+            open(file).use { db ->
+                val storage = StudioStorage(db.studioDao()) { null }
+                storage.save(storage.load().copy(conversations = listOf(chat.snapshot())))
+            }
+            open(file).use { db ->
+                val saved = StudioStorage(db.studioDao()) { null }.load()
+                val restored = decodeBackup(encodeBackup(saved)).conversations.single()
+                assertEquals(chat.messages.toList(), restored.messages)
+                val prompt = Message("system", "policy")
+                assertEquals(listOf(prompt, Message("user", "third")), requestHistory(restored.messages, "policy", "", 8))
+                assertEquals(listOf(Message("user", "second")), requestHistory(branch, "", "", null))
+                val markdown = conversationMarkdown(restored)
+                assertTrue(markdown.contains("first") && markdown.contains("新上下文") && markdown.contains("third"))
+                val corrupt = restored.copy(messages = listOf(contextBreak.copy(content = "invalid")))
+                assertFailsWith<IllegalArgumentException> { decodeBackup(encodeBackup(saved.copy(conversations = listOf(corrupt)))) }
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun nearLimitImportedIdsLeaveSpaceForNewEntriesAndBackups() {
         val highest = Int.MAX_VALUE - 1
         assertEquals(highest, nextWorkspaceId(listOf(0, highest - 1)))

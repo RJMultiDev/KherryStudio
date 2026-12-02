@@ -70,6 +70,12 @@ internal class Conversation(saved: SavedConversation) {
         return Message("user", draft.ifBlank { "请分析这张图片。" }, image = draftImage)
     }
 
+    fun toggleContextBreak() {
+        if (messages.isEmpty() || request != null) return
+        if (messages.last() == contextBreak) messages.removeAt(messages.lastIndex)
+        else messages.add(contextBreak)
+    }
+
     fun commitDraft(message: Message) {
         if (messages.isEmpty() && title == "新对话") {
             title = message.content.lineSequence().firstOrNull { it.isNotBlank() }
@@ -592,6 +598,11 @@ private fun ChatStudio(
                                         })
                                         HorizontalDivider()
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text(if (active.messages.lastOrNull() == contextBreak) "撤销上下文分隔" else "从此处开始新上下文") },
+                                        enabled = available && active.messages.isNotEmpty(),
+                                        onClick = { workspaceMenu = false; active.toggleContextBreak() },
+                                    )
                                     DropdownMenuItem(text = { Text("对话预设") }, onClick = { panel(WorkspacePanel.PRESETS) })
                                     DropdownMenuItem(text = { Text("在此对话查找") }, enabled = active.messages.isNotEmpty(), onClick = {
                                         workspaceMenu = false
@@ -1457,6 +1468,15 @@ private fun MessageList(
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
         ) {
             itemsIndexed(chat.messages) { index, message ->
+                if (message == contextBreak) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HorizontalDivider(Modifier.weight(1f))
+                        Text("新上下文", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        HorizontalDivider(Modifier.weight(1f))
+                    }
+                    return@itemsIndexed
+                }
                 val sent = message.role == "user"
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (sent) Alignment.End else Alignment.Start) {
                     val colors = MaterialTheme.colorScheme
