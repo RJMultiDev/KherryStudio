@@ -21,6 +21,29 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun physicalEnterRespectsShortcutImeAndSelectedMultilineText() {
+        val chat = Conversation(SavedConversation(1, draft = "第一行"))
+        var sends = 0
+        fun enter(mode: SendShortcut, ctrl: Boolean = false, meta: Boolean = false,
+            shift: Boolean = false, alt: Boolean = false) =
+            chat.handleComposerEnter(mode, ctrl, meta, shift, alt) { sends++ }
+        assertTrue(enter(SendShortcut.ENTER))
+        assertTrue(enter(SendShortcut.SHIFT_ENTER, shift = true))
+        assertTrue(enter(SendShortcut.ALT_ENTER, alt = true))
+        assertTrue(enter(SendShortcut.PRIMARY_ENTER, ctrl = true))
+        assertTrue(enter(SendShortcut.PRIMARY_ENTER, meta = true))
+        assertTrue(!enter(SendShortcut.PRIMARY_ENTER, ctrl = true, meta = true))
+        chat.draftField = chat.draftField.copy(composition = androidx.compose.ui.text.TextRange(0, 2))
+        assertTrue(!enter(SendShortcut.ENTER))
+        chat.draftField = chat.draftField.copy(selection = androidx.compose.ui.text.TextRange(2, 1), composition = null)
+        assertTrue(enter(SendShortcut.ENTER, shift = true))
+        assertEquals("第\n行", chat.snapshot().draft)
+        chat.request = kotlinx.coroutines.Job()
+        assertTrue(!enter(SendShortcut.ENTER))
+        assertEquals(5, sends)
+    }
+
+    @Test
     fun chatSearchNavigatesByMessageAndIgnoresOnlyTheActivePartialReply() {
         val messages = listOf(Message("user", "A match and another MATCH"),
             Message("user", "", image = ChatImage("Match.png", "image/png", "")),

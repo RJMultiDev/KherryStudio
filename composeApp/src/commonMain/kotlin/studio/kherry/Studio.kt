@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Velocity
@@ -55,7 +57,12 @@ internal class Conversation(saved: SavedConversation) {
     val id = saved.id
     val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
     var title by mutableStateOf(saved.title)
-    var draft by mutableStateOf(saved.draft)
+    var draftField by mutableStateOf(TextFieldValue(saved.draft, TextRange(saved.draft.length)))
+    var draft: String
+        get() = draftField.text
+        set(value) {
+            if (value != draft) draftField = TextFieldValue(value, TextRange(value.length))
+        }
     var draftImage by mutableStateOf(saved.draftImage)
     var pinned by mutableStateOf(saved.pinned)
     var presetId by mutableStateOf(saved.presetId)
@@ -64,6 +71,18 @@ internal class Conversation(saved: SavedConversation) {
     var error by mutableStateOf<String?>(null)
     val readingPosition by lazy { ChatReadingPosition() }
     private var completedReplyBeingReplaced by mutableStateOf<Message?>(null)
+
+    fun handleComposerEnter(shortcut: SendShortcut, ctrl: Boolean, meta: Boolean, shift: Boolean, alt: Boolean, send: () -> Unit): Boolean {
+        if (draftField.composition != null || request != null) return false
+        if (shortcut == SendShortcut.ENTER && shift && !ctrl && !meta && !alt) {
+            val start = draftField.selection.min
+            draftField = TextFieldValue(draft.replaceRange(start, draftField.selection.max, "\n"), TextRange(start + 1))
+            return true
+        }
+        if ((draft.isBlank() && draftImage == null) || !shortcut.matches(ctrl, meta, shift, alt)) return false
+        send()
+        return true
+    }
 
     fun draftMessage(): Message? {
         if (draft.isBlank() && draftImage == null) return null
@@ -332,6 +351,9 @@ private fun ChatStudio(
     }
 
     fun selectConversation(chat: Conversation) {
+        if (active !== chat && active.draftField.composition != null) {
+            active.draftField = active.draftField.copy(composition = null)
+        }
         active = chat
         if (chat.id !in tabs) tabs.add(chat.id)
         showConversations = false
@@ -742,15 +764,14 @@ private fun ChatStudio(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         val transparent = Color.Transparent
                                         TextField(
-                                            value = active.draft,
-                                            onValueChange = { active.draft = it },
+                                            value = active.draftField,
+                                            onValueChange = { active.draftField = it },
                                             modifier = Modifier.weight(1f).onFocusChanged { composerFocused = it.hasFocus }
                                                 .onPreviewKeyEvent { event ->
-                                                    val shortcut = (event.isCtrlPressed || event.isMetaPressed) &&
-                                                        !event.isAltPressed && !event.isShiftPressed &&
-                                                        (event.key == Key.Enter || event.key == Key.NumPadEnter)
-                                                    if (shortcut && event.type == KeyEventType.KeyDown) send()
-                                                    shortcut
+                                                    event.type == KeyEventType.KeyDown &&
+                                                        (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                                                        active.handleComposerEnter(preferences.sendShortcut, event.isCtrlPressed,
+                                                            event.isMetaPressed, event.isShiftPressed, event.isAltPressed, ::send)
                                                 },
                                             placeholder = { Text(if (requesting) "起草下一条消息" else "输入消息") },
                                             textStyle = MaterialTheme.typography.bodyLarge,
@@ -761,7 +782,7 @@ private fun ChatStudio(
                                                 unfocusedIndicatorColor = transparent, disabledIndicatorColor = transparent,
                                             ),
                                             keyboardOptions = KeyboardOptions(imeAction = if (requesting) ImeAction.Default else ImeAction.Send),
-                                            keyboardActions = KeyboardActions(onSend = { send() }),
+                                            keyboardActions = KeyboardActions(onSend = { if (active.draftField.composition == null) send() }),
                                         )
                                         if (requesting) {
                                             FilledTonalIconButton(onClick = { active.request?.cancel() }) {

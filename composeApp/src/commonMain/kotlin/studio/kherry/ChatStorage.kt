@@ -40,7 +40,20 @@ internal data class ChatPreferences(
     val showSidebar: Boolean = true,
     val modelRequestMode: ModelRequestMode = ModelRequestMode.NATIVE,
     val desktopScale: Int = 0,
+    val sendShortcut: SendShortcut = SendShortcut.PRIMARY_ENTER,
 )
+
+@Serializable
+internal enum class SendShortcut(val label: String) {
+    PRIMARY_ENTER("Ctrl / ⌘ + Enter"), ENTER("Enter"), SHIFT_ENTER("Shift + Enter"), ALT_ENTER("Alt + Enter");
+
+    fun matches(ctrl: Boolean, meta: Boolean, shift: Boolean, alt: Boolean): Boolean = when (this) {
+        PRIMARY_ENTER -> (ctrl xor meta) && !shift && !alt
+        ENTER -> !ctrl && !meta && !shift && !alt
+        SHIFT_ENTER -> !ctrl && !meta && shift && !alt
+        ALT_ENTER -> !ctrl && !meta && !shift && alt
+    }
+}
 
 @Serializable
 internal enum class ModelRequestMode(val label: String) {

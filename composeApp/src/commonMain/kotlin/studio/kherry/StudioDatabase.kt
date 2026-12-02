@@ -79,6 +79,7 @@ internal data class StudioSettingsRow(
     @ColumnInfo(defaultValue = "1") val showSidebar: Boolean,
     @ColumnInfo(defaultValue = "'NATIVE'") val modelRequestMode: String,
     @ColumnInfo(defaultValue = "0") val desktopScale: Int,
+    @ColumnInfo(defaultValue = "'PRIMARY_ENTER'") val sendShortcut: String,
 )
 
 @Entity(tableName = "library_items")
@@ -187,6 +188,7 @@ internal abstract class StudioDao {
                 modelRequestMode = ModelRequestMode.entries.firstOrNull { it.name == settings.modelRequestMode }
                     ?: ModelRequestMode.NATIVE,
                 desktopScale = settings.desktopScale,
+                sendShortcut = SendShortcut.entries.firstOrNull { it.name == settings.sendShortcut } ?: SendShortcut.PRIMARY_ENTER,
             ),
             library = library().mapNotNull { row ->
                 LibraryKind.entries.firstOrNull { it.name == row.kind }?.let { kind ->
@@ -263,6 +265,7 @@ internal abstract class StudioDao {
                     showSidebar = studio.preferences.showSidebar,
                     modelRequestMode = studio.preferences.modelRequestMode.name,
                     desktopScale = studio.preferences.desktopScale,
+                    sendShortcut = studio.preferences.sendShortcut.name,
                 ),
             )
         }
@@ -271,7 +274,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class],
-    version = 6,
+    version = 7,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -340,13 +343,19 @@ internal val studioMigration5To6 = object : Migration(5, 6) {
     }
 }
 
+internal val studioMigration6To7 = object : Migration(6, 7) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN sendShortcut TEXT NOT NULL DEFAULT 'PRIMARY_ENTER'")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

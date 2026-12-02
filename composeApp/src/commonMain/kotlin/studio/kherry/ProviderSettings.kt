@@ -481,6 +481,10 @@ internal fun StudioPreferences(
                     HorizontalDivider()
                 }
                 PreferenceGroup("聊天默认值") {
+                    SettingsChoiceField("实体键盘发送快捷键", draft.sendShortcut.label, SendShortcut.entries,
+                        { it.label }, isSelected = { it == draft.sendShortcut }) { update(draft.copy(sendShortcut = it)) }
+                    Text(if (draft.sendShortcut == SendShortcut.ENTER) "Shift + Enter 换行。" else "Enter 换行。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         "系统提示词将发送给当前供应商，并应用于接下来的生成。",
                         style = MaterialTheme.typography.bodySmall,
