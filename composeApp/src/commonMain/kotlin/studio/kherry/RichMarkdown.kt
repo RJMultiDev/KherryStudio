@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -65,6 +66,8 @@ import ru.wertik.orcex.layout.MathLayoutEngine
 import ru.wertik.orcex.layout.MathStyle
 import ru.wertik.orcex.render.compose.OrcexMath
 import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
+
+internal val LocalCodeWrapMode = compositionLocalOf { CodeWrapMode.AUTO }
 
 @Composable
 internal fun RichMarkdown(text: String) {
@@ -179,7 +182,8 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
     val scope = rememberCoroutineScope()
     val scrollable = scroll.maxValue in 1 until Int.MAX_VALUE
     val atEnd = scroll.value == scroll.maxValue
-    var wrapOverride by remember { mutableStateOf<Boolean?>(null) }
+    val wrapMode = LocalCodeWrapMode.current
+    var wrapOverride by remember(wrapMode, language) { mutableStateOf<Boolean?>(null) }
     var wrappedLines by remember { mutableStateOf(false) }
     val sourceLines = remember(code) { code.count { it == '\n' } + 1 }
     var copied by remember(code) { mutableStateOf(false) }
@@ -192,16 +196,21 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.medium,
         color = colors.surfaceContainer) {
         BoxWithConstraints {
-            val wrap = wrapOverride ?: (maxWidth < 420.dp && sourceLines <= 6 && code.length <= 500)
+            val defaultWrap = when (wrapMode) {
+                CodeWrapMode.AUTO -> maxWidth < 420.dp && sourceLines <= 6 && code.length <= 500
+                CodeWrapMode.WRAP -> true
+                CodeWrapMode.SCROLL -> false
+            }
+            val wrap = wrapOverride ?: defaultWrap
             val overflowsLine = if (wrap) wrappedLines else scrollable
             Column {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(language?.takeIf { it.isNotBlank() } ?: "代码", Modifier.weight(1f).padding(vertical = 8.dp),
+                FlowRow(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(language?.takeIf { it.isNotBlank() } ?: "代码", Modifier.widthIn(max = 160.dp).padding(end = 8.dp, top = 8.dp, bottom = 8.dp),
                         style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (overflowsLine) {
-                        TextButton(onClick = { wrapOverride = !wrap }) { Text(if (wrap) "横向查看" else "换行") }
+                    if (overflowsLine || wrapOverride != null) {
+                        TextButton(onClick = { wrapOverride = (!wrap).takeUnless { it == defaultWrap } }) { Text(if (wrap) "横向查看" else "换行") }
                     }
                     if (scrollable && !wrap) {
                         TextButton(onClick = { scope.launch { scroll.animateScrollTo(if (atEnd) 0 else scroll.maxValue) } }) {

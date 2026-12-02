@@ -27,7 +27,13 @@ import androidx.compose.ui.unit.sp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun StudioMaterial(dark: Boolean, accent: StudioAccent, desktopScale: Int = 0, content: @Composable () -> Unit) {
+internal fun StudioMaterial(
+    dark: Boolean,
+    accent: StudioAccent,
+    desktopScale: Int = 0,
+    codeWrapMode: CodeWrapMode = CodeWrapMode.AUTO,
+    content: @Composable () -> Unit,
+) {
     val colors = remember(dark, accent) {
         val ink = if (dark) Color(0xFFE9F0EA) else Color(0xFF18231C)
         val neutral = if (dark) Color(0xFF111713) else Color(0xFFFCFCF8)
@@ -81,7 +87,7 @@ internal fun StudioMaterial(dark: Boolean, accent: StudioAccent, desktopScale: I
             val density = if (canDetachWorkspaceWindow && desktopScale in 75..250) {
                 Density(desktopScale / 100f, native.fontScale)
             } else native
-            CompositionLocalProvider(LocalDensity provides density, content = content)
+            CompositionLocalProvider(LocalDensity provides density, LocalCodeWrapMode provides codeWrapMode, content = content)
         },
     )
 }

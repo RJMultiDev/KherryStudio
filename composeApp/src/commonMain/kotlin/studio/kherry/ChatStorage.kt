@@ -44,11 +44,17 @@ internal data class ChatPreferences(
     val renderUserMarkdown: Boolean = false,
     val sendShortcut: SendShortcut = SendShortcut.PRIMARY_ENTER,
     val chatFontSize: Int = DEFAULT_CHAT_FONT_SIZE,
+    val codeWrapMode: CodeWrapMode = CodeWrapMode.AUTO,
 )
 
 internal const val DEFAULT_CHAT_FONT_SIZE = 16
 internal val chatFontSizes = 12..22
 internal fun Int.validChatFontSize() = takeIf { it in chatFontSizes } ?: DEFAULT_CHAT_FONT_SIZE
+
+@Serializable
+internal enum class CodeWrapMode(val label: String) {
+    AUTO("自适应"), WRAP("自动换行"), SCROLL("横向滚动"),
+}
 
 @Serializable
 internal enum class SendShortcut(val label: String) {

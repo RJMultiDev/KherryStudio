@@ -502,6 +502,10 @@ internal fun StudioPreferences(
                     SettingsChoiceField("聊天字号", "${draft.chatFontSize}", chatFontSizes.toList(),
                         { if (it == DEFAULT_CHAT_FONT_SIZE) "$it（默认）" else "$it" },
                         isSelected = { it == draft.chatFontSize }) { update(draft.copy(chatFontSize = it)) }
+                    SettingsChoiceField(
+                        "代码块长行显示", draft.codeWrapMode.label, CodeWrapMode.entries, { it.label },
+                        isSelected = { it == draft.codeWrapMode },
+                    ) { update(draft.copy(codeWrapMode = it)) }
                     PreferenceToggle("渲染我发送的 Markdown", draft.renderUserMarkdown) {
                         update(draft.copy(renderUserMarkdown = it))
                     }
