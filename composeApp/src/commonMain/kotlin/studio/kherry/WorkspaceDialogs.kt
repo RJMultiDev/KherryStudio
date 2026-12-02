@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.uuid.ExperimentalUuidApi
@@ -534,7 +535,7 @@ internal fun TranslationSettings(
             choosingLanguage = false
         }
     }
-    if (historyOpen && replaceWith == null) {
+    if (historyOpen) {
         TranslationHistoryDialog(history, close = { historyOpen = false }, remove = remove, load = { item ->
             if (source.isNotBlank() && (source != item.source || language.trim() != item.language)) replaceWith = item
             else loadTranslation(item)
@@ -698,6 +699,18 @@ private fun TranslationHistoryDialog(
     remove: (TranslationRecord) -> Unit,
     load: (TranslationRecord) -> Unit,
 ) {
+    var query by remember { mutableStateOf("") }
+    val term = query.trim()
+    val list = rememberLazyListState()
+    var hits by remember(history, term) { mutableStateOf<List<TranslationRecord>?>(null) }
+    LaunchedEffect(history, term) {
+        if (term.isNotEmpty()) hits = withContext(Dispatchers.Default) {
+            history.filter { item ->
+                ensureActive()
+                item.source.contains(term, ignoreCase = true) || item.output.contains(term, ignoreCase = true)
+            }
+        }
+    }
     var preview by remember { mutableStateOf<TranslationRecord?>(null) }
     var deleting by remember { mutableStateOf<TranslationRecord?>(null) }
     val entry = preview
@@ -727,15 +740,25 @@ private fun TranslationHistoryDialog(
             } else if (history.isEmpty()) {
                 Text("完成翻译后，可在这里查看原文和译文。")
             } else {
-                val list = rememberLazyListState()
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).settingsTouchScroll(list), state = list) {
-                    items(history, key = { it.id }) { item ->
-                        ListItem(
-                            modifier = Modifier.clickable { preview = item },
-                            overlineContent = { Text(item.language + " · " + item.modelLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            headlineContent = { Text(item.source, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text(item.output, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsSearchField(query, "搜索原文或译文", {
+                        query = it
+                        list.requestScrollToItem(0)
+                    }, Modifier.fillMaxWidth())
+                    val visible = if (term.isEmpty()) history else hits
+                    when {
+                        visible == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        visible.isEmpty() -> Text("没有匹配的翻译记录。")
+                        else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).settingsTouchScroll(list), state = list) {
+                            items(visible, key = { it.id }) { item ->
+                                ListItem(
+                                    modifier = Modifier.clickable { preview = item },
+                                    overlineContent = { Text(item.language + " · " + item.modelLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    headlineContent = { Text(translationExcerpt(item.source, term), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = { Text(translationExcerpt(item.output, term), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -746,4 +769,12 @@ private fun TranslationHistoryDialog(
         },
         dismissButton = { if (entry != null) TextButton(onClick = { preview = null }) { Text("返回历史") } },
     )
+}
+
+private fun translationExcerpt(text: String, term: String): String {
+    if (term.isEmpty()) return text
+    val match = text.indexOf(term, ignoreCase = true)
+    if (match <= 0) return text
+    val start = (match - 12).coerceAtLeast(text.lastIndexOf('\n', match - 1) + 1)
+    return if (start == 0) text else "…" + text.substring(start, (match + 100).coerceAtMost(text.length))
 }

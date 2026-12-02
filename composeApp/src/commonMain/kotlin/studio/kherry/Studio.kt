@@ -1246,7 +1246,7 @@ private fun ChatStudio(
                                 WorkspacePanel.TRANSLATE -> TranslationSettings(
                                     provider, sessionKeys[provider.id].orEmpty(), requestMode,
                                     initialSource = translationSource,
-                                    history = translationHistory, record = { translationHistory.add(0, it) },
+                                    history = translationHistory.toList(), record = { translationHistory.add(0, it) },
                                     remove = { translationHistory.remove(it) }, insert = {
                                         insertFromSettings(it)
                                         closePanel()
