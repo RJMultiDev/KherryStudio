@@ -101,6 +101,7 @@ internal data class TranslationRecord(
     val output: String,
     val language: String,
     val modelLabel: String,
+    @ColumnInfo(defaultValue = "0") val starred: Boolean = false,
 )
 
 @Dao
@@ -306,7 +307,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class, TranslationRecord::class],
-    version = 9,
+    version = 10,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -395,13 +396,19 @@ internal val studioMigration8To9 = object : Migration(8, 9) {
     }
 }
 
+internal val studioMigration9To10 = object : Migration(9, 10) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE translation_history ADD COLUMN starred INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

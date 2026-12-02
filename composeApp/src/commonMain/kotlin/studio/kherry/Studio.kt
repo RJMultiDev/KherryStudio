@@ -1247,7 +1247,11 @@ private fun ChatStudio(
                                     provider, sessionKeys[provider.id].orEmpty(), requestMode,
                                     initialSource = translationSource,
                                     history = translationHistory.toList(), record = { translationHistory.add(0, it) },
-                                    remove = { translationHistory.remove(it) }, insert = {
+                                    setStarred = { id, starred ->
+                                        val index = translationHistory.indexOfFirst { it.id == id }
+                                        if (index >= 0) translationHistory[index] = translationHistory[index].copy(starred = starred)
+                                    },
+                                    remove = { id -> translationHistory.removeAll { it.id == id } }, insert = {
                                         insertFromSettings(it)
                                         closePanel()
                                     },

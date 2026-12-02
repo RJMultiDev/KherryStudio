@@ -430,14 +430,15 @@ internal fun TranslationSettings(
     initialSource: String,
     history: List<TranslationRecord>,
     record: (TranslationRecord) -> Unit,
-    remove: (TranslationRecord) -> Unit,
+    setStarred: (String, Boolean) -> Unit,
+    remove: (String) -> Unit,
     insert: (String) -> Unit,
 ) {
     var source by remember { mutableStateOf(initialSource) }
     var language by remember { mutableStateOf("英语") }
     var choosingLanguage by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
-    var replaceWith by remember { mutableStateOf<TranslationRecord?>(null) }
+    var replaceWith by remember { mutableStateOf<String?>(null) }
     var resultModel by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var showResult by remember { mutableStateOf(false) }
@@ -536,12 +537,12 @@ internal fun TranslationSettings(
         }
     }
     if (historyOpen) {
-        TranslationHistoryDialog(history, close = { historyOpen = false }, remove = remove, load = { item ->
-            if (source.isNotBlank() && (source != item.source || language.trim() != item.language)) replaceWith = item
+        TranslationHistoryDialog(history, close = { historyOpen = false }, setStarred = setStarred, remove = remove, load = { item ->
+            if (source.isNotBlank() && (source != item.source || language.trim() != item.language)) replaceWith = item.id
             else loadTranslation(item)
         })
     }
-    replaceWith?.let { entry ->
+    history.firstOrNull { it.id == replaceWith }?.let { entry ->
         ConfirmAction("用历史记录替换当前原文和目标语言？", "载入", { replaceWith = null }) { loadTranslation(entry) }
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -696,24 +697,27 @@ internal fun TranslationSettings(
 private fun TranslationHistoryDialog(
     history: List<TranslationRecord>,
     close: () -> Unit,
-    remove: (TranslationRecord) -> Unit,
+    setStarred: (String, Boolean) -> Unit,
+    remove: (String) -> Unit,
     load: (TranslationRecord) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var starredOnly by remember { mutableStateOf(false) }
     val term = query.trim()
     val list = rememberLazyListState()
-    var hits by remember(history, term) { mutableStateOf<List<TranslationRecord>?>(null) }
-    LaunchedEffect(history, term) {
-        if (term.isNotEmpty()) hits = withContext(Dispatchers.Default) {
+    var hits by remember(history, term, starredOnly) { mutableStateOf<List<TranslationRecord>?>(null) }
+    LaunchedEffect(history, term, starredOnly) {
+        if (term.isNotEmpty() || starredOnly) hits = withContext(Dispatchers.Default) {
             history.filter { item ->
                 ensureActive()
-                item.source.contains(term, ignoreCase = true) || item.output.contains(term, ignoreCase = true)
+                (!starredOnly || item.starred) && (term.isEmpty() ||
+                    item.source.contains(term, ignoreCase = true) || item.output.contains(term, ignoreCase = true))
             }
         }
     }
-    var preview by remember { mutableStateOf<TranslationRecord?>(null) }
-    var deleting by remember { mutableStateOf<TranslationRecord?>(null) }
-    val entry = preview
+    var preview by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
+    val entry = history.firstOrNull { it.id == preview }
     val pending = deleting
     if (pending != null) {
         ConfirmAction("删除这条翻译历史？", "删除", { deleting = null }) {
@@ -729,13 +733,16 @@ private fun TranslationHistoryDialog(
         text = {
             if (entry != null) {
                 Column(Modifier.fillMaxWidth().settingsVerticalScroll(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entry.modelLabel, style = MaterialTheme.typography.labelMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(entry.modelLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                        TranslationStar(entry, setStarred)
+                    }
                     Text("原文", style = MaterialTheme.typography.titleSmall)
                     SelectionContainer { Text(entry.source) }
                     HorizontalDivider()
                     Text("译文", style = MaterialTheme.typography.titleSmall)
                     SelectionContainer { Text(entry.output) }
-                    TextButton(onClick = { deleting = entry }) { Text("删除记录", color = MaterialTheme.colorScheme.error) }
+                    TextButton(onClick = { deleting = entry.id }) { Text("删除记录", color = MaterialTheme.colorScheme.error) }
                 }
             } else if (history.isEmpty()) {
                 Text("完成翻译后，可在这里查看原文和译文。")
@@ -745,14 +752,19 @@ private fun TranslationHistoryDialog(
                         query = it
                         list.requestScrollToItem(0)
                     }, Modifier.fillMaxWidth())
-                    val visible = if (term.isEmpty()) history else hits
+                    FilterChip(selected = starredOnly, onClick = {
+                        starredOnly = !starredOnly
+                        list.requestScrollToItem(0)
+                    }, label = { Text("仅看收藏") })
+                    val visible = if (term.isEmpty() && !starredOnly) history else hits
                     when {
                         visible == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        visible.isEmpty() -> Text("没有匹配的翻译记录。")
+                        visible.isEmpty() -> Text(if (starredOnly && term.isEmpty()) "还没有收藏的翻译。" else "没有匹配的翻译记录。")
                         else -> LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).settingsTouchScroll(list), state = list) {
                             items(visible, key = { it.id }) { item ->
                                 ListItem(
-                                    modifier = Modifier.clickable { preview = item },
+                                    modifier = Modifier.clickable { preview = item.id },
+                                    trailingContent = { TranslationStar(item, setStarred) },
                                     overlineContent = { Text(item.language + " · " + item.modelLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     headlineContent = { Text(translationExcerpt(item.source, term), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                     supportingContent = { Text(translationExcerpt(item.output, term), maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -777,4 +789,12 @@ private fun translationExcerpt(text: String, term: String): String {
     if (match <= 0) return text
     val start = (match - 12).coerceAtLeast(text.lastIndexOf('\n', match - 1) + 1)
     return if (start == 0) text else "…" + text.substring(start, (match + 100).coerceAtMost(text.length))
+}
+
+@Composable
+private fun TranslationStar(item: TranslationRecord, setStarred: (String, Boolean) -> Unit) {
+    IconToggleButton(checked = item.starred, onCheckedChange = { setStarred(item.id, it) },
+        modifier = Modifier.semantics { contentDescription = if (item.starred) "取消收藏" else "收藏翻译" }) {
+        Text(if (item.starred) "★" else "☆", style = MaterialTheme.typography.titleLarge)
+    }
 }
