@@ -25,6 +25,19 @@ internal fun Message.replyNoteDraft(id: String, conversationTitle: String): Libr
     return LibraryItem(id, LibraryKind.NOTE, conversationTitle, content)
 }
 
+internal fun Message.standaloneMarkdown(): String {
+    val attachment = image ?: return content
+    val alt = attachment.name.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+        .replace('\r', ' ').replace('\n', ' ')
+    return buildString {
+        if (content.isNotEmpty()) {
+            append(content)
+            append("\n\n")
+        }
+        append("![$alt](data:${attachment.mimeType};base64,${attachment.data})")
+    }
+}
+
 /** Ranks local passages by query term matches and keeps the context bounded. */
 internal fun relevantPassages(query: String, sources: List<LibraryItem>): String {
     val words = Regex("[\\p{L}\\p{N}]+").findAll(query.lowercase())

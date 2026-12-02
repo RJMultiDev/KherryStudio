@@ -1370,6 +1370,14 @@ private fun MessageList(
         }
         return
     }
+    val exportScope = rememberCoroutineScope()
+    var exporting by remember { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    exportError?.let { error ->
+        AlertDialog(onDismissRequest = { exportError = null }, title = { Text("消息导出失败") },
+            text = { SelectionContainer { Text(error) } },
+            confirmButton = { TextButton(onClick = { exportError = null }) { Text("关闭") } })
+    }
     val state = position.list
     val waiting = chat.request != null && chat.messages.lastOrNull()?.incomplete == false
     val setDragging = remember(position) {
@@ -1460,6 +1468,24 @@ private fun MessageList(
                                     copyText(message.content)
                                     actions = false
                                 })
+                                DropdownMenuItem(text = { Text("导出此消息为 Markdown") },
+                                    enabled = !exporting && !message.incomplete && (message.content.isNotBlank() || message.image != null),
+                                    onClick = {
+                                        actions = false
+                                        exporting = true
+                                        val name = "kherry-chat-${chat.id}-message-${index + 1}"
+                                        exportScope.launch {
+                                            try {
+                                                exportText(name, "md", message.standaloneMarkdown())
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (failure: Exception) {
+                                                exportError = failure.message ?: "无法保存 Markdown 文件。"
+                                            } finally {
+                                                exporting = false
+                                            }
+                                        }
+                                    })
                                 if (createNote != null && message.canCreateReplyNote) {
                                     DropdownMenuItem(text = { Text("将回复存为笔记") }, onClick = {
                                         actions = false

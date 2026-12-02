@@ -28,6 +28,17 @@ import kotlin.test.assertTrue
 
 class WorkspaceToolsTest {
     @Test
+    fun singleMessageMarkdownKeepsOriginalTextAndEmbedsAttachment() {
+        val text = "    val answer = 42\n"
+        val message = Message("user", text)
+        assertEquals(text, message.standaloneMarkdown())
+        val image = ChatImage("a[b].png", "image/png", "YWJj")
+        assertEquals(text + "\n\n![a\\[b\\].png](data:image/png;base64,YWJj)",
+            message.copy(image = image).standaloneMarkdown())
+        assertTrue(message.copy(content = "", image = image).standaloneMarkdown().startsWith("!["))
+    }
+
+    @Test
     fun replyNoteDraftPreservesMarkdownAndExcludesPartialOrImageMessages() {
         val markdown = "## 结论\n\n    val answer = 42\n"
         val reply = Message("assistant", markdown)
