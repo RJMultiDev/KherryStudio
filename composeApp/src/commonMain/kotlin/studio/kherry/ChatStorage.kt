@@ -43,7 +43,12 @@ internal data class ChatPreferences(
     val desktopScale: Int = 0,
     val renderUserMarkdown: Boolean = false,
     val sendShortcut: SendShortcut = SendShortcut.PRIMARY_ENTER,
+    val chatFontSize: Int = DEFAULT_CHAT_FONT_SIZE,
 )
+
+internal const val DEFAULT_CHAT_FONT_SIZE = 16
+internal val chatFontSizes = 12..22
+internal fun Int.validChatFontSize() = takeIf { it in chatFontSizes } ?: DEFAULT_CHAT_FONT_SIZE
 
 @Serializable
 internal enum class SendShortcut(val label: String) {

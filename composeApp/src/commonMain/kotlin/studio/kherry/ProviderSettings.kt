@@ -499,6 +499,9 @@ internal fun StudioPreferences(
                     HorizontalDivider()
                 }
                 PreferenceGroup("消息显示") {
+                    SettingsChoiceField("聊天字号", "${draft.chatFontSize}", chatFontSizes.toList(),
+                        { if (it == DEFAULT_CHAT_FONT_SIZE) "$it（默认）" else "$it" },
+                        isSelected = { it == draft.chatFontSize }) { update(draft.copy(chatFontSize = it)) }
                     PreferenceToggle("渲染我发送的 Markdown", draft.renderUserMarkdown) {
                         update(draft.copy(renderUserMarkdown = it))
                     }

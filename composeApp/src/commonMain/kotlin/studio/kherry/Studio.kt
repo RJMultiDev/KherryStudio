@@ -901,7 +901,7 @@ private fun ChatStudio(
                                     },
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
                                     compact = preferences.compact,
-                                    renderUserMarkdown = preferences.renderUserMarkdown,
+                                    renderUserMarkdown = preferences.renderUserMarkdown, chatFontSize = preferences.chatFontSize,
                                     position = active.readingPosition,
                                 )
                             }
@@ -979,38 +979,40 @@ private fun ChatStudio(
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         val transparent = Color.Transparent
-                                        TextField(
-                                            value = active.draftField,
-                                            onValueChange = { active.draftField = it },
-                                            modifier = Modifier.weight(1f).focusRequester(composerFocus).onFocusChanged {
-                                                composerFocused = it.hasFocus
-                                                if (it.hasFocus) selectionBeforeBlur = null
-                                            }
-                                                .onPreviewKeyEvent { event ->
-                                                    if (event.type == KeyEventType.KeyDown && !event.isAltPressed && !event.isMetaPressed &&
-                                                        !event.isCtrlPressed && !event.isShiftPressed &&
-                                                        (event.key == Key.DirectionUp || event.key == Key.DirectionDown) &&
-                                                        active.handleHistoryArrow(event.key == Key.DirectionUp)
-                                                    ) return@onPreviewKeyEvent true
-                                                    if (event.type == KeyEventType.KeyDown && event.key == Key.Tab) {
-                                                        selectionBeforeBlur = active.draftField
-                                                    }
-                                                    event.type == KeyEventType.KeyDown &&
-                                                        (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
-                                                        active.handleComposerEnter(preferences.sendShortcut, event.isCtrlPressed,
-                                                            event.isMetaPressed, event.isShiftPressed, event.isAltPressed, ::send)
-                                                },
-                                            placeholder = { Text(if (requesting) "起草下一条消息" else "输入消息") },
-                                            textStyle = MaterialTheme.typography.bodyLarge,
-                                            maxLines = 5,
-                                            colors = TextFieldDefaults.colors(
-                                                focusedContainerColor = transparent, unfocusedContainerColor = transparent,
-                                                disabledContainerColor = transparent, focusedIndicatorColor = transparent,
-                                                unfocusedIndicatorColor = transparent, disabledIndicatorColor = transparent,
-                                            ),
-                                            keyboardOptions = KeyboardOptions(imeAction = if (requesting) ImeAction.Default else ImeAction.Send),
-                                            keyboardActions = KeyboardActions(onSend = { if (active.draftField.composition == null) send() }),
-                                        )
+                                        ChatFontScale(preferences.chatFontSize) {
+                                            TextField(
+                                                value = active.draftField,
+                                                onValueChange = { active.draftField = it },
+                                                modifier = Modifier.weight(1f).focusRequester(composerFocus).onFocusChanged {
+                                                    composerFocused = it.hasFocus
+                                                    if (it.hasFocus) selectionBeforeBlur = null
+                                                }
+                                                    .onPreviewKeyEvent { event ->
+                                                        if (event.type == KeyEventType.KeyDown && !event.isAltPressed && !event.isMetaPressed &&
+                                                            !event.isCtrlPressed && !event.isShiftPressed &&
+                                                            (event.key == Key.DirectionUp || event.key == Key.DirectionDown) &&
+                                                            active.handleHistoryArrow(event.key == Key.DirectionUp)
+                                                        ) return@onPreviewKeyEvent true
+                                                        if (event.type == KeyEventType.KeyDown && event.key == Key.Tab) {
+                                                            selectionBeforeBlur = active.draftField
+                                                        }
+                                                        event.type == KeyEventType.KeyDown &&
+                                                            (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                                                            active.handleComposerEnter(preferences.sendShortcut, event.isCtrlPressed,
+                                                                event.isMetaPressed, event.isShiftPressed, event.isAltPressed, ::send)
+                                                    },
+                                                placeholder = { Text(if (requesting) "起草下一条消息" else "输入消息") },
+                                                textStyle = MaterialTheme.typography.bodyLarge,
+                                                maxLines = 5,
+                                                colors = TextFieldDefaults.colors(
+                                                    focusedContainerColor = transparent, unfocusedContainerColor = transparent,
+                                                    disabledContainerColor = transparent, focusedIndicatorColor = transparent,
+                                                    unfocusedIndicatorColor = transparent, disabledIndicatorColor = transparent,
+                                                ),
+                                                keyboardOptions = KeyboardOptions(imeAction = if (requesting) ImeAction.Default else ImeAction.Send),
+                                                keyboardActions = KeyboardActions(onSend = { if (active.draftField.composition == null) send() }),
+                                            )
+                                        }
                                         if (requesting) {
                                             FilledTonalIconButton(onClick = { active.request?.cancel() }) {
                                                 StudioGlyph(StudioIcon.STOP, "停止生成")
@@ -1495,7 +1497,7 @@ private fun ChatStudio(
                                 }
                             }
                             HorizontalDivider()
-                            MessageList(detached, edit = null, branch = null, renderUserMarkdown = preferences.renderUserMarkdown,
+                            MessageList(detached, edit = null, branch = null, renderUserMarkdown = preferences.renderUserMarkdown, chatFontSize = preferences.chatFontSize,
                                 modifier = Modifier.weight(1f).fillMaxWidth())
                         }
                     }
@@ -1695,6 +1697,7 @@ private fun MessageList(
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
     renderUserMarkdown: Boolean,
+    chatFontSize: Int,
     compact: Boolean = false,
     openMessageTool: ((WorkspacePanel, String) -> Unit)? = null,
     createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
@@ -1918,8 +1921,10 @@ private fun MessageList(
                                 Text(attachment.name, style = MaterialTheme.typography.labelMedium)
                                 if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)
                             }
-                            SelectionContainer {
-                                if (sent && !renderUserMarkdown) Text(message.content) else RichMarkdown(message.content)
+                            ChatFontScale(chatFontSize) {
+                                SelectionContainer {
+                                    if (sent && !renderUserMarkdown) Text(message.content) else RichMarkdown(message.content)
+                                }
                             }
                         }
                     }

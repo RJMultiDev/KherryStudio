@@ -86,6 +86,16 @@ internal fun StudioMaterial(dark: Boolean, accent: StudioAccent, desktopScale: I
     )
 }
 
+@Composable
+internal fun ChatFontScale(size: Int, content: @Composable () -> Unit) {
+    val parent = LocalDensity.current
+    val density = remember(parent, size) {
+        if (size == DEFAULT_CHAT_FONT_SIZE) parent
+        else Density(parent.density, parent.fontScale * size.validChatFontSize() / DEFAULT_CHAT_FONT_SIZE)
+    }
+    CompositionLocalProvider(LocalDensity provides density, content = content)
+}
+
 private val StudioTypography = Typography().let {
     it.copy(
         displaySmall = it.displaySmall.copy(fontWeight = FontWeight.ExtraBold, lineHeight = 49.sp),

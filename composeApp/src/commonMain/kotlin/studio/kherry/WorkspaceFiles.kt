@@ -67,6 +67,7 @@ internal fun decodeBackup(contents: String): SavedStudio {
     val providerIds = studio.providers.map { it.id }.toSet()
     return studio.copy(
         savedKeys = emptyMap(),
+        preferences = studio.preferences.copy(chatFontSize = studio.preferences.chatFontSize.validChatFontSize()),
         library = studio.library.map { it.clearMissingChatProvider(providerIds) },
     )
 }

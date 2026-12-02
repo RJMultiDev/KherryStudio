@@ -189,7 +189,7 @@ class StudioStorageTest {
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
                     savedKeys = mapOf(7 to "local-test-key"),
                     preferences = ChatPreferences(StudioTheme.DARK, "使用简体中文回答。", StudioAccent.OCEAN, compact = true, showSidebar = false,
-                        modelRequestMode = ModelRequestMode.NODE_JS, desktopScale = 150, renderUserMarkdown = true, sendShortcut = SendShortcut.SHIFT_ENTER),
+                        modelRequestMode = ModelRequestMode.NODE_JS, desktopScale = 150, chatFontSize = 22, renderUserMarkdown = true, sendShortcut = SendShortcut.SHIFT_ENTER),
                 )
                 storage.save(changed)
                 changed
@@ -198,6 +198,7 @@ class StudioStorageTest {
             open(databaseFile).use { db ->
                 val storage = StudioStorage(db.studioDao()) { error("JSON was imported a second time") }
                 assertEquals(updated, storage.load())
+                assertEquals(22, decodeBackup(encodeBackup(updated)).preferences.chatFontSize)
                 val trimmed = updated.copy(
                     conversations = listOf(updated.conversations.single().copy(messages = emptyList(), draftImage = null)),
                     providers = listOf(updated.providers.single().copy(models = listOf("test-chat"))),
@@ -254,7 +255,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
@@ -264,6 +265,7 @@ class WorkspaceMigrationTest {
                     assertEquals(listOf(DEFAULT_OPENAI_MODEL), loaded.providers.first { it.id == 0 }.models)
                     assertEquals(DEFAULT_OPENAI_MODEL, loaded.providers.first { it.id == 0 }.model)
                     assertEquals(false, loaded.preferences.renderUserMarkdown)
+                    assertEquals(16, loaded.preferences.chatFontSize)
                     assertEquals(SendShortcut.PRIMARY_ENTER, loaded.preferences.sendShortcut)
                     assertEquals(ModelRequestMode.NATIVE, loaded.preferences.modelRequestMode)
                     val entry = TranslationRecord("translation", 12, " source ", " 结果\n", "中文", "fixture")
