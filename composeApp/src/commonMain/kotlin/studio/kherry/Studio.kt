@@ -334,7 +334,7 @@ private fun ChatStudio(
     var findOpen by remember(active) { mutableStateOf(false) }
     var foundMessage by remember(active) { mutableStateOf<Int?>(null) }
     var workspaceMenu by remember { mutableStateOf(false) }
-    var translationSource by remember { mutableStateOf("") }
+    var messageToolSource by remember { mutableStateOf<Pair<WorkspacePanel, String>?>(null) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
@@ -820,10 +820,10 @@ private fun ChatStudio(
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
                                     },
-                                    openTranslation = { text ->
+                                    openMessageTool = { tool, text ->
                                         openSettings(SettingsSection.TOOLS)
-                                        translationSource = text
-                                        dialog = WorkspacePanel.TRANSLATE
+                                        messageToolSource = tool to text
+                                        dialog = tool
                                     },
                                     createLibraryDraft = { reply, kind ->
                                         openSettings(SettingsSection.LIBRARY)
@@ -1059,7 +1059,7 @@ private fun ChatStudio(
                     )
                 }
                 val closePanel = {
-                    translationSource = ""
+                    messageToolSource = null
                     dialog = null
                 }
                 val settingsTool = dialog?.takeIf {
@@ -1245,7 +1245,7 @@ private fun ChatStudio(
                                 WorkspacePanel.GATEWAY -> GatewaySettings(gateway, gatewayBusy, gatewayError, ::toggleGateway)
                                 WorkspacePanel.TRANSLATE -> TranslationSettings(
                                     provider, sessionKeys[provider.id].orEmpty(), requestMode,
-                                    initialSource = translationSource,
+                                    initialSource = messageToolSource?.takeIf { it.first == WorkspacePanel.TRANSLATE }?.second.orEmpty(),
                                     history = translationHistory.toList(), record = { translationHistory.add(0, it) },
                                     setStarred = { id, starred ->
                                         val index = translationHistory.indexOfFirst { it.id == id }
@@ -1274,7 +1274,8 @@ private fun ChatStudio(
                                 )
                                 WorkspacePanel.VOICE -> VoiceStudioSettings(
                                     provider, sessionKeys[provider.id].orEmpty(), requestMode,
-                                    initialText = active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty(),
+                                    initialText = messageToolSource?.takeIf { it.first == WorkspacePanel.VOICE }?.second
+                                        ?: active.messages.lastOrNull { it.role == "assistant" }?.content.orEmpty(),
                                     insert = {
                                         insertFromSettings(it)
                                         closePanel()
@@ -1282,7 +1283,7 @@ private fun ChatStudio(
                                     store = { library.add(it.asLibraryItem(Uuid.random().toString())) },
                                 )
                                 else -> WorkspaceToolSections {
-                                    translationSource = ""
+                                    messageToolSource = null
                                     dialog = it
                                 }
                             }
@@ -1603,7 +1604,7 @@ private fun MessageList(
     modifier: Modifier,
     renderUserMarkdown: Boolean,
     compact: Boolean = false,
-    openTranslation: ((String) -> Unit)? = null,
+    openMessageTool: ((WorkspacePanel, String) -> Unit)? = null,
     createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
     foundMessage: Int? = null,
     retry: (() -> Unit)? = null,
@@ -1741,10 +1742,14 @@ private fun MessageList(
                                             }
                                         }
                                     })
-                                if (openTranslation != null && message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
+                                if (openMessageTool != null && message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
                                     DropdownMenuItem(text = { Text("在翻译工具中打开正文") }, onClick = {
                                         actions = false
-                                        openTranslation(message.content)
+                                        openMessageTool(WorkspacePanel.TRANSLATE, message.content)
+                                    })
+                                    DropdownMenuItem(text = { Text("在朗读工具中打开正文") }, onClick = {
+                                        actions = false
+                                        openMessageTool(WorkspacePanel.VOICE, message.content)
                                     })
                                 }
                                 if (createLibraryDraft != null && message.canSaveReplyText) {
