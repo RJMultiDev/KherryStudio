@@ -21,6 +21,38 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun inputHistoryKeepsDraftAndImageUntilEditedOrSent() {
+        val image = ChatImage("fixture.png", "image/png", "")
+        val entries = listOf(Message("user", "first"), Message("user", "second"), Message("assistant", "reply"),
+            contextBreak, Message("user", "image question", image = image), Message("user", "second"))
+        val chat = Conversation(SavedConversation(1, draft = "original", draftImage = image, messages = entries))
+        val original = chat.draftField.copy(selection = androidx.compose.ui.text.TextRange(5, 2))
+        chat.draftField = original
+        assertTrue(!chat.handleHistoryArrow(true))
+        assertTrue(chat.navigateInputHistory(true))
+        assertEquals("second", chat.draft)
+        assertEquals(null, chat.draftImage)
+        assertEquals("original", chat.snapshot().draft)
+        assertEquals(image, chat.snapshot().draftImage)
+        assertTrue(chat.handleHistoryArrow(true))
+        assertEquals("first", chat.draft)
+        assertTrue(!chat.hasOlderInput)
+        assertTrue(chat.handleHistoryArrow(false))
+        assertTrue(chat.handleHistoryArrow(false))
+        assertEquals(original, chat.draftField)
+        assertEquals(image, chat.draftImage)
+        chat.navigateInputHistory(true)
+        chat.draft = "edited"
+        assertTrue(!chat.browsingInputs)
+        assertEquals("edited", chat.snapshot().draft)
+        assertEquals(null, chat.snapshot().draftImage)
+        chat.navigateInputHistory(true)
+        chat.useHistoryAsDraft()
+        assertEquals("second", chat.snapshot().draft)
+        assertTrue(!chat.browsingInputs)
+    }
+
+    @Test
     fun quickPhraseReplacesSelectedTextWithoutSendingOrDroppingTheAttachment() {
         val image = ChatImage("a.png", "image/png", "")
         val chat = Conversation(SavedConversation(1, draft = "abcde", draftImage = image))

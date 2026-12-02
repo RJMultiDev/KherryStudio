@@ -63,13 +63,72 @@ internal class Conversation(saved: SavedConversation) {
     val id = saved.id
     val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
     var title by mutableStateOf(saved.title)
-    var draftField by mutableStateOf(TextFieldValue(saved.draft, TextRange(saved.draft.length)))
+    private data class InputHistory(val original: TextFieldValue, val image: ChatImage?, val entries: List<String>, val index: Int)
+    private var inputHistory by mutableStateOf<InputHistory?>(null)
+    private var fieldValue by mutableStateOf(TextFieldValue(saved.draft, TextRange(saved.draft.length)))
+    var draftField: TextFieldValue
+        get() = fieldValue
+        set(value) {
+            if (fieldValue.text != value.text || value.composition != null) inputHistory = null
+            fieldValue = value
+        }
     var draft: String
         get() = draftField.text
         set(value) {
             if (value != draft) draftField = TextFieldValue(value, TextRange(value.length))
         }
-    var draftImage by mutableStateOf(saved.draftImage)
+    private var fieldImage by mutableStateOf(saved.draftImage)
+    var draftImage: ChatImage?
+        get() = fieldImage
+        set(value) {
+            inputHistory = null
+            fieldImage = value
+        }
+    val browsingInputs get() = inputHistory != null
+    val hasOlderInput get() = inputHistory?.let { it.index < it.entries.lastIndex } ?: messages.any { it.recallableInput }
+    val inputHistoryLabel get() = inputHistory?.let { "输入历史 · ${it.index + 1}/${it.entries.size}" }.orEmpty()
+    private val Message.recallableInput get() = role == "user" && image == null && content.isNotBlank() && !incomplete
+
+    fun useHistoryAsDraft() {
+        inputHistory = null
+    }
+
+    fun restoreInputDraft() {
+        val previous = inputHistory ?: return
+        inputHistory = null
+        fieldValue = previous.original
+        fieldImage = previous.image
+    }
+
+    fun navigateInputHistory(older: Boolean): Boolean {
+        if (draftField.composition != null) return false
+        val current = inputHistory ?: run {
+            if (!older) return false
+            val entries = messages.asReversed().asSequence().filter { it.recallableInput }
+                .map { it.content }.distinct().take(20).toList()
+            if (entries.isEmpty()) return false
+            InputHistory(draftField, draftImage, entries, -1)
+        }
+        val next = current.index + if (older) 1 else -1
+        if (next < 0) {
+            restoreInputDraft()
+        } else if (next in current.entries.indices) {
+            inputHistory = current.copy(index = next)
+            val text = current.entries[next]
+            fieldValue = TextFieldValue(text, TextRange(text.length))
+            fieldImage = null
+        } else return false
+        return true
+    }
+
+    fun handleHistoryArrow(older: Boolean): Boolean {
+        val selection = draftField.selection
+        if (!selection.collapsed) return false
+        val atBoundary = if (older) selection.start == 0 || (browsingInputs && selection.start == draft.length)
+            else selection.end == draft.length
+        return atBoundary && navigateInputHistory(older)
+    }
+
     var pinned by mutableStateOf(saved.pinned)
     var presetId by mutableStateOf(saved.presetId)
     var request by mutableStateOf<Job?>(null)
@@ -141,7 +200,9 @@ internal class Conversation(saved: SavedConversation) {
     fun snapshot(): SavedConversation {
         val history = messages.toList()
         val savedHistory = completedReplyBeingReplaced?.let { history.dropLast(1) + it } ?: history
-        return SavedConversation(id, title, draft, savedHistory, pinned, presetId, draftImage)
+        val browsing = inputHistory
+        return SavedConversation(id, title, browsing?.original?.text ?: draft, savedHistory, pinned, presetId,
+            if (browsing == null) draftImage else browsing.image)
     }
 
     suspend fun receiveReply(
@@ -366,6 +427,7 @@ private fun ChatStudio(
     }
 
     fun selectConversation(chat: Conversation) {
+        if (active !== chat) active.restoreInputDraft()
         if (active !== chat && active.draftField.composition != null) {
             active.draftField = active.draftField.copy(composition = null)
         }
@@ -641,6 +703,10 @@ private fun ChatStudio(
                                         onClick = { workspaceMenu = false; active.toggleContextBreak() },
                                     )
                                     DropdownMenuItem(text = { Text("对话预设") }, onClick = { panel(WorkspacePanel.PRESETS) })
+                                    DropdownMenuItem(text = { Text("取回历史输入") }, enabled = active.hasOlderInput, onClick = {
+                                        workspaceMenu = false
+                                        active.navigateInputHistory(older = true)
+                                    })
                                     DropdownMenuItem(text = { Text("在此对话查找") }, enabled = active.messages.isNotEmpty(), onClick = {
                                         workspaceMenu = false
                                         findOpen = true
@@ -800,6 +866,19 @@ private fun ChatStudio(
                                 ),
                             ) {
                                 Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 5.dp)) {
+                                    if (active.browsingInputs) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(active.inputHistoryLabel, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                                            IconButton(enabled = active.hasOlderInput, onClick = { active.navigateInputHistory(true) }) {
+                                                StudioGlyph(StudioIcon.BACK, "更早的输入")
+                                            }
+                                            IconButton(onClick = { active.navigateInputHistory(false) }) {
+                                                StudioGlyph(StudioIcon.NEXT, "更新的输入")
+                                            }
+                                            TextButton(onClick = { active.useHistoryAsDraft() }) { Text("采用") }
+                                            TextButton(onClick = { active.restoreInputDraft() }) { Text("恢复草稿") }
+                                        }
+                                    }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         val transparent = Color.Transparent
                                         TextField(
@@ -810,6 +889,11 @@ private fun ChatStudio(
                                                 if (it.hasFocus) selectionBeforeBlur = null
                                             }
                                                 .onPreviewKeyEvent { event ->
+                                                    if (event.type == KeyEventType.KeyDown && !event.isAltPressed && !event.isMetaPressed &&
+                                                        !event.isCtrlPressed && !event.isShiftPressed &&
+                                                        (event.key == Key.DirectionUp || event.key == Key.DirectionDown) &&
+                                                        active.handleHistoryArrow(event.key == Key.DirectionUp)
+                                                    ) return@onPreviewKeyEvent true
                                                     if (event.type == KeyEventType.KeyDown && event.key == Key.Tab) {
                                                         selectionBeforeBlur = active.draftField
                                                     }
