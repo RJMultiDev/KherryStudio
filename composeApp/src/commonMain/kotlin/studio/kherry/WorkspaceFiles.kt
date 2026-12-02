@@ -34,13 +34,16 @@ internal suspend fun exportText(
     return true
 }
 
-internal suspend fun exportConversationMarkdown(snapshot: SavedConversation, embedImages: Boolean): Int? {
-    val file = FileKit.openFileSaver(suggestedName = "kherry-conversation", defaultExtension = "md") ?: return null
+internal suspend fun exportConversationMarkdown(snapshot: SavedConversation, mode: ConversationMarkdownMode): Int? {
+    val file = FileKit.openFileSaver(suggestedName = "kherry-conversation", defaultExtension = mode.extension) ?: return null
     return withContext(Dispatchers.IO) {
         file.sink().buffered().use { output ->
-            writeConversationMarkdown(snapshot.title, snapshot.messages, embedImages) { part ->
-                coroutineContext.ensureActive()
-                output.writeString(part)
+            when (mode) {
+                ConversationMarkdownMode.ZIP -> writeConversationMarkdownZip(snapshot, output) { coroutineContext.ensureActive() }
+                else -> writeConversationMarkdown(snapshot.title, snapshot.messages, mode == ConversationMarkdownMode.EMBEDDED) { part ->
+                    coroutineContext.ensureActive()
+                    output.writeString(part)
+                }
             }
         }
     }

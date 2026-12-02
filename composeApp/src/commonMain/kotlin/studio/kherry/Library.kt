@@ -70,13 +70,14 @@ internal fun writeConversationMarkdown(
     title: String,
     messages: List<Message>,
     embedImages: Boolean,
+    saveImage: ((ByteArray, String) -> String)? = null,
     write: (String) -> Unit,
 ): Int {
     write("# ${title.replace('\r', ' ').replace('\n', ' ')}\n")
     var skippedImages = 0
     if (embedImages && messages.any { it.images.isNotEmpty() }) {
         // Generated markup goes before raw Markdown, which may end mid-fence while streaming.
-        write("\n## 内嵌图片\n")
+        write(if (saveImage == null) "\n## 内嵌图片\n" else "\n## 图片附件\n")
         var messageNumber = 0
         for (message in messages) {
             if (message == contextBreak) continue
@@ -84,15 +85,18 @@ internal fun writeConversationMarkdown(
             if (message.images.isEmpty()) continue
             write("\n### 第 $messageNumber 条消息\n")
             for (image in message.images) {
-                val format = try {
-                    supportedImageMimeType(image.bytes())
+                val bytes = try {
+                    image.bytes()
                 } catch (_: IllegalArgumentException) {
                     null
                 }
+                val format = bytes?.let(::supportedImageMimeType)
                 val name = image.name.markdownImageAlt()
-                if (format == null) {
+                if (bytes == null || format == null) {
                     skippedImages++
                     write("\n无法读取图片：$name\n")
+                } else if (saveImage != null) {
+                    write("\n![$name](${saveImage(bytes, format)})\n")
                 } else {
                     write("\n![$name](data:$format;base64,")
                     write(image.data)

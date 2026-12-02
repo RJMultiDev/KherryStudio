@@ -463,12 +463,12 @@ private fun ChatStudio(
     var reservedConversationId by remember { mutableStateOf<Int?>(null) }
     val archiveUndoTokens = remember { mutableMapOf<Conversation, Any>() }
     val scope = rememberCoroutineScope()
-    fun saveConversationMarkdown(snapshot: SavedConversation, embedImages: Boolean) {
+    fun saveConversationMarkdown(snapshot: SavedConversation, mode: ConversationMarkdownMode) {
         if (exportingConversation) return
         exportingConversation = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val result = try {
-                exportConversationMarkdown(snapshot, embedImages)
+                exportConversationMarkdown(snapshot, mode)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -478,7 +478,11 @@ private fun ChatStudio(
                 exportingConversation = false
             }
             if (result != null) clipboardFeedback.showSnackbar(
-                if (result == 0) "已导出对话 Markdown。" else "已导出，$result 张无法读取的图片仅保留文件名。",
+                when {
+                    result > 0 -> "已导出，$result 张无法读取的图片仅保留文件名。"
+                    mode == ConversationMarkdownMode.ZIP -> "已导出 Markdown 和原图压缩包。"
+                    else -> "已导出对话 Markdown。"
+                },
             )
         }
     }
@@ -1095,7 +1099,7 @@ private fun ChatStudio(
                                             workspaceMenu = false
                                             val snapshot = active.snapshot()
                                             if (snapshot.messages.any { it.images.isNotEmpty() }) conversationExport = snapshot
-                                            else saveConversationMarkdown(snapshot, embedImages = false)
+                                            else saveConversationMarkdown(snapshot, ConversationMarkdownMode.FILENAMES)
                                         },
                                     )
                                     HorizontalDivider()
@@ -1538,9 +1542,9 @@ private fun ChatStudio(
                     }
                 }
                 conversationExport?.let { snapshot ->
-                    ConversationMarkdownExportDialog(snapshot, close = { conversationExport = null }) { embedImages ->
+                    ConversationMarkdownExportDialog(snapshot, close = { conversationExport = null }) { mode ->
                         conversationExport = null
-                        saveConversationMarkdown(snapshot, embedImages)
+                        saveConversationMarkdown(snapshot, mode)
                     }
                 }
                 if (showConversations && !sidebar) {

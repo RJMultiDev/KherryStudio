@@ -10,13 +10,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
+internal enum class ConversationMarkdownMode(val label: String, val detail: String, val extension: String) {
+    EMBEDDED("嵌入图片", "将原图数据写入同一个 Markdown 文件", "md"),
+    ZIP("Markdown 和图片（ZIP）", "解压后打开 conversation.md，原图位于 assets 文件夹", "zip"),
+    FILENAMES("仅保留文件名", "将附件名写入消息，文件更小", "md"),
+}
+
 @Composable
 internal fun ConversationMarkdownExportDialog(
     snapshot: SavedConversation,
     close: () -> Unit,
-    export: (Boolean) -> Unit,
+    export: (ConversationMarkdownMode) -> Unit,
 ) {
-    var embedImages by remember(snapshot) { mutableStateOf(true) }
+    var selected by remember(snapshot) { mutableStateOf(ConversationMarkdownMode.EMBEDDED) }
     val imageCount = remember(snapshot) { snapshot.messages.sumOf { it.images.size } }
     AlertDialog(
         onDismissRequest = close,
@@ -24,19 +30,19 @@ internal fun ConversationMarkdownExportDialog(
         text = {
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("这段对话包含 $imageCount 张图片。")
-                for (embed in listOf(true, false)) {
+                for (mode in ConversationMarkdownMode.entries) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                            selected = embedImages == embed, role = Role.RadioButton,
-                            onClick = { embedImages = embed },
+                            selected = selected == mode, role = Role.RadioButton,
+                            onClick = { selected = mode },
                         ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = embedImages == embed, onClick = null, modifier = Modifier.padding(12.dp))
+                        RadioButton(selected = selected == mode, onClick = null, modifier = Modifier.padding(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(if (embed) "嵌入图片" else "仅保留文件名", style = MaterialTheme.typography.bodyLarge)
+                            Text(mode.label, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                if (embed) "将原图数据写入同一个 Markdown 文件" else "将附件名写入消息，文件更小",
+                                mode.detail,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -44,7 +50,7 @@ internal fun ConversationMarkdownExportDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { export(embedImages) }) { Text("保存") } },
+        confirmButton = { TextButton(onClick = { export(selected) }) { Text("保存") } },
         dismissButton = { TextButton(onClick = close) { Text("取消") } },
     )
 }

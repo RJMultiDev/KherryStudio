@@ -12,17 +12,22 @@ import io.ktor.server.routing.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.Buffer
+import kotlinx.io.readByteArray
 import kotlinx.serialization.json.*
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.StringSelection
 import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.lang.reflect.Proxy
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import javax.sound.sampled.TargetDataLine
 import kotlin.io.encoding.Base64
@@ -513,6 +518,54 @@ class WorkspaceToolsTest {
         assertEquals(conversationMarkdown("Offline", plainHistory), buildString {
             writeConversationMarkdown("Offline", plainHistory, embedImages = true) { append(it) }
         })
+    }
+
+    @Test
+    fun zippedConversationStoresOriginalImagesUnderUniqueRelativePaths() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val first = png + byteArrayOf(1)
+        val second = png + byteArrayOf(2)
+        val images = listOf(first, second).map {
+            ChatImage("../../same[图片].png", "image/png", Base64.Default.encode(it))
+        }
+        val broken = ChatImage("broken.png", "image/png", "Zg==")
+        val snapshot = SavedConversation(1, "离线记录", draft = "private draft",
+            messages = listOf(Message("user", "中文正文", images = images + broken)), draftImages = images)
+        val buffer = Buffer()
+        assertEquals(1, writeConversationMarkdownZip(snapshot, buffer) {})
+        val archive = buffer.readByteArray()
+        val paths = listOf("assets/image-1.png", "assets/image-2.png", "conversation.md")
+        val entries = linkedMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                assertEquals(ZipEntry.STORED, entry.method)
+                entries[entry.name] = zip.readBytes()
+            }
+        }
+        assertEquals(paths, entries.keys.toList())
+        assertContentEquals(first, entries.getValue(paths[0]))
+        assertContentEquals(second, entries.getValue(paths[1]))
+        val markdown = entries.getValue("conversation.md").decodeToString()
+        assertTrue(markdown.contains("中文正文"))
+        assertTrue(markdown.contains("](assets/image-1.png)"))
+        assertTrue(markdown.contains("](assets/image-2.png)"))
+        assertTrue(markdown.contains("无法读取图片：broken.png"))
+        assertFalse(markdown.contains("data:image"))
+        assertFalse(markdown.contains("private draft"))
+
+        val file = Files.createTempFile("kherry-export", ".zip")
+        try {
+            Files.write(file, archive)
+            ZipFile(file.toFile()).use { zip ->
+                assertEquals(paths, zip.entries().toList().map { it.name })
+                for (path in paths) {
+                    assertContentEquals(entries.getValue(path), zip.getInputStream(zip.getEntry(path)).use { it.readBytes() })
+                }
+            }
+        } finally {
+            Files.deleteIfExists(file)
+        }
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
