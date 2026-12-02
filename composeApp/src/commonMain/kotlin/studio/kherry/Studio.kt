@@ -2302,15 +2302,20 @@ private fun MessageList(
     val exportScope = rememberCoroutineScope()
     val exportFeedback = LocalCodeFileFeedback.current
     var exporting by remember { mutableStateOf(false) }
-    var pendingExport by remember { mutableStateOf<Pair<String, Message>?>(null) }
+    var selecting by remember(chat) { mutableStateOf(false) }
+    val selected = remember(chat) { mutableStateMapOf<Int, Message>() }
+    val selectedIndices by remember(chat) { derivedStateOf { selectedMessageIndices(chat.messages, selected) } }
+    val selectionCount = selectedIndices.size
+    var pendingExport by remember(chat) { mutableStateOf<Pair<String, Message>?>(null) }
+    var pendingBatch by remember(chat) { mutableStateOf<SavedConversation?>(null) }
     var exportError by remember { mutableStateOf<String?>(null) }
 
-    fun exportMessage(name: String, message: Message, mode: MarkdownExportMode) {
+    fun runMessageExport(batch: Boolean = false, export: suspend () -> Int?) {
         if (exporting) return
         exporting = true
         exportScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val result = try {
-                exportMessageMarkdown(name, message, mode)
+                export()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -2319,16 +2324,48 @@ private fun MessageList(
             } finally {
                 exporting = false
             }
-            if (result != null) exportFeedback?.showSnackbar(
-                if (result > 0) "已导出，$result 张无法读取的图片仅保留文件名。" else "已导出消息。",
-            )
+            if (result != null) {
+                if (batch) {
+                    selected.clear()
+                    selecting = false
+                }
+                exportFeedback?.showSnackbar(when {
+                    result > 0 -> "已导出，$result 张无法读取的图片仅保留文件名。"
+                    batch -> "已导出所选消息。"
+                    else -> "已导出消息。"
+                })
+            }
         }
     }
 
+    fun exportSelection(snapshot: SavedConversation, mode: MarkdownExportMode) {
+        runMessageExport(batch = true) { exportConversationMarkdown(snapshot, mode, "kherry-selected-messages") }
+    }
+
+    fun prepareSelectionExport() {
+        val indices = selectedMessageIndices(chat.messages, selected)
+        if (indices.isEmpty() || indices.size != selected.size) {
+            exportError = "已选消息发生变化，请重新选择。"
+            val remaining = indices.associateWith { chat.messages[it] }
+            selected.clear()
+            selected.putAll(remaining)
+            return
+        }
+        val snapshot = SavedConversation(chat.id, "所选消息", messages = indices.map { chat.messages[it] })
+        if (snapshot.messages.any { it.images.isNotEmpty() }) pendingBatch = snapshot
+        else exportSelection(snapshot, MarkdownExportMode.FILENAMES)
+    }
+
+    pendingBatch?.let { snapshot ->
+        MarkdownExportDialog(snapshot.messages.sumOf { it.images.size }, singleMessage = false, close = { pendingBatch = null }) { mode ->
+            pendingBatch = null
+            exportSelection(snapshot, mode)
+        }
+    }
     pendingExport?.let { (name, message) ->
         MarkdownExportDialog(message.images.size, singleMessage = true, close = { pendingExport = null }) { mode ->
             pendingExport = null
-            exportMessage(name, message, mode)
+            runMessageExport { exportMessageMarkdown(name, message, mode) }
         }
     }
     exportError?.let { error ->
@@ -2467,7 +2504,20 @@ private fun MessageList(
             }
         }
     }
-    Box(modifier) {
+    MessageSelectionFrame(
+        modifier, selecting, selectionCount, exporting,
+        selectAll = {
+            selected.clear()
+            chat.messages.forEachIndexed { index, message ->
+                if (message.canExportSelection) selected[index] = message
+            }
+        },
+        cancel = {
+            selected.clear()
+            selecting = false
+        },
+        export = ::prepareSelectionExport,
+    ) {
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(scrollObserver).settingsTouchScroll(state, setDragging)
                 .onGloballyPositioned { messageViewport = it },
@@ -2509,8 +2559,23 @@ private fun MessageList(
                                 )
                             }
                         }
+                        if (selecting && message.canExportSelection) {
+                            Checkbox(
+                                checked = index in selectedIndices,
+                                enabled = !exporting,
+                                onCheckedChange = { checked ->
+                                    if (chat.messages.getOrNull(index) === message) {
+                                        val remaining = selectedMessageIndices(chat.messages, selected).associateWith { chat.messages[it] }
+                                        selected.clear()
+                                        selected.putAll(remaining)
+                                        if (checked) selected[index] = message else selected.remove(index)
+                                    }
+                                },
+                                modifier = Modifier.semantics { contentDescription = "选择第 ${index + 1} 条消息" },
+                            )
+                        }
                         var actions by remember { mutableStateOf(false) }
-                        Box {
+                        if (!selecting) Box {
                             IconButton(onClick = { actions = true }) {
                                 StudioGlyph(StudioIcon.MORE, "消息操作", Modifier.size(16.dp))
                             }
@@ -2524,9 +2589,21 @@ private fun MessageList(
                                     onClick = {
                                         actions = false
                                         val name = "kherry-chat-${chat.id}-message-${index + 1}"
-                                        if (message.images.isEmpty()) exportMessage(name, message, MarkdownExportMode.FILENAMES)
-                                        else pendingExport = name to message
+                                        if (message.images.isEmpty()) runMessageExport {
+                                            exportMessageMarkdown(name, message, MarkdownExportMode.FILENAMES)
+                                        } else pendingExport = name to message
                                     })
+                                DropdownMenuItem(
+                                    text = { Text("选择消息导出") },
+                                    enabled = !exporting && message.canExportSelection,
+                                    onClick = {
+                                        actions = false
+                                        position.following = false
+                                        selected.clear()
+                                        selected[index] = message
+                                        selecting = true
+                                    },
+                                )
                                 if (message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
                                     if (quote != null) {
                                         DropdownMenuItem(text = { Text("引用到草稿") }, onClick = {

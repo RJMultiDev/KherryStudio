@@ -584,6 +584,21 @@ class WorkspaceToolsTest {
         }
     }
 
+    @Test
+    fun messageExportSelectionKeepsTimelineOrderAndNeverSubstitutesEquivalentMessages() {
+        val first = Message("user", "same text")
+        val duplicate = first.copy()
+        val partial = Message("assistant", "streaming", incomplete = true)
+        val unselected = Message("assistant", "leave this out")
+        val messages = listOf(first, unselected, contextBreak, partial, duplicate)
+        val selected = linkedMapOf(4 to duplicate, 3 to partial, 2 to contextBreak, 0 to first)
+        assertEquals(listOf(0, 4), selectedMessageIndices(messages, selected))
+        val moved = listOf(duplicate, unselected, first)
+        assertEquals(listOf(0, 2), selectedMessageIndices(moved, selected))
+        val modified = listOf(first, unselected, duplicate.copy())
+        assertEquals(listOf(0), selectedMessageIndices(modified, selected))
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->

@@ -34,8 +34,12 @@ internal suspend fun exportText(
     return true
 }
 
-internal suspend fun exportConversationMarkdown(snapshot: SavedConversation, mode: MarkdownExportMode): Int? =
-    saveMarkdown("kherry-conversation", mode) { output, checkActive ->
+internal suspend fun exportConversationMarkdown(
+    snapshot: SavedConversation,
+    mode: MarkdownExportMode,
+    name: String = "kherry-conversation",
+): Int? =
+    saveMarkdown(name, mode) { output, checkActive ->
         if (mode == MarkdownExportMode.ZIP) writeConversationMarkdownZip(snapshot, output, checkActive)
         else writeConversationMarkdown(snapshot.title, snapshot.messages, mode == MarkdownExportMode.EMBEDDED) {
             checkActive()
