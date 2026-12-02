@@ -98,8 +98,11 @@ internal class Conversation(saved: SavedConversation) {
             inputHistory = null
             fieldImages = value
         }
-    fun addDraftImage(image: ChatImage) {
-        val updated = (inputHistory?.images ?: draftImages).appendChatImage(image)
+    val draftImagesForAppend get() = inputHistory?.images ?: draftImages
+
+    fun addDraftImages(images: List<ChatImage>) {
+        if (images.isEmpty()) return
+        val updated = draftImagesForAppend.appendChatImages(images)
         restoreInputDraft()
         draftImages = updated
     }
@@ -771,15 +774,15 @@ private fun ChatStudio(
 
     var pickingChatImage by remember { mutableStateOf(false) }
 
-    suspend fun addChatImage(chat: Conversation, read: suspend () -> ChatImage?) {
+    suspend fun addChatImages(chat: Conversation, read: suspend () -> List<ChatImage>) {
         if (pickingChatImage) return
         pickingChatImage = true
         val previousMessage = chat.messages.lastOrNull()
         try {
-            val image = read() ?: return
+            val images = read()
             if (chat in conversations && chat.archivedAt == null && chat.request == null && chat !in archiving &&
                 previousMessage === chat.messages.lastOrNull()
-            ) chat.addDraftImage(image)
+            ) chat.addDraftImages(images)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -791,7 +794,7 @@ private fun ChatStudio(
 
     fun pasteChatImage(chat: Conversation, shortcut: Boolean): Boolean {
         if (pickingChatImage || chat.request != null || chat.archivedAt != null || chat in archiving ||
-            chat.draftImages.size >= MAX_CHAT_IMAGES
+            chat.draftImagesForAppend.size >= MAX_CHAT_IMAGES
         ) return false
         val read = try {
             chatClipboardImageReader(shortcut)
@@ -803,7 +806,7 @@ private fun ChatStudio(
             if (!shortcut) workspaceError = "剪贴板中没有图片。"
             return false
         }
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { addChatImage(chat) { clipboardChatImage(read()) } }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { addChatImages(chat) { listOf(clipboardChatImage(read())) } }
         return true
     }
 
@@ -1367,16 +1370,18 @@ private fun ChatStudio(
                                                 selectionBeforeBlur = null
                                             }, label = { Text("快捷短语") })
                                         AssistChip(
-                                            enabled = !requesting && !pickingChatImage && draftImages.size < MAX_CHAT_IMAGES,
+                                            enabled = !requesting && !pickingChatImage && active.draftImagesForAppend.size < MAX_CHAT_IMAGES,
                                             onClick = {
                                                 val chat = active
-                                                scope.launch { addChatImage(chat, ::pickChatImage) }
+                                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                    addChatImages(chat) { pickChatImages(chat.draftImagesForAppend) }
+                                                }
                                             },
                                             label = { Text("添加图片") },
                                             leadingIcon = { StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(16.dp)) },
                                         )
                                         AssistChip(
-                                            enabled = !requesting && !pickingChatImage && draftImages.size < MAX_CHAT_IMAGES,
+                                            enabled = !requesting && !pickingChatImage && active.draftImagesForAppend.size < MAX_CHAT_IMAGES,
                                             onClick = { pasteChatImage(active, shortcut = false) },
                                             label = { Text("粘贴图片") },
                                         )

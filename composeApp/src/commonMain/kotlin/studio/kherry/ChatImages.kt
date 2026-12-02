@@ -1,5 +1,10 @@
 package studio.kherry
 
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitMode
+import io.github.vinceglb.filekit.dialogs.FileKitType
+import io.github.vinceglb.filekit.dialogs.openFilePicker
 import kotlinx.io.RawSource
 import kotlinx.io.buffered
 import kotlinx.io.readByteArray
@@ -42,12 +47,16 @@ internal object ChatImageListSerializer : JsonTransformingSerializer<List<ChatIm
     override fun transformSerialize(element: JsonElement): JsonElement = element.jsonArray.singleOrNull() ?: element
 }
 
-internal fun List<ChatImage>.appendChatImage(image: ChatImage): List<ChatImage> {
-    require(size < MAX_CHAT_IMAGES) { "每条消息最多可添加 4 张图片。" }
-    require(sumOf { it.decodedSize } + image.decodedSize <= MAX_CHAT_IMAGE_TOTAL_BYTES) {
+private fun checkChatImageCount(count: Int) {
+    require(count <= MAX_CHAT_IMAGES) { "每条消息最多可添加 $MAX_CHAT_IMAGES 张图片。" }
+}
+
+internal fun List<ChatImage>.appendChatImages(images: List<ChatImage>): List<ChatImage> {
+    checkChatImageCount(size + images.size)
+    require(sumOf { it.decodedSize } + images.sumOf { it.decodedSize } <= MAX_CHAT_IMAGE_TOTAL_BYTES) {
         "每条消息的图片总大小不能超过 16 MB。"
     }
-    return this + image
+    return this + images
 }
 
 internal expect fun chatClipboardImageReader(shortcut: Boolean): (suspend () -> ByteArray)?
@@ -64,10 +73,26 @@ internal fun clipboardChatImage(bytes: ByteArray): ChatImage {
     return ChatImage("剪贴板图片.$extension", type, Base64.Default.encode(bytes))
 }
 
-internal suspend fun pickChatImage(): ChatImage? {
-    val file = pickMediaFile(MAX_CHAT_IMAGE_BYTES, "png", "jpg", "jpeg", "webp") ?: return null
-    val type = supportedImageMimeType(file.bytes) ?: error("请选择有效的 PNG、JPEG 或 WebP 图片。")
-    return ChatImage(file.name.take(160), type, Base64.Default.encode(file.bytes))
+internal suspend fun pickChatImages(existing: List<ChatImage>): List<ChatImage> {
+    // FileKit can silently trim a result when given maxItems. Validate the complete selection here.
+    val files = FileKit.openFilePicker(
+        type = FileKitType.File("png", "jpg", "jpeg", "webp"),
+        mode = FileKitMode.Multiple(),
+    ).orEmpty()
+    return readPickedChatImages(files, existing)
+}
+
+internal suspend fun readPickedChatImages(files: List<PlatformFile>, existing: List<ChatImage>): List<ChatImage> {
+    checkChatImageCount(existing.size + files.size)
+    var bytesRemaining = MAX_CHAT_IMAGE_TOTAL_BYTES - existing.sumOf { it.decodedSize }
+    return files.map { selected ->
+        val file = selected.readMediaFile(MAX_CHAT_IMAGE_BYTES)
+        val type = supportedImageMimeType(file.bytes)
+            ?: error("「${file.name.take(160)}」不是有效的 PNG、JPEG 或 WebP 图片。")
+        bytesRemaining -= file.bytes.size
+        require(bytesRemaining >= 0) { "每条消息的图片总大小不能超过 16 MB。" }
+        ChatImage(file.name.take(160), type, Base64.Default.encode(file.bytes))
+    }
 }
 
 internal fun supportedImageMimeType(bytes: ByteArray): String? =

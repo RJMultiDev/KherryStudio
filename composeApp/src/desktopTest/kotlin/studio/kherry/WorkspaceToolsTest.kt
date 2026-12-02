@@ -1,5 +1,6 @@
 package studio.kherry
 
+import io.github.vinceglb.filekit.PlatformFile
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -17,6 +18,7 @@ import java.awt.datatransfer.Transferable
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.Proxy
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -366,16 +368,56 @@ class WorkspaceToolsTest {
         val chat = Conversation(SavedConversation(1, draft = "original", draftImages = listOf(initial),
             messages = listOf(Message("user", "earlier input"))))
         assertTrue(chat.navigateInputHistory(older = true))
-        chat.addDraftImage(image)
+        chat.addDraftImages(listOf(image))
         assertEquals("original", chat.draft)
         assertEquals(listOf(initial, image), chat.draftImages)
 
         val full = Conversation(SavedConversation(2, draft = "keep", draftImages = List(MAX_CHAT_IMAGES) { initial },
             messages = listOf(Message("user", "preview"))))
         assertTrue(full.navigateInputHistory(older = true))
-        assertFailsWith<IllegalArgumentException> { full.addDraftImage(image) }
+        assertFailsWith<IllegalArgumentException> { full.addDraftImages(listOf(image)) }
         assertEquals("preview", full.draft)
         assertEquals("keep", full.snapshot().draft)
+    }
+
+    @Test
+    fun selectedImagesAreValidatedAsABatchBeforeLeavingInputHistory() = runBlocking {
+        val directory = Files.createTempDirectory("kherry-images")
+        try {
+            fun selected(name: String, bytes: ByteArray): PlatformFile =
+                PlatformFile(Files.write(directory.resolve(name), bytes).toFile())
+
+            val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+            val first = selected("second-alphabetically.png", png)
+            val second = selected("first-alphabetically.png", png + byteArrayOf(1))
+            val invalid = selected("broken.png", byteArrayOf(1))
+            val existing = ChatImage("existing.png", "image/png", "YQ==")
+            val chat = Conversation(SavedConversation(1, draft = "draft", draftImages = listOf(existing),
+                messages = listOf(Message("user", "history"))))
+
+            assertTrue(chat.navigateInputHistory(older = true))
+            chat.addDraftImages(readPickedChatImages(emptyList(), chat.draftImagesForAppend))
+            assertFailsWith<IllegalArgumentException> {
+                readPickedChatImages(List(MAX_CHAT_IMAGES) { invalid }, chat.draftImagesForAppend)
+            }
+            assertFailsWith<IllegalStateException> {
+                readPickedChatImages(listOf(first, invalid), chat.draftImagesForAppend)
+            }
+            val largePng = png.copyOf(8_000_000)
+            val large = selected("large.png", largePng)
+            assertFailsWith<IllegalArgumentException> {
+                readPickedChatImages(listOf(large, large), chat.draftImagesForAppend)
+            }
+            assertEquals("history", chat.draft)
+            assertEquals(listOf(existing), chat.snapshot().draftImages)
+
+            chat.addDraftImages(readPickedChatImages(listOf(first, second), chat.draftImagesForAppend))
+            assertEquals("draft", chat.draft)
+            assertEquals(listOf("existing.png", "second-alphabetically.png", "first-alphabetically.png"),
+                chat.snapshot().draftImages.map { it.name })
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
