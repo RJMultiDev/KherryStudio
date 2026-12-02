@@ -72,13 +72,22 @@ internal fun ConversationSortMenu(
     moveUp: (() -> Unit)?,
     moveDown: (() -> Unit)?,
     showManualActions: Boolean,
+    startSelection: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
-            StudioGlyph(StudioIcon.SORT, "对话排序，${sort.field.label}")
+            StudioGlyph(StudioIcon.SORT, "对话排序和管理，${sort.field.label}")
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("批量归档") },
+                onClick = {
+                    open = false
+                    startSelection()
+                },
+            )
+            HorizontalDivider()
             ConversationSortField.entries.forEach { field ->
                 DropdownMenuItem(
                     text = { Text(field.label) },

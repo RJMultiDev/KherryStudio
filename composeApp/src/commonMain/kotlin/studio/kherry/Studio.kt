@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +48,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -69,6 +72,7 @@ internal class Conversation(saved: SavedConversation) {
     val id = saved.id
     val createdAt = saved.createdAt
     var archivedAt by mutableStateOf(saved.archivedAt)
+    val canArchive get() = archivedAt == null && !pinned && request == null
     var lastActivityAt by mutableStateOf(saved.lastActivityAt ?: createdAt)
         private set
     val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
@@ -442,6 +446,9 @@ private fun ChatStudio(
     var saveError by remember { mutableStateOf(false) }
     var saveAttempt by remember { mutableIntStateOf(0) }
     val persistenceLock = remember { Mutex() }
+    var archiving by remember { mutableStateOf<Set<Conversation>>(emptySet()) }
+    var reservedConversationId by remember { mutableStateOf<Int?>(null) }
+    val archiveUndoTokens = remember { mutableMapOf<Conversation, Any>() }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(quickRequests) {
@@ -483,17 +490,19 @@ private fun ChatStudio(
         conversations.map { it.snapshot() }, active.id, providers.toList(), providerId, savedKeys.toMap(), preferences, library.toList(), translationHistory.toList(),
     )
 
-    suspend fun persistCurrent(): Boolean = persistenceLock.withLock {
+    suspend fun persistWorkspace(workspace: SavedStudio): Boolean {
         try {
-            saveStudio(snapshot())
+            saveStudio(workspace)
             saveError = false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             saveError = true
         }
-        !saveError
+        return !saveError
     }
+
+    suspend fun persistCurrent(): Boolean = persistenceLock.withLock { persistWorkspace(snapshot()) }
 
     LaunchedEffect(saveAttempt, closeRequested) {
         if (closeRequested) {
@@ -551,7 +560,7 @@ private fun ChatStudio(
         presetId: String? = null,
         draftImage: ChatImage? = null,
     ): Conversation {
-        val id = nextWorkspaceId(conversations.map { it.id })
+        val id = nextWorkspaceId(conversations.map { it.id } + listOfNotNull(reservedConversationId))
         val now = Clock.System.now().toEpochMilliseconds()
         val chat = Conversation(SavedConversation(
             id, title, draft, messages, presetId = presetId, draftImage = draftImage,
@@ -580,27 +589,35 @@ private fun ChatStudio(
         }
     }
 
-    fun leaveConversation(chat: Conversation) {
-        val tabIndex = tabs.indexOf(chat.id)
-        tabs.remove(chat.id)
-        if (detachedId == chat.id) detachedId = null
-        val neighborId = tabs.getOrNull(tabIndex.coerceAtMost(tabs.lastIndex))
-        val next = liveConversations.firstOrNull { it.id == neighborId }
-            ?: liveConversations.sortedConversations(preferences.conversationSort).firstOrNull()
-        if (next == null) newConversation() else selectConversation(next)
+    fun conversationAfterRemoval(ids: Set<Int>): Conversation? {
+        val remaining = liveConversations.filter { it.id !in ids }
+        val tabIndex = tabs.indexOf(active.id)
+        val neighbors = tabs.drop(tabIndex + 1) + tabs.take(tabIndex.coerceAtLeast(0)).asReversed()
+        return neighbors.firstNotNullOfOrNull { id -> remaining.firstOrNull { it.id == id } }
+            ?: remaining.sortedConversations(preferences.conversationSort).firstOrNull()
+    }
+
+    fun leaveConversations(ids: Set<Int>) {
+        val next = if (active.id in ids) conversationAfterRemoval(ids) else null
+        tabs.removeAll { it in ids }
+        if (detachedId in ids) detachedId = null
+        if (active.id in ids) {
+            if (next == null) newConversation() else selectConversation(next)
+        }
     }
 
     fun deleteConversation() {
         val removed = active
-        if (removed.request != null || removed.archivedAt != null) return
+        if (removed.request != null || removed.archivedAt != null || removed in archiving) return
         Snapshot.withMutableSnapshot {
             conversations.remove(removed)
-            leaveConversation(removed)
+            leaveConversations(setOf(removed.id))
         }
     }
 
     fun restoreArchivedConversation(chat: Conversation, open: Boolean): Boolean {
         if (chat.archivedAt == null || chat !in conversations) return false
+        archiveUndoTokens.remove(chat)
         Snapshot.withMutableSnapshot {
             chat.archivedAt = null
             if (open) {
@@ -616,20 +633,90 @@ private fun ChatStudio(
         return true
     }
 
-    fun archiveConversation(chat: Conversation) {
-        if (chat !== active || chat.pinned || chat.request != null || chat.archivedAt != null) return
-        val time = Clock.System.now().toEpochMilliseconds()
-        Snapshot.withMutableSnapshot {
-            chat.archivedAt = time
-            leaveConversation(chat)
+    fun archiveConversations(targets: List<Conversation>, complete: (String?) -> Unit) {
+        val group = targets.toSet()
+        if (group.isEmpty()) {
+            complete("请选择要归档的对话。")
+            return
         }
-        val fallback = active
+        if (archiving.isNotEmpty()) {
+            complete("归档正在保存，请稍后重试。")
+            return
+        }
+        archiving = group
         scope.launch {
-            if (persistCurrent() && chat in conversations && chat.archivedAt == time) {
-                val result = clipboardFeedback.showSnackbar("已归档「${chat.title}」。", actionLabel = "撤销", duration = SnackbarDuration.Long)
-                if (result == SnackbarResult.ActionPerformed && chat.archivedAt == time) {
-                    restoreArchivedConversation(chat, open = active === fallback)
+            val token = Any()
+            var previousActive: Conversation? = null
+            var fallback: Conversation? = null
+            val error = try {
+                withContext(NonCancellable) {
+                    persistenceLock.withLock {
+                        if (group.any { it !in conversations || !it.canArchive }) {
+                            return@withLock "对话状态已变化，请调整选择后重试。"
+                        }
+                        val ids = group.map { it.id }.toSet()
+                        val time = Clock.System.now().toEpochMilliseconds()
+                        val before = snapshot()
+                        val next = if (active.id in ids) conversationAfterRemoval(ids) else active
+                        val archive = before.copy(
+                            activeId = next?.id ?: active.id,
+                            conversations = before.conversations.map { chat ->
+                                if (chat.id in ids) chat.copy(archivedAt = time) else chat
+                            },
+                        ).ensureActiveConversation()
+                        val blank = archive.conversations.firstOrNull { saved -> before.conversations.none { it.id == saved.id } }
+                        reservedConversationId = blank?.id
+                        if (!persistWorkspace(archive)) return@withLock "保存归档失败，请重试。"
+                        previousActive = active
+                        Snapshot.withMutableSnapshot {
+                            group.forEach { it.archivedAt = time }
+                            if (blank != null && conversations.none { it.archivedAt == null }) {
+                                conversations.add(0, Conversation(blank))
+                            }
+                            leaveConversations(ids)
+                        }
+                        fallback = active
+                        group.forEach { archiveUndoTokens[it] = token }
+                        null
+                    }
                 }
+            } finally {
+                reservedConversationId = null
+                archiving = emptySet()
+            }
+            complete(error)
+            if (error != null) return@launch
+
+            val message = if (group.size == 1) "已归档「${group.single().title}」。" else "已归档 ${group.size} 条对话。"
+            try {
+                if (clipboardFeedback.showSnackbar(message, actionLabel = "撤销", duration = SnackbarDuration.Long) ==
+                    SnackbarResult.ActionPerformed) {
+                    val restored = persistenceLock.withLock {
+                        val eligible = group.filter { it in conversations && it.archivedAt != null && archiveUndoTokens[it] === token }
+                        if (eligible.isEmpty()) return@withLock 0
+                        val ids = eligible.map { it.id }.toSet()
+                        val reopen = previousActive?.takeIf { group.size == 1 && it in eligible && active === fallback }
+                        val before = snapshot()
+                        val workspace = before.copy(
+                            activeId = reopen?.id ?: before.activeId,
+                            conversations = before.conversations.map { chat ->
+                                if (chat.id in ids) chat.copy(archivedAt = null) else chat
+                            },
+                        )
+                        if (!persistWorkspace(workspace)) return@withLock -1
+                        Snapshot.withMutableSnapshot {
+                            eligible.forEach { if (archiveUndoTokens[it] === token) it.archivedAt = null }
+                            if (reopen != null && active === fallback) selectConversation(reopen)
+                        }
+                        eligible.size
+                    }
+                    when {
+                        restored > 0 -> clipboardFeedback.showSnackbar("已恢复 $restored 条对话。")
+                        restored < 0 -> clipboardFeedback.showSnackbar("未能保存撤销结果，可在归档对话中恢复。")
+                    }
+                }
+            } finally {
+                group.forEach { if (archiveUndoTokens[it] === token) archiveUndoTokens.remove(it) }
             }
         }
     }
@@ -640,7 +727,7 @@ private fun ChatStudio(
     }
 
     fun requestReply(chat: Conversation, replaceLast: Boolean = false, group: String? = knowledgeSelection) {
-        if (chat.archivedAt != null || chat !in conversations) return
+        if (chat.archivedAt != null || chat !in conversations || chat in archiving) return
         val targetPreset = presetItemFor(chat)?.readChatPreset()
         val selectedProvider = effectiveProvider(configuredProvider(targetPreset), targetPreset)
         val selectedKey = sessionKeys[selectedProvider.id].orEmpty()
@@ -687,7 +774,7 @@ private fun ChatStudio(
     }
 
     fun sendDraft(chat: Conversation, group: String?): Boolean {
-        if (chat.request != null || chat.archivedAt != null || chat !in conversations) return false
+        if (chat.request != null || chat.archivedAt != null || chat !in conversations || chat in archiving) return false
         val message = chat.draftMessage() ?: return false
         chat.commitDraft(message)
         requestReply(chat, group = group)
@@ -705,7 +792,7 @@ private fun ChatStudio(
 
     fun retry() {
         val chat = active
-        if (chat.request == null && chat.canRetryLast) requestReply(chat, chat.messages.last().role == "assistant")
+        if (chat.request == null && chat.canRetryLast && chat !in archiving) requestReply(chat, chat.messages.last().role == "assistant")
     }
 
     fun pickModel(id: Int, model: String) {
@@ -769,6 +856,7 @@ private fun ChatStudio(
                             ConversationList(
                                 liveConversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f),
                                 preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
+                                ::archiveConversations,
                             )
                             WorkspaceShortcut(
                                 "设置", StudioIcon.SETTINGS,
@@ -878,7 +966,7 @@ private fun ChatStudio(
                                     onDismissRequest = { workspaceMenu = false },
                                     modifier = Modifier.widthIn(min = 216.dp).heightIn(max = 360.dp),
                                 ) {
-                                    val available = active.request == null
+                                    val available = active.request == null && active !in archiving
                                     fun panel(value: WorkspacePanel) {
                                         workspaceMenu = false
                                         dialog = value
@@ -913,10 +1001,14 @@ private fun ChatStudio(
                                         findOpen = true
                                     })
                                     DropdownMenuItem(text = { Text("重命名对话") }, onClick = { panel(WorkspacePanel.RENAME) })
-                                    DropdownMenuItem(text = { Text(if (active.pinned) "取消置顶" else "置顶对话") }, onClick = {
-                                        active.pinned = !active.pinned
-                                        workspaceMenu = false
-                                    })
+                                    DropdownMenuItem(
+                                        text = { Text(if (active.pinned) "取消置顶" else "置顶对话") },
+                                        enabled = active !in archiving,
+                                        onClick = {
+                                            if (active !in archiving) active.pinned = !active.pinned
+                                            workspaceMenu = false
+                                        },
+                                    )
                                     DropdownMenuItem(text = { Text("复制对话为 Markdown") }, enabled = active.messages.isNotEmpty(), onClick = {
                                         workspaceMenu = false
                                         val title = active.title
@@ -981,10 +1073,12 @@ private fun ChatStudio(
                                     if (!active.pinned) {
                                         DropdownMenuItem(
                                             text = { Text("归档对话") },
-                                            enabled = available,
+                                            enabled = active.canArchive && archiving.isEmpty(),
                                             onClick = {
                                                 workspaceMenu = false
-                                                archiveConversation(active)
+                                                archiveConversations(listOf(active)) { error ->
+                                                    if (error != null) workspaceError = error
+                                                }
                                             },
                                         )
                                     }
@@ -1183,7 +1277,7 @@ private fun ChatStudio(
                                         } else {
                                             FilledIconButton(
                                                 onClick = ::send,
-                                                enabled = active.draft.isNotBlank() || draftImage != null,
+                                                enabled = active !in archiving && (active.draft.isNotBlank() || draftImage != null),
                                             ) { StudioGlyph(StudioIcon.SEND, "发送消息") }
                                         }
                                     }
@@ -1268,6 +1362,7 @@ private fun ChatStudio(
                     ConversationPicker(
                         liveConversations, active, ::selectConversation, ::newConversation,
                         preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
+                        ::archiveConversations,
                         close = { showConversations = false },
                     )
                 }
@@ -1629,7 +1724,7 @@ private fun ChatStudio(
                                     ?: preferences.systemPrompt, context, chatPreset?.contextMessages)
                             }
                             CompareDialog(providers.filter { it.supportedOnPlatform(codexAvailable) }, sessionKeys, history, requestMode, adopt = { answer ->
-                                if (chat in conversations && chat.archivedAt == null) {
+                                if (chat in conversations && chat.archivedAt == null && chat !in archiving) {
                                     chat.commitDraft(message)
                                     chat.messages.add(answer)
                                 }
@@ -1752,6 +1847,7 @@ private fun ConversationPicker(
     sort: ConversationSort,
     changeSort: (ConversationSort) -> Unit,
     moveActive: (Boolean) -> Unit,
+    archive: (List<Conversation>, (String?) -> Unit) -> Unit,
     close: () -> Unit,
 ) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -1780,7 +1876,7 @@ private fun ConversationPicker(
                     ConversationList(
                         conversations, active, select, create = null,
                         modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 20.dp),
-                        sort = sort, changeSort = changeSort, moveActive = moveActive,
+                        sort = sort, changeSort = changeSort, moveActive = moveActive, archive = archive,
                     )
                 }
             }
@@ -1798,19 +1894,47 @@ private fun ConversationList(
     sort: ConversationSort,
     changeSort: (ConversationSort) -> Unit,
     moveActive: (Boolean) -> Unit,
+    archive: (List<Conversation>, (String?) -> Unit) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedChats by remember { mutableStateOf<Set<Conversation>>(emptySet()) }
+    var archivingSelection by remember { mutableStateOf(false) }
+    var archiveError by remember { mutableStateOf<String?>(null) }
+    var searchFocused by remember { mutableStateOf(false) }
+    fun leaveSelection() {
+        selecting = false
+        selectedChats = emptySet()
+        archiveError = null
+    }
     val colors = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
     fun filter(value: String) {
         query = value
+        if (selecting) selectedChats = selectedChats.filterTo(mutableSetOf()) { it.searchExcerpt(value) != null }
+        archiveError = null
         listState.requestScrollToItem(0)
     }
     val ordered by remember(conversations, sort) { derivedStateOf { conversations.sortedConversations(sort) } }
     val matching = ordered.mapNotNull { chat ->
         chat.searchExcerpt(query)?.let { excerpt -> chat to excerpt }
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (create == null) 6.dp else 10.dp)) {
+    val visibleSelected = if (selecting) matching.mapNotNull { (chat, _) -> chat.takeIf { it in selectedChats } } else emptyList()
+    val eligible = if (selecting) matching.mapNotNull { (chat, _) -> chat.takeIf { it.canArchive } } else emptyList()
+    val allSelected = eligible.isNotEmpty() && eligible.all { it in selectedChats }
+    Column(
+        modifier.onPreviewKeyEvent { event ->
+            if (!selecting || archivingSelection || searchFocused || event.type != KeyEventType.KeyDown ||
+                event.isShiftPressed || event.isAltPressed || !(event.isCtrlPressed xor event.isMetaPressed) || event.key != Key.A) {
+                false
+            } else {
+                selectedChats = eligible.toSet()
+                archiveError = null
+                true
+            }
+        },
+        verticalArrangement = Arrangement.spacedBy(if (create == null) 6.dp else 10.dp),
+    ) {
         if (create != null) {
             Button(onClick = create, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 StudioGlyph(StudioIcon.ADD, modifier = Modifier.size(18.dp))
@@ -1820,7 +1944,8 @@ private fun ConversationList(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                query, ::filter, modifier = Modifier.weight(1f),
+                query, ::filter, modifier = Modifier.weight(1f).onFocusChanged { searchFocused = it.hasFocus },
+                enabled = !archivingSelection,
                 leadingIcon = { StudioGlyph(StudioIcon.SEARCH, modifier = Modifier.size(18.dp)) },
                 trailingIcon = if (query.isNotEmpty()) {
                     { IconButton(onClick = { filter("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索", Modifier.size(18.dp)) } }
@@ -1829,16 +1954,59 @@ private fun ConversationList(
                 shape = RoundedCornerShape(50),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = colors.outline),
             )
-            val manualActions = sort.field == ConversationSortField.MANUAL && query.isBlank()
-            ConversationSortMenu(
-                sort, change = {
-                    changeSort(it)
-                    listState.requestScrollToItem(0)
-                },
-                moveUp = if (manualActions && conversations.manualNeighbor(active, up = true) >= 0) ({ moveActive(true) }) else null,
-                moveDown = if (manualActions && conversations.manualNeighbor(active, up = false) >= 0) ({ moveActive(false) }) else null,
-                showManualActions = manualActions,
-            )
+            if (selecting) {
+                IconButton(onClick = ::leaveSelection, enabled = !archivingSelection) {
+                    StudioGlyph(StudioIcon.CLOSE, "退出多选")
+                }
+            } else {
+                val manualActions = sort.field == ConversationSortField.MANUAL && query.isBlank()
+                ConversationSortMenu(
+                    sort, change = {
+                        changeSort(it)
+                        listState.requestScrollToItem(0)
+                    },
+                    moveUp = if (manualActions && conversations.manualNeighbor(active, up = true) >= 0) ({ moveActive(true) }) else null,
+                    moveDown = if (manualActions && conversations.manualNeighbor(active, up = false) >= 0) ({ moveActive(false) }) else null,
+                    showManualActions = manualActions,
+                    startSelection = { selecting = true },
+                )
+            }
+        }
+        if (selecting) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    enabled = !archivingSelection && (eligible.isNotEmpty() || visibleSelected.isNotEmpty()),
+                    onClick = {
+                        selectedChats = if (allSelected || eligible.isEmpty()) emptySet() else eligible.toSet()
+                        archiveError = null
+                    },
+                ) { Text(if (allSelected || eligible.isEmpty()) "清除选择" else "全选结果") }
+                Button(
+                    enabled = !archivingSelection && visibleSelected.isNotEmpty() && visibleSelected.all { it.canArchive },
+                    onClick = {
+                        if (visibleSelected.any { it !in conversations || it.searchExcerpt(query) == null }) {
+                            archiveError = "筛选结果已变化，请调整选择后重试。"
+                        } else {
+                            archivingSelection = true
+                            archiveError = null
+                            archive(visibleSelected) { error ->
+                                archivingSelection = false
+                                if (error == null) leaveSelection() else archiveError = error
+                            }
+                        }
+                    },
+                ) {
+                    Text(when {
+                        archivingSelection -> "正在保存"
+                        visibleSelected.isEmpty() -> "归档所选"
+                        else -> "归档 ${visibleSelected.size} 条"
+                    })
+                }
+            }
+            archiveError?.let {
+                Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = colors.error,
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
         LazyColumn(
             Modifier.weight(1f, fill = false).settingsTouchScroll(listState),
@@ -1849,12 +2017,20 @@ private fun ConversationList(
                 Text("没有匹配的对话", Modifier.padding(12.dp), color = colors.onSurfaceVariant)
             }
             items(matching, key = { it.first.id }) { (chat, excerpt) ->
-                val selected = chat == active
+                val selected = if (selecting) chat in selectedChats else chat == active
+                val allowSelection = !archivingSelection && (chat.canArchive || selected)
+                val shape = RoundedCornerShape(if (selected) 24.dp else 14.dp)
+                val interaction = if (selecting) {
+                    Modifier.toggleable(selected, enabled = allowSelection, role = Role.Checkbox) { checked ->
+                        selectedChats = if (checked) selectedChats + chat else selectedChats - chat
+                        archiveError = null
+                    }
+                } else {
+                    Modifier.selectable(selected, role = Role.Button, onClick = { select(chat) })
+                }
                 Surface(
-                    selected = selected,
-                    onClick = { select(chat) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(if (selected) 24.dp else 14.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).then(interaction),
+                    shape = shape,
                     color = if (selected) colors.primaryContainer else Color.Transparent,
                     contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
                 ) {
@@ -1863,12 +2039,18 @@ private fun ConversationList(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        StudioGlyph(if (chat.pinned) StudioIcon.PIN else StudioIcon.CHAT,
-                            if (chat.pinned) "置顶" else null, Modifier.size(16.dp))
+                        if (selecting) {
+                            Checkbox(checked = selected, enabled = allowSelection, onCheckedChange = null)
+                        } else {
+                            StudioGlyph(if (chat.pinned) StudioIcon.PIN else StudioIcon.CHAT,
+                                if (chat.pinned) "置顶" else null, Modifier.size(16.dp))
+                        }
                         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                             Text(chat.title, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                             val supporting = when {
+                                selecting && chat.pinned -> "已置顶"
+                                selecting && chat.request != null -> "正在回复…"
                                 excerpt.isNotEmpty() -> excerpt
                                 chat.request != null -> "正在回复…"
                                 chat.draft.isNotBlank() -> "草稿 · ${chat.draft.trimStart()}"
