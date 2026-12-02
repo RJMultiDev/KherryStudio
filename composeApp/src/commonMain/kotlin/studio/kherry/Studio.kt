@@ -2,6 +2,8 @@ package studio.kherry
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -19,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -26,6 +30,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
@@ -71,6 +77,13 @@ internal class Conversation(saved: SavedConversation) {
     var error by mutableStateOf<String?>(null)
     val readingPosition by lazy { ChatReadingPosition() }
     private var completedReplyBeingReplaced by mutableStateOf<Message?>(null)
+
+    fun insertQuickPhrase(original: TextFieldValue, phrase: String): Boolean {
+        if (original.text != draft || original.composition != null || draftField.composition != null || phrase.isBlank()) return false
+        val start = original.selection.min
+        draftField = TextFieldValue(draft.replaceRange(start, original.selection.max, phrase), TextRange(start + phrase.length))
+        return true
+    }
 
     fun handleComposerEnter(shortcut: SendShortcut, ctrl: Boolean, meta: Boolean, shift: Boolean, alt: Boolean, send: () -> Unit): Boolean {
         if (draftField.composition != null || request != null) return false
@@ -272,7 +285,9 @@ private fun ChatStudio(
     var providerEditor by remember { mutableStateOf<ProviderProfile?>(null) }
     var libraryEditor by remember { mutableStateOf<LibraryItem?>(null) }
 
-    fun openSettings(section: SettingsSection? = null) {
+    var initialLibraryKind by remember { mutableStateOf(LibraryKind.NOTE) }
+    fun openSettings(section: SettingsSection? = null, libraryKind: LibraryKind = LibraryKind.NOTE) {
+        initialLibraryKind = libraryKind
         providerEditor = null
         libraryEditor = null
         settingsSection = section
@@ -742,6 +757,30 @@ private fun ChatStudio(
                         }
                         val requesting = active.request != null
                         val draftImage = active.draftImage
+                        val composerFocus = remember { FocusRequester() }
+                        var selectionBeforeBlur by remember(active) { mutableStateOf<TextFieldValue?>(null) }
+                        var phraseTarget by remember(active) { mutableStateOf<TextFieldValue?>(null) }
+                        var returnFocus by remember(active) { mutableStateOf(false) }
+                        LaunchedEffect(returnFocus) {
+                            if (returnFocus) {
+                                composerFocus.requestFocus()
+                                returnFocus = false
+                            }
+                        }
+                        phraseTarget?.let { target ->
+                            val chat = active
+                            QuickPhrasePicker(library, close = { phraseTarget = null; returnFocus = true },
+                                insert = { phrase ->
+                                    phraseTarget = null
+                                    if (chat.insertQuickPhrase(target, phrase.body)) returnFocus = true
+                                    else workspaceError = "草稿已更改，请重新选择插入位置。"
+                                },
+                                manage = { create ->
+                                    phraseTarget = null
+                                    openSettings(SettingsSection.LIBRARY, LibraryKind.PROMPT)
+                                    if (create) libraryEditor = LibraryItem(Uuid.random().toString(), LibraryKind.PROMPT, "", "")
+                                })
+                        }
                         var composerFocused by remember { mutableStateOf(false) }
                         Box(Modifier.fillMaxWidth().padding(horizontal = if (wide) 24.dp else 10.dp)
                             .padding(bottom = if (centerComposer) 0.dp else if (wide) 20.dp else 8.dp),
@@ -766,8 +805,14 @@ private fun ChatStudio(
                                         TextField(
                                             value = active.draftField,
                                             onValueChange = { active.draftField = it },
-                                            modifier = Modifier.weight(1f).onFocusChanged { composerFocused = it.hasFocus }
+                                            modifier = Modifier.weight(1f).focusRequester(composerFocus).onFocusChanged {
+                                                composerFocused = it.hasFocus
+                                                if (it.hasFocus) selectionBeforeBlur = null
+                                            }
                                                 .onPreviewKeyEvent { event ->
+                                                    if (event.type == KeyEventType.KeyDown && event.key == Key.Tab) {
+                                                        selectionBeforeBlur = active.draftField
+                                                    }
                                                     event.type == KeyEventType.KeyDown &&
                                                         (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
                                                         active.handleComposerEnter(preferences.sendShortcut, event.isCtrlPressed,
@@ -822,6 +867,18 @@ private fun ChatStudio(
                                         }
                                     }
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        AssistChip(enabled = active.draftField.composition == null,
+                                            modifier = Modifier.pointerInput(active) {
+                                                awaitEachGesture {
+                                                    // The chip takes focus on press, which can collapse the editor selection.
+                                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                                    if (composerFocused) selectionBeforeBlur = active.draftField
+                                                }
+                                            },
+                                            onClick = {
+                                                phraseTarget = selectionBeforeBlur?.takeIf { it.text == active.draft } ?: active.draftField
+                                                selectionBeforeBlur = null
+                                            }, label = { Text("快捷短语") })
                                         if (draftImage == null) {
                                             AssistChip(enabled = !requesting, onClick = {
                                                 val chat = active
@@ -1057,6 +1114,7 @@ private fun ChatStudio(
                                     }
                                 },
                                 onInsert = ::insertFromSettings,
+                                initialSection = initialLibraryKind,
                                 editing = libraryEditor,
                                 edit = { libraryEditor = it },
                                 reportDocumentDirty = { editorDirty = it },

@@ -32,6 +32,41 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
+@Composable
+internal fun QuickPhrasePicker(library: List<LibraryItem>, close: () -> Unit, insert: (LibraryItem) -> Unit, manage: (Boolean) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val phrases = library.filter { it.kind == LibraryKind.PROMPT && it.body.isNotBlank() }.sortedBy { it.title }
+    val term = query.trim()
+    val matches = phrases.filter { it.title.contains(term, true) || it.body.contains(term, true) }
+    val list = rememberLazyListState()
+    AlertDialog(onDismissRequest = close, title = { Text("快捷短语") },
+        text = {
+            if (phrases.isEmpty()) Text("保存常用提示词后，即可在光标处插入。")
+            else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(query, { query = it; list.requestScrollToItem(0) },
+                    Modifier.fillMaxWidth().focusRequester(focus), singleLine = true, label = { Text("搜索标题或正文") },
+                    trailingIcon = if (query.isEmpty()) null else {
+                        { IconButton(onClick = { query = ""; list.requestScrollToItem(0) }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索") } }
+                    })
+                if (matches.isEmpty()) Text("没有匹配的快捷短语", style = MaterialTheme.typography.bodyMedium)
+                LazyColumn(Modifier.heightIn(max = 300.dp).settingsTouchScroll(list), state = list) {
+                    items(matches, key = { it.id }) { phrase ->
+                        DropdownMenuItem(text = {
+                            Column {
+                                Text(phrase.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                                Text(phrase.body, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }, onClick = { insert(phrase) })
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { manage(phrases.isEmpty()) }) { Text(if (phrases.isEmpty()) "新建提示词" else "管理提示词") } },
+        dismissButton = { TextButton(onClick = close) { Text("关闭") } })
+}
+
 internal data class ChatSearchHit(val index: Int, val excerpt: String)
 
 internal fun findChatMessages(messages: List<Message>, query: String, streaming: Boolean): List<ChatSearchHit> {

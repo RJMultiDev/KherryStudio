@@ -21,6 +21,22 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun quickPhraseReplacesSelectedTextWithoutSendingOrDroppingTheAttachment() {
+        val image = ChatImage("a.png", "image/png", "")
+        val chat = Conversation(SavedConversation(1, draft = "abcde", draftImage = image))
+        chat.request = kotlinx.coroutines.Job()
+        val target = chat.draftField.copy(selection = androidx.compose.ui.text.TextRange(4, 1))
+        assertTrue(chat.insertQuickPhrase(target, "\n{{name}}\n"))
+        assertEquals("a\n{{name}}\ne", chat.snapshot().draft)
+        assertEquals(chat.draft.length - 1, chat.draftField.selection.start)
+        assertEquals(image, chat.draftImage)
+        assertTrue(chat.messages.isEmpty())
+        assertTrue(!chat.insertQuickPhrase(target, "stale"))
+        chat.draftField = chat.draftField.copy(composition = androidx.compose.ui.text.TextRange(1, 2))
+        assertTrue(!chat.insertQuickPhrase(chat.draftField, "composing"))
+    }
+
+    @Test
     fun physicalEnterRespectsShortcutImeAndSelectedMultilineText() {
         val chat = Conversation(SavedConversation(1, draft = "第一行"))
         var sends = 0

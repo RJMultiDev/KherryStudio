@@ -39,11 +39,12 @@ internal fun WorkspaceLibrary(
     save: (LibraryItem) -> Unit,
     remove: (LibraryItem) -> Unit,
     onInsert: (String) -> Unit,
+    initialSection: LibraryKind,
     editing: LibraryItem?,
     edit: (LibraryItem?) -> Unit,
     reportDocumentDirty: (Boolean) -> Unit = {},
 ) {
-    var section by remember { mutableStateOf(LibraryKind.NOTE) }
+    var section by remember(initialSection) { mutableStateOf(initialSection) }
     var query by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<LibraryItem?>(null) }
     var status by remember { mutableStateOf<WorkspaceFeedback?>(null) }
