@@ -136,6 +136,8 @@ internal fun EditTextDialog(
     initial: String,
     lines: Int = 1,
     close: () -> Unit,
+    hint: String? = null,
+    saveLabel: String = "保存",
     save: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(initial) }
@@ -144,9 +146,10 @@ internal fun EditTextDialog(
         title = { Text(title) },
         text = {
             OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth(),
+                supportingText = hint?.let { { Text(it) } },
                 singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else lines + 3)
         },
-        confirmButton = { TextButton(onClick = { save(if (lines == 1) text.trim() else text) }, enabled = text.isNotBlank()) { Text("保存") } },
+        confirmButton = { TextButton(onClick = { save(if (lines == 1) text.trim() else text) }, enabled = text.isNotBlank()) { Text(saveLabel) } },
         dismissButton = { TextButton(onClick = close) { Text("取消") } },
     )
 }

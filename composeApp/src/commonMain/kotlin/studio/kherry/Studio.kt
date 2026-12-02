@@ -168,10 +168,13 @@ internal class Conversation(saved: SavedConversation) {
             else -> false
         }
 
-    fun editReply(index: Int, expected: Message, text: String): Boolean {
-        if (request != null || messages.getOrNull(index) !== expected || expected.role != "assistant" ||
-            expected.incomplete || expected.content.isBlank() || text.isBlank()) return false
-        if (text != expected.content) messages[index] = expected.copy(content = text, edited = true)
+    fun editMessage(index: Int, expected: Message, text: String): Boolean {
+        if (request != null || messages.getOrNull(index) !== expected || expected.incomplete || text.isBlank()) return false
+        if (expected.role != "user" && (expected.role != "assistant" || expected.content.isBlank())) return false
+        if (text != expected.content) {
+            if (expected.role == "user") restoreInputDraft()
+            messages[index] = expected.copy(content = text, edited = true)
+        }
         return true
     }
 
@@ -361,7 +364,7 @@ private fun ChatStudio(
     var workspaceMenu by remember { mutableStateOf(false) }
     var messageToolSource by remember { mutableStateOf<Pair<WorkspacePanel, String>?>(null) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
-    var messageEditor by remember(active) { mutableStateOf<Pair<Int, Message>?>(null) }
+    var messageEditor by remember(active) { mutableStateOf<MessageEdit?>(null) }
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active) { mutableStateOf(false) }
     var copyConversationJob by remember { mutableStateOf<Job?>(null) }
@@ -869,7 +872,7 @@ private fun ChatStudio(
                             } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                 MessageList(
                                     active,
-                                    edit = { index, message -> messageEditor = index to message },
+                                    edit = { messageEditor = it },
                                     branch = { index ->
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
@@ -1098,15 +1101,21 @@ private fun ChatStudio(
                         close = { showConversations = false },
                     )
                 }
-                messageEditor?.let { (index, message) ->
-                    val isReply = message.role == "assistant"
-                    EditTextDialog(if (isReply) "编辑回复正文" else "编辑消息并另建分支",
-                        message.content, 4, { messageEditor = null }) { text ->
+                messageEditor?.let { (index, message, branchDraft) ->
+                    val title = when {
+                        branchDraft -> "编辑消息并另建分支"
+                        message.role == "user" -> "编辑提问原文"
+                        else -> "编辑回复正文"
+                    }
+                    val hint = if (!branchDraft && message.role == "user" && index < active.messages.lastIndex)
+                        "已有回复会保留，后续请求将使用修改后的提问。" else null
+                    EditTextDialog(title, message.content, 4, close = { messageEditor = null }, hint = hint,
+                        saveLabel = if (branchDraft) "创建分支草稿" else "保存") { text ->
                         messageEditor = null
-                        if (isReply) {
-                            if (!active.editReply(index, message, text)) workspaceError = "回复已变化，请重新打开编辑器。"
-                        } else if (active.request == null && active.messages.getOrNull(index) === message) {
+                        if (branchDraft && active.request == null && active.messages.getOrNull(index) === message) {
                             openConversation("${active.title} · 分支", active.messages.take(index), text, active.presetId, message.image)
+                        } else if (branchDraft || !active.editMessage(index, message, text)) {
+                            workspaceError = "消息已变化，请重新打开编辑器。"
                         }
                     }
                 }
@@ -1660,10 +1669,12 @@ private fun ConversationList(
     }
 }
 
+private data class MessageEdit(val index: Int, val message: Message, val branchDraft: Boolean = false)
+
 @Composable
 private fun MessageList(
     chat: Conversation,
-    edit: ((Int, Message) -> Unit)?,
+    edit: ((MessageEdit) -> Unit)?,
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
     renderUserMarkdown: Boolean,
@@ -1784,13 +1795,13 @@ private fun MessageList(
                     ) {
                         if (foundMessage == index) StudioGlyph(StudioIcon.SEARCH, "查找命中", Modifier.size(18.dp))
                         Text(if (sent) "你" else "助手", style = MaterialTheme.typography.titleSmall)
-                        if (!sent) {
+                        if (!sent || message.edited) {
                             val status = when {
                                 !message.incomplete -> null
                                 chat.request != null && index == chat.messages.lastIndex -> "正在生成"
                                 else -> "未完成"
                             }
-                            val source = listOfNotNull(status, "已编辑".takeIf { message.edited }, message.modelLabel).joinToString(" · ")
+                            val source = listOfNotNull(status, "已编辑".takeIf { message.edited }, message.modelLabel.takeUnless { sent }).joinToString(" · ")
                             if (source.isNotBlank()) {
                                 Text(
                                     source, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
@@ -1848,9 +1859,15 @@ private fun MessageList(
                                     })
                                 }
                                 if (edit != null && (sent || (message.role == "assistant" && !message.incomplete && message.content.isNotBlank()))) {
-                                    DropdownMenuItem(text = { Text(if (sent) "编辑" else "编辑回复正文") }, enabled = chat.request == null, onClick = {
+                                    DropdownMenuItem(text = { Text(if (sent) "编辑提问原文" else "编辑回复正文") }, enabled = chat.request == null, onClick = {
                                         actions = false
-                                        edit(index, message)
+                                        edit(MessageEdit(index, message))
+                                    })
+                                }
+                                if (edit != null && sent) {
+                                    DropdownMenuItem(text = { Text("编辑并另建分支") }, enabled = chat.request == null, onClick = {
+                                        actions = false
+                                        edit(MessageEdit(index, message, branchDraft = true))
                                     })
                                 }
                                 if (branch != null) {

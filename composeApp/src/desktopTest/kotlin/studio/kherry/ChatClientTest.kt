@@ -21,13 +21,32 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun editingPastQuestionRestoresDraftAndPreservesFollowingAnswer() {
+        val attachment = ChatImage("a.png", "image/png", "")
+        val ask = Message("user", "before", image = attachment)
+        val reply = Message("assistant", "original answer")
+        val recent = Message("user", "recent")
+        val chat = Conversation(SavedConversation(1, draft = "draft", draftImage = attachment, messages = listOf(ask, reply, recent)))
+        assertTrue(chat.navigateInputHistory(true))
+        assertTrue(chat.editMessage(0, ask, "  revised\n"))
+        val expected = ask.copy(content = "  revised\n", edited = true)
+        assertEquals(listOf(expected, reply, recent), chat.snapshot().messages)
+        assertEquals(expected.content, requestHistory(chat.messages, "", "", null).first().content)
+        assertEquals("draft", chat.draft)
+        assertEquals(attachment, chat.draftImage)
+        assertTrue(chat.editMessage(2, recent, "newest"))
+        assertTrue(chat.navigateInputHistory(true))
+        assertEquals("newest", chat.draft)
+    }
+
+    @Test
     fun editedReplyKeepsItsMetadataAndBecomesRequestContext() {
         val reply = Message("assistant", "before", modelLabel = "fixture", image = ChatImage("a.png", "image/png", ""))
         val chat = Conversation(SavedConversation(1, draft = "draft", messages = listOf(Message("user", "hello"), reply)))
         val revised = "  **after**\n"
-        assertTrue(!chat.editReply(1, reply.copy(), revised))
-        assertTrue(chat.editReply(1, reply, revised))
-        assertTrue(!chat.editReply(1, reply, "stale"))
+        assertTrue(!chat.editMessage(1, reply.copy(), revised))
+        assertTrue(chat.editMessage(1, reply, revised))
+        assertTrue(!chat.editMessage(1, reply, "stale"))
         val expected = reply.copy(content = revised, edited = true)
         assertEquals(expected, requestHistory(chat.messages, "", "", null).last())
         assertEquals("draft", chat.snapshot().draft)
