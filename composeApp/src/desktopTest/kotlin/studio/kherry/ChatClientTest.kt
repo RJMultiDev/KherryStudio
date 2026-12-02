@@ -21,6 +21,22 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun singleDeletionKeepsNeighborsAndRejectsStaleConfirmation() {
+        val ask = Message("user", "repeat")
+        val again = ask.copy()
+        val reply = Message("assistant", "answer")
+        val chat = Conversation(SavedConversation(1, draft = "draft", messages = listOf(ask, again, reply)))
+        assertTrue(!chat.deleteMessage(0, again))
+        assertTrue(chat.deleteMessage(0, ask))
+        assertTrue(!chat.deleteMessage(0, ask))
+        assertTrue(chat.canRetryLast)
+        assertTrue(chat.deleteMessage(0, again))
+        assertEquals(listOf(reply), chat.snapshot().messages)
+        assertEquals("draft", chat.snapshot().draft)
+        assertTrue(!chat.canRetryLast)
+    }
+
+    @Test
     fun inputHistoryKeepsDraftAndImageUntilEditedOrSent() {
         val image = ChatImage("fixture.png", "image/png", "")
         val entries = listOf(Message("user", "first"), Message("user", "second"), Message("assistant", "reply"),

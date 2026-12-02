@@ -161,6 +161,22 @@ internal class Conversation(saved: SavedConversation) {
         return Message("user", draft.ifBlank { "请分析这张图片。" }, image = draftImage)
     }
 
+    val canRetryLast: Boolean
+        get() = when (messages.lastOrNull()?.role) {
+            "user" -> true
+            "assistant" -> messages.getOrNull(messages.lastIndex - 1)?.role == "user"
+            else -> false
+        }
+
+    fun deleteMessage(index: Int, expected: Message): Boolean {
+        if (request != null || messages.getOrNull(index) !== expected ||
+            (expected.role != "user" && expected.role != "assistant")) return false
+        if (expected.role == "user") restoreInputDraft()
+        messages.removeAt(index)
+        if (index == messages.size) error = null
+        return true
+    }
+
     fun toggleContextBreak() {
         if (messages.isEmpty() || request != null) return
         if (messages.last() == contextBreak) messages.removeAt(messages.lastIndex)
@@ -551,10 +567,7 @@ private fun ChatStudio(
 
     fun retry() {
         val chat = active
-        if (chat.request != null) return
-        val replaceLast = chat.messages.lastOrNull()?.role == "assistant"
-        val lastQuestionIndex = chat.messages.lastIndex - if (replaceLast) 1 else 0
-        if (chat.messages.getOrNull(lastQuestionIndex)?.role == "user") requestReply(chat, replaceLast)
+        if (chat.request == null && chat.canRetryLast) requestReply(chat, chat.messages.last().role == "assistant")
     }
 
     fun pickModel(id: Int, model: String) {
@@ -865,6 +878,12 @@ private fun ChatStudio(
                                     },
                                     foundMessage = foundMessage,
                                     retry = ::retry,
+                                    delete = { index, expected ->
+                                        if (active.deleteMessage(index, expected)) {
+                                            findOpen = false
+                                            foundMessage = null
+                                        }
+                                    },
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
                                     compact = preferences.compact,
                                     renderUserMarkdown = preferences.renderUserMarkdown,
@@ -1642,6 +1661,7 @@ private fun MessageList(
     createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
     foundMessage: Int? = null,
     retry: (() -> Unit)? = null,
+    delete: ((Int, Message) -> Unit)? = null,
     position: ChatReadingPosition = remember(chat) { ChatReadingPosition() },
 ) {
     if (chat.messages.isEmpty()) {
@@ -1649,6 +1669,26 @@ private fun MessageList(
             Text("暂无消息", style = MaterialTheme.typography.titleLarge)
         }
         return
+    }
+    var pendingDelete by remember(chat) { mutableStateOf<Pair<Int, Message>?>(null) }
+    pendingDelete?.let { (index, message) ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除这条消息？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(message.content.ifBlank { message.image?.name.orEmpty() }, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text("仅移除所选消息。后续请求将使用剩余的对话内容。")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = chat.request == null, onClick = {
+                    pendingDelete = null
+                    delete?.invoke(index, message)
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } },
+        )
     }
     val exportScope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
@@ -1808,6 +1848,13 @@ private fun MessageList(
                                         branch(index)
                                     })
                                 }
+                                if (delete != null) {
+                                    DropdownMenuItem(text = { Text("删除此消息") }, enabled = chat.request == null,
+                                        colors = MenuDefaults.itemColors(textColor = colors.error), onClick = {
+                                            actions = false
+                                            pendingDelete = index to message
+                                        })
+                                }
                             }
                         }
                     }
@@ -1831,7 +1878,7 @@ private fun MessageList(
                             }
                         }
                     }
-                    if (retry != null && chat.request == null && index == chat.messages.lastIndex) {
+                    if (retry != null && chat.request == null && index == chat.messages.lastIndex && chat.canRetryLast) {
                         TextButton(
                             onClick = retry,
                             contentPadding = PaddingValues(horizontal = if (sent) 12.dp else 0.dp),
