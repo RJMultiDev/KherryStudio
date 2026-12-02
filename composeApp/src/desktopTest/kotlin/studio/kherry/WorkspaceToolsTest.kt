@@ -28,6 +28,34 @@ import kotlin.test.assertTrue
 
 class WorkspaceToolsTest {
     @Test
+    fun messageOutlineKeepsDuplicateHeadingAnchorsAcrossMathAndSkipsCode() {
+        val math = "$" + "$"
+        val text = """
+            ## **重复** 标题
+
+            ```text
+            # 围栏里的普通文字
+            ```
+
+            $math
+            # 公式里的普通文字
+            $math
+
+            重复 标题
+            ---------
+
+            ###### [下一步](https://example.com)
+        """.trimIndent()
+        val outline = markdownOutline(text)
+        assertEquals(listOf("重复 标题", "重复 标题", "下一步"), outline.map { it.label })
+        assertEquals(listOf(2, 2, 6), outline.map { it.level })
+        assertEquals(MarkdownHeadingAnchor(0, 0), outline[0].anchor)
+        assertEquals(2, outline[1].anchor.part)
+        assertEquals(2, outline[2].anchor.part)
+        assertTrue(outline[2].anchor.offset > outline[1].anchor.offset)
+    }
+
+    @Test
     fun codeFileExtensionsUseKnownAliasesAndNeverUseAnUnknownTagAsAPath() {
         assertEquals("kt", codeFileExtension("  Kotlin title=example"))
         assertEquals("js", codeFileExtension("JS"))

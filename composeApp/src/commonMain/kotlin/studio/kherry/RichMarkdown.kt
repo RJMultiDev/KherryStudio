@@ -82,7 +82,7 @@ internal val LocalCollapseLongCode = compositionLocalOf { false }
 private val collapsedCodeHeight = 350.dp
 
 @Composable
-internal fun RichMarkdown(text: String) {
+internal fun RichMarkdown(text: String, headingJump: MarkdownHeadingJump? = null) {
     val uriHandler = LocalUriHandler.current
     val webLinks = remember(uriHandler) {
         object : UriHandler {
@@ -128,12 +128,16 @@ internal fun RichMarkdown(text: String) {
     val blocks = remember(text) { splitDisplayMath(text) }
     CompositionLocalProvider(LocalUriHandler provides webLinks) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            blocks.forEach { block ->
+            blocks.forEachIndexed { index, block ->
                 if (block.formula) {
                     DisplayMath(block.text)
                 } else {
                     val state = rememberMarkdownState(block.text, retainState = true)
-                    Markdown(state, typography = typography, components = components)
+                    val jump = headingJump?.takeIf { it.anchor.part == index }
+                    val blockComponents = remember(jump, block.text) {
+                        if (jump == null) components else components.withHeadingJump(block.text, jump)
+                    }
+                    Markdown(state, typography = typography, components = blockComponents)
                 }
             }
         }

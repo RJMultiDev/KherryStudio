@@ -25,6 +25,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -1746,6 +1749,33 @@ private fun MessageList(
             confirmButton = { TextButton(onClick = { exportError = null }) { Text("关闭") } })
     }
     val state = position.list
+    var outlineMessage by remember(chat) { mutableStateOf<Message?>(null) }
+    var outlineJump by remember(chat) { mutableStateOf<Pair<Message, MarkdownHeadingJump>?>(null) }
+    var messageViewport by remember(position) { mutableStateOf<LayoutCoordinates?>(null) }
+    val headingTopMargin = with(LocalDensity.current) { 16.dp.toPx() }
+    outlineMessage?.let { message ->
+        MessageOutlineDialog(message.content, close = { outlineMessage = null }) navigate@{ anchor ->
+            outlineMessage = null
+            val index = chat.messages.indexOfFirst { it === message }
+            if (index < 0 || message.incomplete) return@navigate
+            position.following = false
+            if (state.layoutInfo.visibleItemsInfo.none { it.index == index }) state.requestScrollToItem(index)
+            outlineJump = message to MarkdownHeadingJump(anchor) { request, heading ->
+                try {
+                    val viewport = messageViewport
+                    if (outlineJump?.second === request && viewport?.isAttached == true &&
+                        heading.isAttached && chat.messages.getOrNull(index) === message) {
+                        val offset = viewport.localPositionOf(heading, Offset.Zero).y
+                        if (offset.isFinite()) state.scrollBy(offset - headingTopMargin)
+                        delay(1600)
+                    }
+                } finally {
+                    if (outlineJump?.second === request) outlineJump = null
+                }
+            }
+        }
+    }
+
     val waiting = chat.request != null && chat.messages.lastOrNull()?.incomplete == false
     val setDragging = remember(position) {
         { dragging: Boolean -> position.following = !dragging && !state.canScrollForward }
@@ -1796,7 +1826,8 @@ private fun MessageList(
     }
     Box(modifier) {
         LazyColumn(
-            Modifier.fillMaxSize().nestedScroll(scrollObserver).settingsTouchScroll(state, setDragging),
+            Modifier.fillMaxSize().nestedScroll(scrollObserver).settingsTouchScroll(state, setDragging)
+                .onGloballyPositioned { messageViewport = it },
             state = state,
             contentPadding = PaddingValues(if (compact) 12.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
@@ -1863,6 +1894,12 @@ private fun MessageList(
                                             }
                                         }
                                     })
+                                if (message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
+                                    DropdownMenuItem(text = { Text("消息大纲") }, onClick = {
+                                        actions = false
+                                        outlineMessage = message
+                                    })
+                                }
                                 if (openMessageTool != null && message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
                                     DropdownMenuItem(text = { Text("在翻译工具中打开正文") }, onClick = {
                                         actions = false
@@ -1928,7 +1965,12 @@ private fun MessageList(
                             }
                             ChatFontScale(chatFontSize) {
                                 SelectionContainer {
-                                    if (sent && !renderUserMarkdown) Text(message.content) else RichMarkdown(message.content)
+                                    if (sent && !renderUserMarkdown) {
+                                        Text(message.content)
+                                    } else {
+                                        val jump = outlineJump?.takeIf { it.first === message }?.second
+                                        RichMarkdown(message.content, jump)
+                                    }
                                 }
                             }
                         }
