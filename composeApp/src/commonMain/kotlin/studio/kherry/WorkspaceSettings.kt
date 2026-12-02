@@ -3,9 +3,8 @@ package studio.kherry
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +22,7 @@ import androidx.compose.ui.window.DialogProperties
 internal enum class SettingsSection(val title: String, val icon: StudioIcon) {
     APPEARANCE("聊天与外观", StudioIcon.SETTINGS),
     PROVIDERS("模型供应商", StudioIcon.MODELS),
+    MODEL_REQUEST("模型请求", StudioIcon.REQUESTS),
     LIBRARY("资料库", StudioIcon.LIBRARY),
     TOOLS("工作区工具", StudioIcon.TOOLS),
 }
@@ -111,11 +111,17 @@ internal fun WorkspaceSettingsDialog(
             ) {
                 if (compact) {
                     Column(Modifier.fillMaxWidth().then(if (indexOnly) Modifier.wrapContentHeight() else Modifier.fillMaxHeight())) {
-                        SettingsHeader(page, detailTitle, back, close, Modifier.padding(start = 12.dp, end = 8.dp))
-                        HorizontalDivider(color = colors.outlineVariant)
+                        SettingsHeader(
+                            page, detailTitle, back, close,
+                            Modifier.padding(start = if (indexOnly) 24.dp else 12.dp, end = 8.dp),
+                        )
                         if (page == null) {
-                            SettingsIndex(select, Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 20.dp))
+                            SettingsIndex(
+                                select,
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+                            )
                         } else {
+                            HorizontalDivider(color = colors.outlineVariant)
                             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                                 body(page)
                             }
@@ -139,7 +145,7 @@ internal fun WorkspaceSettingsDialog(
                         }
                         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 24.dp, vertical = 16.dp)) {
                             SettingsHeader(selected, detailTitle, back = leaveDetail, close = close)
-                            val contentWidth = if (selected == SettingsSection.APPEARANCE) {
+                            val contentWidth = if (selected == SettingsSection.APPEARANCE || selected == SettingsSection.MODEL_REQUEST) {
                                 Modifier.widthIn(max = 570.dp).fillMaxWidth()
                             } else Modifier.fillMaxWidth()
                             HorizontalDivider(contentWidth.padding(top = 8.dp, bottom = 16.dp), color = colors.outlineVariant)
@@ -203,7 +209,7 @@ private fun SettingsSections(
         unselectedTextColor = colors.onSurface,
     )
     Column(
-        modifier.selectableGroup().verticalScroll(rememberScrollState()),
+        modifier.selectableGroup().settingsVerticalScroll(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         SettingsSection.entries.forEach { option ->
@@ -220,15 +226,35 @@ private fun SettingsSections(
 
 @Composable
 private fun SettingsIndex(select: (SettingsSection) -> Unit, modifier: Modifier) {
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier.settingsVerticalScroll(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         SettingsSection.entries.forEachIndexed { index, option ->
-            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-            ListItem(
-                headlineContent = { Text(option.title) },
-                leadingContent = { StudioGlyph(option.icon, modifier = Modifier.size(20.dp)) },
-                trailingContent = { StudioGlyph(StudioIcon.NEXT, modifier = Modifier.size(16.dp)) },
-                modifier = Modifier.clickable(role = Role.Button) { select(option) },
-            )
+            val top = if (index == 0) 20.dp else 6.dp
+            val bottom = if (index == SettingsSection.entries.lastIndex) 20.dp else 6.dp
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
+                color = colors.surfaceContainer,
+                contentColor = colors.onSurfaceVariant,
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                        .clickable(role = Role.Button) { select(option) }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    StudioGlyph(option.icon, modifier = Modifier.size(20.dp))
+                    Text(
+                        option.title, Modifier.weight(1f),
+                        color = colors.onSurface, style = MaterialTheme.typography.titleMedium,
+                    )
+                    StudioGlyph(StudioIcon.NEXT, modifier = Modifier.size(16.dp))
+                }
+            }
         }
     }
 }

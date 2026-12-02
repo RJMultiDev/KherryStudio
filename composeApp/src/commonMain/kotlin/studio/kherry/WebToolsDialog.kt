@@ -3,6 +3,7 @@ package studio.kherry
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -60,8 +61,10 @@ internal fun WebToolsSettings(
             ) { Text("阅读网址") }
         }
         key(reading) {
+            val list = rememberLazyListState()
             LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
+                Modifier.weight(1f).fillMaxWidth().settingsTouchScroll(list),
+                state = list,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {

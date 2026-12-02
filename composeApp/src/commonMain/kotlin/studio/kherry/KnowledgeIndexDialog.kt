@@ -1,8 +1,6 @@
 package studio.kherry
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -47,7 +45,7 @@ internal fun KnowledgeIndexDialog(
         title = { Text("知识库向量索引") },
         text = {
             Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().settingsVerticalScroll(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (busy || existing != null) {

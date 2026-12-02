@@ -6,7 +6,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -43,6 +42,8 @@ internal fun <T> WorkspaceTabs(
 ) {
     BoxWithConstraints(modifier) {
         val viewportWidth = maxWidth
+        val titleWidth = ((viewportWidth - 8.dp * (tabs.size - 1)) / tabs.size.coerceAtLeast(1) - 72.dp)
+            .coerceIn(140.dp, 232.dp)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -75,7 +76,7 @@ internal fun <T> WorkspaceTabs(
                                 colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current),
                             ) {
                                 Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 140.dp))
+                                    modifier = Modifier.widthIn(max = titleWidth))
                             }
                             IconButton(onClick = { close(tab) }) {
                                 StudioGlyph(StudioIcon.CLOSE, "关闭标签页 ${title(tab)}", Modifier.size(16.dp))
@@ -97,6 +98,7 @@ internal fun <T> CompactConversationTitle(
     pick: (T) -> Unit,
     close: (T) -> Unit,
     modifier: Modifier = Modifier,
+    titleLines: Int = 1,
 ) {
     var expanded by remember(active) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -107,7 +109,8 @@ internal fun <T> CompactConversationTitle(
             colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurface),
         ) {
             Column(Modifier.weight(1f, fill = false)) {
-                Text(title(active), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                Text(title(active), maxLines = titleLines, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium)
                 subtitle?.let {
                     Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -219,7 +222,7 @@ internal fun MiniAppsDialog(
             title = { Text("网页应用") },
             text = {
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().settingsVerticalScroll(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (entries.isEmpty()) Text("暂无网页应用", style = MaterialTheme.typography.titleMedium)
@@ -305,7 +308,7 @@ internal fun QuickChatForm(
     }
     val fields: @Composable () -> Unit = {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().settingsVerticalScroll(enabled = close == null),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
@@ -358,7 +361,7 @@ internal fun QuickChatForm(
                 HorizontalDivider()
             }
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll(enabled = close == null),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -1,9 +1,7 @@
 package studio.kherry
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,7 +22,7 @@ internal fun GatewaySettings(handle: GatewayHandle?, busy: Boolean, error: Strin
     }
     Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().fillMaxHeight()) {
         Column(
-            Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+            Modifier.weight(1f, fill = false).fillMaxWidth().settingsVerticalScroll(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(

@@ -22,7 +22,7 @@ Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，�
 
 - 点击聊天顶栏的模型按钮，可按供应商名称或模型 ID 搜索并切换。「设置 → 模型供应商」可搜索预设、添加兼容 API 并获取模型列表。
 - Windows 和 Linux 安装官方 Codex CLI 并将其加入 PATH 后，在「添加供应商 → OpenAI Codex」里使用 ChatGPT 登录。系统浏览器完成授权，Codex CLI 管理独立的本地登录会话。
-- 「设置 → 聊天与外观 → 模型请求」可选择原生 Ktor 请求，Windows 和 Linux 也可选择外部 Node.js 进程。Node.js 模式需要 PATH 中的 Node.js 22 或更新版本。Codex OAuth 请求由 Codex CLI 处理。
+- 打开「设置 → 模型请求」即可切换原生 Ktor 请求或外部 Node.js 请求。Node.js 模式支持 Windows 和 Linux，需要 PATH 中的 Node.js 22 或更新版本，可在同一页检测。Codex OAuth 请求由 Codex CLI 处理。
 - 「设置 → 聊天与外观 → 桌面显示」可覆盖 HiDPI 缩放。设置后对当前应用窗口和独立对话窗口即时生效。
 
 ## 数据与兼容范围

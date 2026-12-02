@@ -3,17 +3,20 @@ package studio.kherry
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,8 +53,10 @@ internal fun ProviderSettings(
             }
         }
         val colors = MaterialTheme.colorScheme
+        val list = rememberLazyListState()
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.weight(1f).settingsTouchScroll(list),
+            state = list,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(profiles, key = { it.id }) { profile ->
@@ -169,7 +174,7 @@ internal fun ProviderEditor(
     val validEndpoint = apiEndpoint(draft.endpoint) != null
     Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll().padding(bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             OutlinedTextField(
@@ -281,7 +286,7 @@ internal fun StudioPreferences(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
         Column(Modifier.widthIn(max = 570.dp).fillMaxSize()) {
             Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 PreferenceGroup("外观") {
@@ -318,8 +323,6 @@ internal fun StudioPreferences(
                     }
                     HorizontalDivider()
                 }
-                ModelRequestPreferences(draft, update)
-                HorizontalDivider()
                 PreferenceGroup("聊天默认值") {
                     Text(
                         "系统提示词将发送给当前供应商，并应用于接下来的生成。",
@@ -335,18 +338,24 @@ internal fun StudioPreferences(
                     )
                 }
             }
-            HorizontalDivider(Modifier.padding(top = 8.dp))
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            ) {
-                if (draft != current) TextButton(onClick = { update(current) }) { Text("撤销修改") }
-                Button(
-                    onClick = { save(draft.copy(systemPrompt = draft.systemPrompt.trim())) },
-                    enabled = draft != current,
-                ) { Text("保存") }
-            }
+            PreferenceActions(
+                changed = draft != current,
+                reset = { update(current) },
+                save = { save(draft.copy(systemPrompt = draft.systemPrompt.trim())) },
+            )
         }
+    }
+}
+
+@Composable
+private fun PreferenceActions(changed: Boolean, reset: () -> Unit, save: () -> Unit) {
+    HorizontalDivider(Modifier.padding(top = 8.dp))
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+    ) {
+        if (changed) TextButton(onClick = reset) { Text("撤销修改") }
+        Button(onClick = save, enabled = changed) { Text("保存") }
     }
 }
 
@@ -409,48 +418,99 @@ private val desktopScaleChoices = listOf(0, 75, 100, 125, 150, 175, 200, 225, 25
 private fun desktopScaleLabel(scale: Int) = if (scale == 0) "跟随系统" else "$scale%"
 
 @Composable
-private fun ModelRequestPreferences(draft: ChatPreferences, update: (ChatPreferences) -> Unit) {
-    val desktop = canDetachWorkspaceWindow
-    val mode = if (desktop) draft.modelRequestMode else ModelRequestMode.NATIVE
+internal fun ModelRequestSettings(
+    current: ModelRequestMode,
+    draft: ModelRequestMode,
+    update: (ModelRequestMode) -> Unit,
+    save: (ModelRequestMode) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    if (!canDetachWorkspaceWindow) {
+        Column(
+            Modifier.fillMaxWidth().settingsVerticalScroll(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(ModelRequestMode.NATIVE.label, style = type.titleMedium)
+            Text("iOS 和 Android 使用原生请求。Node.js 请求适用于 Windows 和 Linux。", style = type.bodyMedium)
+        }
+        return
+    }
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    var checkFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    PreferenceGroup("模型请求") {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModelRequestMode.entries.forEach { choice ->
-                FilterChip(
-                    selected = mode == choice,
-                    enabled = desktop || choice == ModelRequestMode.NATIVE,
-                    onClick = { update(draft.copy(modelRequestMode = choice)) },
-                    label = { Text(choice.label) },
-                )
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("当前生效 · ${current.label}", style = type.bodyMedium, color = colors.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ModelRequestMode.entries.forEach { choice ->
+                    val native = choice == ModelRequestMode.NATIVE
+                    val selected = draft == choice
+                    val top = if (native) 20.dp else 6.dp
+                    val bottom = if (native) 6.dp else 20.dp
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
+                        color = if (selected) colors.primaryContainer else colors.surfaceContainer,
+                        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurface,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                                .selectable(selected, role = Role.RadioButton, onClick = { update(choice) })
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            RadioButton(selected = selected, onClick = null)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(choice.label, style = type.titleMedium)
+                                Text(
+                                    if (native) "使用应用内的 Ktor 客户端连接供应商。"
+                                    else "每次请求启动独立进程。需要 PATH 中的 Node.js 22 或更新版本。",
+                                    style = type.bodyMedium,
+                                    color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
-        }
-        Text(when {
-            mode == ModelRequestMode.NODE_JS -> "每个 API 请求启动 Node.js 进程。请将 Node.js 22 或更新版本加入 PATH。"
-            desktop -> "通过应用内的 Ktor 网络客户端连接供应商。Codex OAuth 由 Codex CLI 处理。"
-            else -> "使用应用内的 Ktor 客户端。Node.js 请求在桌面端可用。"
-        }, style = MaterialTheme.typography.bodySmall)
-        if (mode == ModelRequestMode.NODE_JS) {
             OutlinedButton(
                 enabled = !checking,
                 onClick = {
                     checking = true
+                    status = null
                     scope.launch {
                         try {
-                            status = "检测到 Node.js ${nodeRuntimeVersion()}"
+                            val version = nodeRuntimeVersion()
+                            status = "检测到 Node.js $version"
+                            checkFailed = false
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
                             status = error.message ?: "无法启动 Node.js。"
+                            checkFailed = true
                         } finally {
                             checking = false
                         }
                     }
                 },
             ) { Text(if (checking) "检测中…" else "检测 Node.js") }
-            status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            status?.let {
+                Text(
+                    it,
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (checkFailed) colors.error else colors.onSurfaceVariant,
+                    style = type.bodyMedium,
+                )
+            }
+            Text("Codex OAuth 始终由 Codex CLI 处理。", style = type.bodySmall, color = colors.onSurfaceVariant)
         }
+        PreferenceActions(changed = draft != current, reset = { update(current) }, save = { save(draft) })
     }
 }
 
@@ -468,7 +528,8 @@ private fun ProviderPresetPicker(onClose: () -> Unit, select: (ProviderPreset) -
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
                     label = { Text("搜索供应商") }, singleLine = true)
-                LazyColumn(Modifier.fillMaxWidth().height(296.dp)) {
+                val list = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxWidth().height(296.dp).settingsTouchScroll(list), state = list) {
                     if (presets.isEmpty()) item { Text("没有匹配的供应商", Modifier.padding(12.dp)) }
                     items(presets, key = { it.name }) { preset ->
                         DropdownMenuItem(
@@ -529,7 +590,7 @@ internal fun CodexProviderEditor(profile: ProviderProfile, save: (ProviderProfil
     LaunchedEffect(Unit) { runAction { account = codexAccount() } }
     Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val signedIn = account

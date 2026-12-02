@@ -21,6 +21,7 @@ val javafxPlatform = when {
     else -> "linux"
 }
 val javafxVersion = libs.versions.javafx.get()
+val awtTouchJvmArg = "--add-opens=java.desktop/java.awt.event=ALL-UNNAMED"
 
 
 kotlin {
@@ -103,9 +104,16 @@ room {
     schemaDirectory("$projectDir/schemas")
 }
 
+tasks.named<Test>("desktopTest") {
+    jvmArgs(awtTouchJvmArg)
+}
+
 compose.desktop {
     application {
         mainClass = "studio.kherry.MainKt"
+        if ("windows" in desktopOs) {
+            jvmArgs += awtTouchJvmArg
+        }
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "KherryStudio"

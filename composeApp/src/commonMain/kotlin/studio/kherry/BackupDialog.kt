@@ -2,8 +2,6 @@ package studio.kherry
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -42,7 +40,7 @@ internal fun BackupSettings(snapshot: () -> SavedStudio, restore: suspend (Saved
     }
 
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        Modifier.fillMaxWidth().settingsVerticalScroll(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("本地 JSON", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)

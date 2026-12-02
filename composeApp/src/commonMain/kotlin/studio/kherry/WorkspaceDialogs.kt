@@ -6,9 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -93,7 +91,7 @@ internal fun WorkspaceLibrary(
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyColumn(Modifier.fillMaxSize().settingsTouchScroll(listState), state = listState, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         stickyHeader {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(
@@ -266,7 +264,7 @@ private fun LibraryDocumentEditor(editor: LibraryItem, save: (LibraryItem) -> Un
                 shape = OutlinedTextFieldDefaults.shape,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp)) {
+                Column(Modifier.settingsVerticalScroll().padding(14.dp)) {
                     SelectionContainer { RichMarkdown(draft.body) }
                 }
             }
@@ -367,7 +365,7 @@ internal fun TranslationSettings(
                 }) { Text("保存译文") }
             }
             HorizontalDivider()
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll()) {
                 SelectionContainer { Text(output) }
             }
         } else {

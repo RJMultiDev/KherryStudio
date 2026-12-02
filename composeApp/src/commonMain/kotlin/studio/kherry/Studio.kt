@@ -4,8 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -204,7 +202,9 @@ private fun ChatStudio(
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active) { mutableStateOf(false) }
     var workspaceError by remember { mutableStateOf<String?>(null) }
-    var settingsDraft by remember(preferences) { mutableStateOf(preferences) }
+    val appearance = preferences.copy(modelRequestMode = ModelRequestMode.NATIVE)
+    var settingsDraft by remember(appearance) { mutableStateOf(appearance) }
+    var requestModeDraft by remember(requestMode) { mutableStateOf(requestMode) }
     var settingsOpen by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf<SettingsSection?>(null) }
     var providerEditor by remember { mutableStateOf<ProviderProfile?>(null) }
@@ -492,11 +492,12 @@ private fun ChatStudio(
                                 CompactConversationTitle(
                                     openChats, active, { it.title }, presetItem?.title,
                                     ::selectConversation, { closeTab(it.id) }, Modifier.weight(1f),
+                                    titleLines = if (!wide && presetItem == null) 2 else 1,
                                 )
                             } else {
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        active.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        active.title, maxLines = if (!wide && presetItem == null) 2 else 1,
                                         style = if (wide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                                     )
                                     presetItem?.let {
@@ -819,6 +820,8 @@ private fun ChatStudio(
                             providers.addAll(restored.providers)
                             providerId = restored.providerId
                             preferences = restored.preferences
+                            settingsDraft = restored.preferences.copy(modelRequestMode = ModelRequestMode.NATIVE)
+                            requestModeDraft = restored.preferences.modelRequestMode
                             library.clear()
                             library.addAll(restored.library)
                         }
@@ -858,7 +861,7 @@ private fun ChatStudio(
                             settingsSection = it
                         },
                         close = {
-                            if (settingsDraft == preferences) {
+                            if (settingsDraft == appearance && requestModeDraft == requestMode) {
                                 leaveSettingsDetail?.invoke()
                                 settingsOpen = false
                             } else confirmDiscard = true
@@ -868,12 +871,21 @@ private fun ChatStudio(
                     ) { section ->
                         when (section) {
                             SettingsSection.APPEARANCE -> StudioPreferences(
-                                current = preferences,
+                                current = appearance,
                                 draft = settingsDraft,
                                 update = { settingsDraft = it },
                                 save = {
-                                    preferences = it
+                                    preferences = it.copy(modelRequestMode = preferences.modelRequestMode)
                                     settingsDraft = it
+                                },
+                            )
+                            SettingsSection.MODEL_REQUEST -> ModelRequestSettings(
+                                current = requestMode,
+                                draft = requestModeDraft,
+                                update = { requestModeDraft = it },
+                                save = {
+                                    preferences = preferences.copy(modelRequestMode = it)
+                                    requestModeDraft = it
                                 },
                             )
                             SettingsSection.PROVIDERS -> if (editingProvider != null) {
@@ -991,7 +1003,8 @@ private fun ChatStudio(
                             action = "放弃并关闭",
                             close = { confirmDiscard = false },
                             confirm = {
-                                settingsDraft = preferences
+                                settingsDraft = appearance
+                                requestModeDraft = requestMode
                                 leaveSettingsDetail?.invoke()
                                 settingsOpen = false
                             },
@@ -1129,7 +1142,7 @@ private fun WorkspaceToolSections(open: (WorkspacePanel) -> Unit) {
         val columns = if (maxWidth >= 520.dp) 3 else 2
         val colors = MaterialTheme.colorScheme
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize().settingsVerticalScroll(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             groups.forEach { (title, tools) ->
@@ -1262,8 +1275,9 @@ private fun ConversationList(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        StudioGlyph(StudioIcon.CHAT, modifier = Modifier.size(16.dp))
-                        Text(if (chat.pinned) "置顶 · ${chat.title}" else chat.title, maxLines = 1,
+                        StudioGlyph(if (chat.pinned) StudioIcon.PIN else StudioIcon.CHAT,
+                            if (chat.pinned) "置顶" else null, Modifier.size(16.dp))
+                        Text(chat.title, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
                     }
                 }

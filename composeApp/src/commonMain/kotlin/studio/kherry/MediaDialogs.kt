@@ -2,9 +2,7 @@ package studio.kherry
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -88,7 +86,7 @@ internal fun ImageStudioSettings(
             val promptLines = if (maxHeight >= 360.dp) 3 else 1
             key(editing) {
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().settingsVerticalScroll(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     OutlinedTextField(
@@ -276,7 +274,7 @@ internal fun VoiceStudioSettings(
             val readingHeight = if (maxHeight >= 350.dp) 172.dp else 88.dp
             key(mode) {
                 Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().settingsVerticalScroll(),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (mode) {
@@ -415,7 +413,7 @@ private fun VoiceTranscriptResult(
         }
         Text(sourceName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider()
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f).fillMaxWidth().settingsVerticalScroll()) {
             SelectionContainer { Text(text, style = MaterialTheme.typography.bodyLarge) }
         }
         TextButton(onClick = back) { Text("返回转写设置") }
