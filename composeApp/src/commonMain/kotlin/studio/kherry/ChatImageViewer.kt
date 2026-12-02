@@ -104,11 +104,17 @@ internal fun ChatImageViewer(images: List<ChatImage>, initialIndex: Int, close: 
                             style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                         if (images.size > 1) {
-                            IconButton(enabled = index > 0, onClick = { index-- }) {
+                            IconButton(enabled = index > 0, onClick = {
+                                index--
+                                if (index == 0) focus.requestFocus()
+                            }) {
                                 StudioGlyph(StudioIcon.BACK, "上一张图片")
                             }
                             Text("${index + 1} / ${images.size}", style = MaterialTheme.typography.labelMedium)
-                            IconButton(enabled = index < images.lastIndex, onClick = { index++ }) {
+                            IconButton(enabled = index < images.lastIndex, onClick = {
+                                index++
+                                if (index == images.lastIndex) focus.requestFocus()
+                            }) {
                                 StudioGlyph(StudioIcon.NEXT, "下一张图片")
                             }
                         }
