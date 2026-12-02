@@ -1,6 +1,8 @@
 package studio.kherry
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,7 +15,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -23,6 +28,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -128,6 +135,61 @@ internal fun ConversationFindBar(chat: Conversation, locate: (Int?) -> Unit, clo
             Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
             maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+@Composable
+internal fun QuoteReplyDialog(source: String, close: () -> Unit, insert: (String) -> Unit) {
+    var preview by remember(source) { mutableStateOf(TextFieldValue(source)) }
+    var selectionBeforeBlur by remember(source) { mutableStateOf<TextRange?>(null) }
+    fun selectedExcerpt(): String? {
+        val selection = selectionBeforeBlur ?: preview.selection
+        return source.substring(selection.min, selection.max).takeIf { it.isNotBlank() }
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("引用到草稿") },
+        text = {
+            OutlinedTextField(
+                value = preview,
+                onValueChange = { preview = preview.copy(selection = it.selection) },
+                readOnly = true,
+                modifier = Modifier.fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) selectionBeforeBlur = null }
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown) {
+                            selectionBeforeBlur = preview.selection.takeIf { event.key == Key.Tab }
+                        }
+                        false
+                    }
+                    .pointerInput(source) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            selectionBeforeBlur = null
+                        }
+                    },
+                label = { Text("Markdown 原文") },
+                minLines = 4,
+                maxLines = 8,
+            )
+        },
+        confirmButton = {
+            FlowRow(horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { insert(source) }) { Text("引用全文") }
+                TextButton(
+                    onClick = { selectedExcerpt()?.let(insert) },
+                    enabled = selectedExcerpt() != null,
+                    modifier = Modifier.pointerInput(source) {
+                        awaitEachGesture {
+                            // Read-only text selection can be cleared when the button takes focus.
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            if (selectionBeforeBlur == null) selectionBeforeBlur = preview.selection
+                        }
+                    },
+                ) { Text("引用所选") }
+            }
+        },
+        dismissButton = { TextButton(onClick = close) { Text("取消") } },
+    )
 }
 
 @Composable

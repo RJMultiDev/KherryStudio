@@ -148,6 +148,22 @@ internal class Conversation(saved: SavedConversation) {
         return true
     }
 
+    fun quoteMessage(index: Int, expected: Message, excerpt: String): Boolean {
+        if (messages.getOrNull(index) !== expected || expected.role != "assistant" || expected.incomplete ||
+            excerpt.isBlank() || !expected.content.contains(excerpt) || draftField.composition != null) return false
+        restoreInputDraft()
+        val quoted = excerpt.lineSequence().joinToString("\n") { line ->
+            if (line.isEmpty()) ">" else "> $line"
+        }
+        val separator = when {
+            draft.isEmpty() || draft.endsWith("\n\n") -> ""
+            draft.endsWith('\n') -> "\n"
+            else -> "\n\n"
+        }
+        draft = "$draft$separator$quoted\n\n"
+        return true
+    }
+
     fun handleComposerEnter(shortcut: SendShortcut, ctrl: Boolean, meta: Boolean, shift: Boolean, alt: Boolean, send: () -> Unit): Boolean {
         if (draftField.composition != null || request != null) return false
         if (shortcut == SendShortcut.ENTER && shift && !ctrl && !meta && !alt) {
@@ -378,6 +394,7 @@ private fun ChatStudio(
     var messageToolSource by remember { mutableStateOf<Pair<WorkspacePanel, String>?>(null) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
     var messageEditor by remember(active) { mutableStateOf<MessageEdit?>(null) }
+    var quoteSource by remember(active) { mutableStateOf<Pair<Int, Message>?>(null) }
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active) { mutableStateOf(false) }
     var copyConversationJob by remember { mutableStateOf<Job?>(null) }
@@ -613,7 +630,7 @@ private fun ChatStudio(
                 .onPreviewKeyEvent { event ->
                     val canNavigateTabs = event.type == KeyEventType.KeyDown && dialog == null && !settingsOpen &&
                         !showConversations && !workspaceMenu && !modelMenu && !knowledgeMenu && !questionNavigationOpen && messageEditor == null &&
-                        workspaceError == null && active.draftField.composition == null
+                        workspaceError == null && quoteSource == null && active.draftField.composition == null
                     val selectedByNumber = canNavigateTabs && numberedTabShortcut?.invoke(event) { index ->
                         val id = tabs.getOrNull(index)
                         val target = id?.let { conversations.firstOrNull { chat -> chat.id == it } }
@@ -898,6 +915,10 @@ private fun ChatStudio(
                                 MessageList(
                                     active,
                                     edit = { messageEditor = it },
+                                    quote = { index, message ->
+                                        if (active.draftField.composition == null) quoteSource = index to message
+                                        else workspaceError = "请先确认输入法正在编辑的文字。"
+                                    },
                                     branch = { index ->
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
@@ -951,6 +972,17 @@ private fun ChatStudio(
                             if (returnFocus) {
                                 composerFocus.requestFocus()
                                 returnFocus = false
+                            }
+                        }
+                        quoteSource?.let { (index, message) ->
+                            val chat = active
+                            QuoteReplyDialog(message.content, close = { quoteSource = null }) { excerpt ->
+                                quoteSource = null
+                                if (active === chat && chat.quoteMessage(index, message, excerpt)) {
+                                    returnFocus = true
+                                } else {
+                                    workspaceError = "消息或草稿已变化，请重新选择引用。"
+                                }
                             }
                         }
                         phraseTarget?.let { target ->
@@ -1725,6 +1757,7 @@ private data class MessageEdit(val index: Int, val message: Message, val branchD
 private fun MessageList(
     chat: Conversation,
     edit: ((MessageEdit) -> Unit)?,
+    quote: ((Int, Message) -> Unit)? = null,
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
     renderUserMarkdown: Boolean,
@@ -1958,6 +1991,12 @@ private fun MessageList(
                                         }
                                     })
                                 if (message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
+                                    if (quote != null) {
+                                        DropdownMenuItem(text = { Text("引用到草稿") }, onClick = {
+                                            actions = false
+                                            quote(index, message)
+                                        })
+                                    }
                                     DropdownMenuItem(text = { Text("消息大纲") }, onClick = {
                                         actions = false
                                         outlineMessage = message

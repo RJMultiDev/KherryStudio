@@ -21,6 +21,26 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun quoteToDraftPreservesMarkdownAndRestoresTheOriginalInputWithItsImage() {
+        val image = ChatImage("draft.png", "image/png", "")
+        val excerpt = "  **原文**\n\n```kt\n  val x = 1\n```"
+        val reply = Message("assistant", "前言\n$excerpt\n尾声")
+        val chat = Conversation(SavedConversation(1, draft = "原草稿\n", draftImage = image,
+            messages = listOf(Message("user", "历史提问"), reply)))
+        assertTrue(chat.navigateInputHistory(true))
+        assertTrue(!chat.quoteMessage(1, reply.copy(), excerpt))
+        assertTrue(!chat.quoteMessage(1, reply, "missing text"))
+        assertTrue(chat.browsingInputs)
+        assertTrue(chat.quoteMessage(1, reply, excerpt))
+
+        val expected = "原草稿\n\n>   **原文**\n>\n> ```kt\n>   val x = 1\n> ```\n\n"
+        assertEquals(expected, chat.snapshot().draft)
+        assertEquals(expected.length, chat.draftField.selection.end)
+        assertEquals(Message("user", expected, image = image), chat.draftMessage())
+        assertEquals(reply, chat.messages.last())
+    }
+
+    @Test
     fun editingPastQuestionRestoresDraftAndPreservesFollowingAnswer() {
         val attachment = ChatImage("a.png", "image/png", "")
         val ask = Message("user", "before", image = attachment)
