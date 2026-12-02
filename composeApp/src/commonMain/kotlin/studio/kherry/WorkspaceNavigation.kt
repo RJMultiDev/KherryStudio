@@ -35,13 +35,34 @@ internal expect fun DetachedWorkspaceWindow(
 
 internal expect val canDetachWorkspaceWindow: Boolean
 
+internal enum class CloseTabs { THIS, OTHERS, RIGHT }
+
+@Composable
+private fun TabActions(title: String, hasRight: Boolean, onClose: (CloseTabs) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            StudioGlyph(StudioIcon.MORE, "标签操作：$title", Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            fun close(which: CloseTabs) {
+                expanded = false
+                onClose(which)
+            }
+            DropdownMenuItem(text = { Text("关闭此标签") }, onClick = { close(CloseTabs.THIS) })
+            DropdownMenuItem(text = { Text("关闭其他标签") }, onClick = { close(CloseTabs.OTHERS) })
+            DropdownMenuItem(text = { Text("关闭右侧标签") }, enabled = hasRight, onClick = { close(CloseTabs.RIGHT) })
+        }
+    }
+}
+
 @Composable
 internal fun <T> WorkspaceTabs(
     tabs: List<T>,
     active: T,
     title: (T) -> String,
     pick: (T) -> Unit,
-    close: (T) -> Unit,
+    close: (T, CloseTabs) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
@@ -82,9 +103,7 @@ internal fun <T> WorkspaceTabs(
                                 Text(title(tab), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.widthIn(max = titleWidth))
                             }
-                            IconButton(onClick = { close(tab) }) {
-                                StudioGlyph(StudioIcon.CLOSE, "关闭标签页 ${title(tab)}", Modifier.size(16.dp))
-                            }
+                            TabActions(title(tab), hasRight = tab != tabs.last()) { close(tab, it) }
                         }
                     }
                 }
@@ -100,7 +119,7 @@ internal fun <T> CompactConversationTitle(
     title: (T) -> String,
     subtitle: String?,
     pick: (T) -> Unit,
-    close: (T) -> Unit,
+    close: (T, CloseTabs) -> Unit,
     modifier: Modifier = Modifier,
     titleLines: Int = 1,
 ) {
@@ -135,10 +154,10 @@ internal fun <T> CompactConversationTitle(
                     },
                     trailingIcon = if (tabs.size > 1) {
                         {
-                            IconButton(onClick = {
-                                if (selectedTab) expanded = false
-                                close(tab)
-                            }) { StudioGlyph(StudioIcon.CLOSE, "关闭标签页 ${title(tab)}", Modifier.size(16.dp)) }
+                            TabActions(title(tab), hasRight = tab != tabs.last()) {
+                                expanded = false
+                                close(tab, it)
+                            }
                         }
                     } else null,
                     onClick = {

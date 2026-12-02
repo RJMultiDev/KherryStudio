@@ -440,10 +440,17 @@ private fun ChatStudio(
         showConversations = false
     }
 
-    fun closeTab(id: Int) {
-        tabs.remove(id)
-        if (active.id == id) tabs.firstOrNull()?.let { replacement ->
-            conversations.firstOrNull { it.id == replacement }?.let(::selectConversation)
+    fun closeTabs(anchor: Conversation, which: CloseTabs) {
+        val index = tabs.indexOf(anchor.id)
+        if (index < 0 || tabs.size < 2) return
+        when (which) {
+            CloseTabs.THIS -> tabs.removeAt(index)
+            CloseTabs.OTHERS -> tabs.removeAll { it != anchor.id }
+            CloseTabs.RIGHT -> tabs.removeRange(index + 1, tabs.size)
+        }
+        if (active.id !in tabs) {
+            if (which == CloseTabs.THIS) selectConversation(conversations.first { it.id == tabs.first() })
+            else selectConversation(anchor)
         }
     }
 
@@ -615,13 +622,13 @@ private fun ChatStudio(
                             }
                             if (inlineTabs) {
                                 WorkspaceTabs(
-                                    openChats, active, { it.title }, ::selectConversation, { closeTab(it.id) },
+                                    openChats, active, { it.title }, ::selectConversation, ::closeTabs,
                                     Modifier.weight(1f),
                                 )
                             } else if (openChats.size > 1) {
                                 CompactConversationTitle(
                                     openChats, active, { it.title }, presetItem?.title,
-                                    ::selectConversation, { closeTab(it.id) }, Modifier.weight(1f),
+                                    ::selectConversation, ::closeTabs, Modifier.weight(1f),
                                     titleLines = if (!wide && presetItem == null) 2 else 1,
                                 )
                             } else {
