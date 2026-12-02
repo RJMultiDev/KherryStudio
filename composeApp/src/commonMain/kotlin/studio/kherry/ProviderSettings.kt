@@ -168,7 +168,7 @@ internal fun ProviderSettings(
         }
     }
     modelProvider?.let { profile ->
-        ProviderModelPicker(profile, close = { modelProvider = null }) { model ->
+        ProviderModelPicker("选择${profile.name}的模型", profile.modelIds(), profile.model, close = { modelProvider = null }) { model ->
             modelProvider = null
             pickModel(profile.id, model)
         }
@@ -207,13 +207,19 @@ private fun ProviderSearchField(
 }
 
 @Composable
-private fun ProviderModelPicker(profile: ProviderProfile, close: () -> Unit, pick: (String) -> Unit) {
+private fun ProviderModelPicker(
+    title: String,
+    candidates: List<String>,
+    currentModel: String,
+    close: () -> Unit,
+    pick: (String) -> Unit,
+) {
     var query by remember { mutableStateOf("") }
     val list = rememberLazyListState()
-    val models = profile.modelIds().filter { it.contains(query.trim(), ignoreCase = true) }
+    val models = remember(candidates, query) { candidates.filter { it.contains(query.trim(), ignoreCase = true) } }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("选择${profile.name}的模型", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProviderSearchField(query, "搜索模型", {
@@ -225,7 +231,7 @@ private fun ProviderModelPicker(profile: ProviderProfile, close: () -> Unit, pic
                         Text("没有匹配的模型。", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     items(models, key = { it }) { model ->
-                        val current = profile.model == model
+                        val current = currentModel == model
                         DropdownMenuItem(
                             modifier = Modifier.semantics { selected = current },
                             text = { Text(model) },
@@ -261,7 +267,16 @@ internal fun ProviderEditor(
     var fetchStatus by remember { mutableStateOf<String?>(null) }
     var fetchFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val registeredModels = available.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
+    var choosingDefault by remember { mutableStateOf(false) }
+    val registeredModels = remember(available) {
+        available.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
+    }
+    if (choosingDefault) {
+        ProviderModelPicker("选择默认模型", registeredModels, draft.model.trim(), close = { choosingDefault = false }) { model ->
+            draft = draft.copy(model = model)
+            choosingDefault = false
+        }
+    }
     val validEndpoint = apiEndpoint(draft.endpoint) != null
     ReportProviderDraftDirty(
         draft != profile || key != initialKey || rememberKey != initiallyRemembered ||
@@ -396,6 +411,9 @@ internal fun ProviderEditor(
                     draft.model, { draft = draft.copy(model = it) },
                     modifier = Modifier.fillMaxWidth(), label = { Text("默认模型 ID") }, singleLine = true,
                 )
+                TextButton(onClick = { choosingDefault = true }, enabled = !fetching && registeredModels.isNotEmpty()) {
+                    Text("从目录选择默认模型")
+                }
                 OutlinedTextField(
                     available, { available = it },
                     modifier = Modifier.fillMaxWidth(), label = { Text("模型目录，每行一个 ID") },
