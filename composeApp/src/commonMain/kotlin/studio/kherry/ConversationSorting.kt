@@ -60,7 +60,7 @@ internal fun List<Conversation>.manualNeighbor(chat: Conversation, up: Boolean):
     val index = indexOf(chat)
     if (index < 0) return -1
     val positions = if (up) (index - 1 downTo 0) else (index + 1 until size)
-    return positions.firstOrNull { this[it].pinned == chat.pinned } ?: -1
+    return positions.firstOrNull { this[it].archivedAt == null && this[it].pinned == chat.pinned } ?: -1
 }
 
 internal expect fun conversationTitleComparator(): Comparator<String>

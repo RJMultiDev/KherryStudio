@@ -68,6 +68,7 @@ import kotlin.uuid.Uuid
 internal class Conversation(saved: SavedConversation) {
     val id = saved.id
     val createdAt = saved.createdAt
+    var archivedAt by mutableStateOf(saved.archivedAt)
     var lastActivityAt by mutableStateOf(saved.lastActivityAt ?: createdAt)
         private set
     val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
@@ -259,7 +260,7 @@ internal class Conversation(saved: SavedConversation) {
         val savedHistory = completedReplyBeingReplaced?.let { history.dropLast(1) + it } ?: history
         val browsing = inputHistory
         return SavedConversation(id, title, browsing?.original?.text ?: draft, savedHistory, pinned, presetId,
-            if (browsing == null) draftImage else browsing.image, createdAt, lastActivityAt)
+            if (browsing == null) draftImage else browsing.image, createdAt, lastActivityAt, archivedAt)
     }
 
     suspend fun receiveReply(
@@ -358,13 +359,16 @@ private fun ChatStudio(
     numberedTabShortcut: ((KeyEvent, (Int) -> Boolean) -> Boolean)?,
     finishClose: (saved: Boolean) -> Unit,
 ) {
+    val startingWorkspace = remember { initial.ensureActiveConversation() }
     val conversations = remember {
-        mutableStateListOf<Conversation>().apply {
-            addAll(initial.conversations.ifEmpty { listOf(SavedConversation(0)) }.map(::Conversation))
-        }
+        startingWorkspace.conversations.map(::Conversation).toMutableStateList()
+    }
+    val liveConversations by remember { derivedStateOf { conversations.filter { it.archivedAt == null } } }
+    val archivedConversations by remember {
+        derivedStateOf { conversations.filter { it.archivedAt != null }.sortedByDescending { it.archivedAt } }
     }
     var active by remember {
-        mutableStateOf(conversations.firstOrNull { it.id == initial.activeId } ?: conversations.first())
+        mutableStateOf(conversations.first { it.id == startingWorkspace.activeId })
     }
     val providers = remember {
         mutableStateListOf<ProviderProfile>().apply {
@@ -506,6 +510,7 @@ private fun ChatStudio(
     }
 
     fun selectConversation(chat: Conversation) {
+        if (chat.archivedAt != null || chat !in conversations) return
         if (active !== chat) active.restoreInputDraft()
         if (active !== chat && active.draftField.composition != null) {
             active.draftField = active.draftField.copy(composition = null)
@@ -575,13 +580,58 @@ private fun ChatStudio(
         }
     }
 
+    fun leaveConversation(chat: Conversation) {
+        val tabIndex = tabs.indexOf(chat.id)
+        tabs.remove(chat.id)
+        if (detachedId == chat.id) detachedId = null
+        val neighborId = tabs.getOrNull(tabIndex.coerceAtMost(tabs.lastIndex))
+        val next = liveConversations.firstOrNull { it.id == neighborId }
+            ?: liveConversations.sortedConversations(preferences.conversationSort).firstOrNull()
+        if (next == null) newConversation() else selectConversation(next)
+    }
+
     fun deleteConversation() {
         val removed = active
-        if (removed.request != null) return
-        conversations.remove(removed)
-        tabs.remove(removed.id)
-        if (detachedId == removed.id) detachedId = null
-        if (conversations.isEmpty()) newConversation() else selectConversation(conversations.first())
+        if (removed.request != null || removed.archivedAt != null) return
+        Snapshot.withMutableSnapshot {
+            conversations.remove(removed)
+            leaveConversation(removed)
+        }
+    }
+
+    fun restoreArchivedConversation(chat: Conversation, open: Boolean): Boolean {
+        if (chat.archivedAt == null || chat !in conversations) return false
+        Snapshot.withMutableSnapshot {
+            chat.archivedAt = null
+            if (open) {
+                selectConversation(chat)
+                settingsOpen = false
+            }
+        }
+        scope.launch {
+            if (persistCurrent() && open && chat in conversations && chat.archivedAt == null) {
+                clipboardFeedback.showSnackbar("已恢复「${chat.title}」。")
+            }
+        }
+        return true
+    }
+
+    fun archiveConversation(chat: Conversation) {
+        if (chat !== active || chat.pinned || chat.request != null || chat.archivedAt != null) return
+        val time = Clock.System.now().toEpochMilliseconds()
+        Snapshot.withMutableSnapshot {
+            chat.archivedAt = time
+            leaveConversation(chat)
+        }
+        val fallback = active
+        scope.launch {
+            if (persistCurrent() && chat in conversations && chat.archivedAt == time) {
+                val result = clipboardFeedback.showSnackbar("已归档「${chat.title}」。", actionLabel = "撤销", duration = SnackbarDuration.Long)
+                if (result == SnackbarResult.ActionPerformed && chat.archivedAt == time) {
+                    restoreArchivedConversation(chat, open = active === fallback)
+                }
+            }
+        }
     }
 
     fun insertFromSettings(text: String) {
@@ -590,6 +640,7 @@ private fun ChatStudio(
     }
 
     fun requestReply(chat: Conversation, replaceLast: Boolean = false, group: String? = knowledgeSelection) {
+        if (chat.archivedAt != null || chat !in conversations) return
         val targetPreset = presetItemFor(chat)?.readChatPreset()
         val selectedProvider = effectiveProvider(configuredProvider(targetPreset), targetPreset)
         val selectedKey = sessionKeys[selectedProvider.id].orEmpty()
@@ -627,7 +678,7 @@ private fun ChatStudio(
     suspend fun addChatImage(chat: Conversation) {
         try {
             val image = pickChatImage() ?: return
-            if (chat in conversations && chat.request == null) chat.draftImage = image
+            if (chat in conversations && chat.archivedAt == null && chat.request == null) chat.draftImage = image
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -636,7 +687,7 @@ private fun ChatStudio(
     }
 
     fun sendDraft(chat: Conversation, group: String?): Boolean {
-        if (chat.request != null) return false
+        if (chat.request != null || chat.archivedAt != null || chat !in conversations) return false
         val message = chat.draftMessage() ?: return false
         chat.commitDraft(message)
         requestReply(chat, group = group)
@@ -716,7 +767,7 @@ private fun ChatStudio(
                                 Text("Kherry Studio", style = MaterialTheme.typography.titleLarge)
                             }
                             ConversationList(
-                                conversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f),
+                                liveConversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f),
                                 preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
                             )
                             WorkspaceShortcut(
@@ -909,7 +960,7 @@ private fun ChatStudio(
                                             try {
                                                 val (name, text) = pickDocument(provider, sessionKeys[provider.id].orEmpty(), requestMode) ?: return@launch
                                                 require(text.length <= 100_000) { "文本附件最多支持 100,000 个字符。" }
-                                                if (target.request == null && target in conversations) {
+                                                if (target.request == null && target.archivedAt == null && target in conversations) {
                                                     target.draft = listOf(target.draft, "附件：$name\n$text")
                                                         .filter { it.isNotBlank() }.joinToString("\n\n")
                                                 }
@@ -927,6 +978,16 @@ private fun ChatStudio(
                                         })
                                     }
                                     HorizontalDivider()
+                                    if (!active.pinned) {
+                                        DropdownMenuItem(
+                                            text = { Text("归档对话") },
+                                            enabled = available,
+                                            onClick = {
+                                                workspaceMenu = false
+                                                archiveConversation(active)
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("删除对话", color = if (available) colors.error else Color.Unspecified) },
                                         enabled = available,
@@ -1205,7 +1266,7 @@ private fun ChatStudio(
                 }
                 if (showConversations && !sidebar) {
                     ConversationPicker(
-                        conversations, active, ::selectConversation, ::newConversation,
+                        liveConversations, active, ::selectConversation, ::newConversation,
                         preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
                         close = { showConversations = false },
                     )
@@ -1266,6 +1327,7 @@ private fun ChatStudio(
                     persistenceLock.withLock {
                         val matchingIds = restored.matchingProviderIds(providers)
                         val restoredWithKeys = restored.copy(savedKeys = savedKeys.filterKeys { it in matchingIds })
+                            .ensureActiveConversation()
                         withContext(NonCancellable) {
                             saveStudio(restoredWithKeys)
                             saveError = false
@@ -1273,8 +1335,8 @@ private fun ChatStudio(
                             savedKeys.keys.retainAll(restoredWithKeys.savedKeys.keys)
                             sessionKeys.keys.retainAll(matchingIds)
                             conversations.clear()
-                            conversations.addAll(restored.conversations.map(::Conversation))
-                            active = conversations.first { it.id == restored.activeId }
+                            conversations.addAll(restoredWithKeys.conversations.map(::Conversation))
+                            active = conversations.first { it.id == restoredWithKeys.activeId }
                             tabs.clear()
                             tabs.add(active.id)
                             detachedId = null
@@ -1433,6 +1495,9 @@ private fun ChatStudio(
                                 edit = { libraryEditor = it },
                                 reportDocumentDirty = { editorDirty = it },
                             )
+                            SettingsSection.ARCHIVE -> ArchivedConversations(
+                                archivedConversations, saveError, { saveAttempt++ }, ::restoreArchivedConversation,
+                            )
                             SettingsSection.TOOLS -> when (settingsTool) {
                                 WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), requestMode, acceptQuickReply)
                                 WorkspacePanel.BACKUP -> BackupSettings(::snapshot, restoreFromBackup)
@@ -1564,8 +1629,10 @@ private fun ChatStudio(
                                     ?: preferences.systemPrompt, context, chatPreset?.contextMessages)
                             }
                             CompareDialog(providers.filter { it.supportedOnPlatform(codexAvailable) }, sessionKeys, history, requestMode, adopt = { answer ->
-                                chat.commitDraft(message)
-                                chat.messages.add(answer)
+                                if (chat in conversations && chat.archivedAt == null) {
+                                    chat.commitDraft(message)
+                                    chat.messages.add(answer)
+                                }
                                 closePanel()
                             }, close = closePanel)
                         }
@@ -1575,7 +1642,7 @@ private fun ChatStudio(
                 }
             }
         }
-        val detached = detachedId?.let { id -> conversations.firstOrNull { it.id == id } }
+        val detached = detachedId?.let { id -> liveConversations.firstOrNull { it.id == id } }
         if (canDetachWorkspaceWindow && detached != null) {
             DetachedWorkspaceWindow(detached.title, pinnedWindow, close = { detachedId = null }) {
                 StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode,

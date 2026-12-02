@@ -28,6 +28,7 @@ internal enum class SettingsSection(val title: String, val icon: StudioIcon) {
     MODEL_REQUEST("模型请求", StudioIcon.REQUESTS),
     LIBRARY("资料库", StudioIcon.LIBRARY),
     TOOLS("工作区工具", StudioIcon.TOOLS),
+    ARCHIVE("归档对话", StudioIcon.ARCHIVE),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

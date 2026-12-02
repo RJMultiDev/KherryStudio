@@ -20,6 +20,7 @@ internal data class ConversationRow(
     val draftImageJson: String?,
     val createdAt: Long?,
     val lastActivityAt: Long?,
+    val archivedAt: Long?,
 )
 
 @Entity(
@@ -196,6 +197,7 @@ internal abstract class StudioDao {
                     chat.draftImageJson?.let(::decodeChatImage),
                     chat.createdAt,
                     chat.lastActivityAt,
+                    chat.archivedAt,
                 )
             },
             activeId = settings.activeId,
@@ -253,11 +255,12 @@ internal abstract class StudioDao {
             val old = chatsById[chat.id]
             if (old == null || old.index != index || old.value.title != chat.title || old.value.draft != chat.draft ||
                 old.value.pinned != chat.pinned || old.value.presetId != chat.presetId || old.value.draftImage != chat.draftImage ||
-                old.value.createdAt != chat.createdAt || old.value.lastActivityAt != chat.lastActivityAt
+                old.value.createdAt != chat.createdAt || old.value.lastActivityAt != chat.lastActivityAt ||
+                old.value.archivedAt != chat.archivedAt
             ) {
                 putConversation(ConversationRow(
                     chat.id, index, chat.title, chat.draft, chat.pinned, chat.presetId,
-                    chat.draftImage?.let(::encodeChatImage), chat.createdAt, chat.lastActivityAt,
+                    chat.draftImage?.let(::encodeChatImage), chat.createdAt, chat.lastActivityAt, chat.archivedAt,
                 ))
             }
             val previousMessages = old?.value?.messages.orEmpty()
@@ -336,7 +339,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class, TranslationRecord::class],
-    version = 17,
+    version = 18,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -476,13 +479,19 @@ internal val studioMigration16To17 = object : Migration(16, 17) {
     }
 }
 
+internal val studioMigration17To18 = object : Migration(17, 18) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE conversations ADD COLUMN archivedAt INTEGER")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17, studioMigration17To18)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

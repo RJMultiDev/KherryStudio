@@ -21,6 +21,24 @@ import kotlin.test.assertTrue
 
 class StudioStorageTest {
     @Test
+    fun archivedActiveConversationIsReplacedWithoutDiscardingHistory() {
+        val archive = SavedConversation(30, "Archived", "draft", messages = listOf(Message("user", "question")),
+            draftImage = ChatImage("fixture.png", "image/png", ""), archivedAt = 100)
+        val live = SavedConversation(22, "Live")
+        val mixed = SavedStudio(conversations = listOf(archive, live), activeId = archive.id)
+        assertEquals(mixed.copy(activeId = live.id), mixed.ensureActiveConversation())
+
+        val archiveOnly = decodeBackup(encodeBackup(mixed.copy(conversations = listOf(archive))))
+        val reopened = archiveOnly.ensureActiveConversation()
+        assertEquals(archive, reopened.conversations.last())
+        val fallback = reopened.conversations.first()
+        assertEquals(fallback.id, reopened.activeId)
+        assertTrue(fallback.id != archive.id)
+        assertEquals(null, fallback.archivedAt)
+        assertEquals(reopened, reopened.ensureActiveConversation())
+    }
+
+    @Test
     fun conversationSortingKeepsPinsAndUnknownTimesStableAcrossDirections() {
         val older2 = Conversation(SavedConversation(1, "Plan 2", createdAt = 100, lastActivityAt = 300))
         val newer10 = Conversation(SavedConversation(2, "Plan 10", createdAt = 200, lastActivityAt = 200))
@@ -206,7 +224,7 @@ class StudioStorageTest {
                         imported.conversations.single().copy(
                             messages = listOf(Message("user", "问题", image = fixture), Message("assistant", "**部分回复**", true)),
                             draftImage = fixture,
-                            createdAt = 120, lastActivityAt = 124,
+                            createdAt = 120, lastActivityAt = 124, archivedAt = 125,
                         ),
                     ),
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
@@ -286,7 +304,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17, studioMigration17To18).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
@@ -304,6 +322,7 @@ class WorkspaceMigrationTest {
                     assertEquals(ConversationSort(), loaded.preferences.conversationSort)
                     assertEquals(null, loaded.conversations.single().createdAt)
                     assertEquals(null, loaded.conversations.single().lastActivityAt)
+                    assertEquals(null, loaded.conversations.single().archivedAt)
                     assertEquals(SendShortcut.PRIMARY_ENTER, loaded.preferences.sendShortcut)
                     assertEquals(ModelRequestMode.NATIVE, loaded.preferences.modelRequestMode)
                     val entry = TranslationRecord("translation", 12, " source ", " 结果\n", "中文", "fixture")

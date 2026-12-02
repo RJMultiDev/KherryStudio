@@ -21,6 +21,7 @@ internal data class SavedConversation(
     val draftImage: ChatImage? = null,
     val createdAt: Long? = null,
     val lastActivityAt: Long? = null,
+    val archivedAt: Long? = null,
 )
 
 @Serializable
@@ -101,6 +102,16 @@ internal suspend fun loadStudio(): SavedStudio = withContext(Dispatchers.IO) { s
 internal suspend fun saveStudio(studio: SavedStudio) = withContext(Dispatchers.IO) { storage.save(studio) }
 
 internal expect fun readStudioFile(): String?
+
+internal fun SavedStudio.ensureActiveConversation(): SavedStudio {
+    val live = conversations.filter { it.archivedAt == null }
+    if (live.any { it.id == activeId }) return this
+    live.firstOrNull()?.let { return copy(activeId = it.id) }
+    val id = nextWorkspaceId(conversations.map { it.id })
+    val now = Clock.System.now().toEpochMilliseconds()
+    val newConversation = SavedConversation(id, createdAt = now, lastActivityAt = now)
+    return copy(conversations = listOf(newConversation) + conversations, activeId = id)
+}
 
 internal fun nextWorkspaceId(ids: List<Int>): Int {
     val highest = ids.maxOrNull() ?: return 0
