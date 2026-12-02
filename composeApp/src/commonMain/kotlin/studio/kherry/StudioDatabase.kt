@@ -40,6 +40,7 @@ internal data class MessageRow(
     val incomplete: Boolean,
     val modelLabel: String?,
     val imageJson: String?,
+    @ColumnInfo(defaultValue = "0") val edited: Boolean,
 )
 
 @Entity(tableName = "providers")
@@ -179,7 +180,7 @@ internal abstract class StudioDao {
                     chat.title,
                     chat.draft,
                     allMessages[chat.id].orEmpty().map {
-                        Message(it.role, it.content, it.incomplete, it.modelLabel, it.imageJson?.let(::decodeChatImage))
+                        Message(it.role, it.content, it.incomplete, it.modelLabel, it.imageJson?.let(::decodeChatImage), it.edited)
                     },
                     chat.pinned,
                     chat.presetId,
@@ -244,7 +245,7 @@ internal abstract class StudioDao {
                 if (message == previousMessages.getOrNull(position)) null
                 else MessageRow(
                     chat.id, position, message.role, message.content, message.incomplete,
-                    message.modelLabel, message.image?.let(::encodeChatImage),
+                    message.modelLabel, message.image?.let(::encodeChatImage), message.edited,
                 )
             }
             if (changed.isNotEmpty()) putMessages(changed)
@@ -307,7 +308,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class, TranslationRecord::class],
-    version = 10,
+    version = 11,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -402,13 +403,19 @@ internal val studioMigration9To10 = object : Migration(9, 10) {
     }
 }
 
+internal val studioMigration10To11 = object : Migration(10, 11) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE messages ADD COLUMN edited INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

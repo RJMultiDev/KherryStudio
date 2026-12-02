@@ -75,7 +75,11 @@ internal fun conversationMarkdown(title: String, messages: List<Message>): Strin
             return@forEach
         }
         val label = if (message.role == "user") "用户" else message.modelLabel ?: "助手"
-        val state = if (message.incomplete) "（未完成）" else ""
+        val state = when {
+            message.incomplete -> "（未完成）"
+            message.edited -> "（已编辑）"
+            else -> ""
+        }
         appendLine("## $label$state")
         appendLine()
         appendLine(message.content)

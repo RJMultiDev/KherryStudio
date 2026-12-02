@@ -254,7 +254,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)

@@ -19,6 +19,7 @@ internal data class Message(
     val incomplete: Boolean = false,
     val modelLabel: String? = null,
     val image: ChatImage? = null,
+    val edited: Boolean = false,
 )
 
 // Local timeline event. Only its exact empty form is valid in persisted histories.

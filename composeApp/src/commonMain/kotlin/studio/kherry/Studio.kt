@@ -168,6 +168,13 @@ internal class Conversation(saved: SavedConversation) {
             else -> false
         }
 
+    fun editReply(index: Int, expected: Message, text: String): Boolean {
+        if (request != null || messages.getOrNull(index) !== expected || expected.role != "assistant" ||
+            expected.incomplete || expected.content.isBlank() || text.isBlank()) return false
+        if (text != expected.content) messages[index] = expected.copy(content = text, edited = true)
+        return true
+    }
+
     fun deleteMessage(index: Int, expected: Message): Boolean {
         if (request != null || messages.getOrNull(index) !== expected ||
             (expected.role != "user" && expected.role != "assistant")) return false
@@ -354,7 +361,7 @@ private fun ChatStudio(
     var workspaceMenu by remember { mutableStateOf(false) }
     var messageToolSource by remember { mutableStateOf<Pair<WorkspacePanel, String>?>(null) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
-    var editorIndex by remember { mutableStateOf<Int?>(null) }
+    var messageEditor by remember(active) { mutableStateOf<Pair<Int, Message>?>(null) }
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active) { mutableStateOf(false) }
     var copyConversationJob by remember { mutableStateOf<Job?>(null) }
@@ -586,7 +593,7 @@ private fun ChatStudio(
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .onPreviewKeyEvent { event ->
                     val canNavigateTabs = event.type == KeyEventType.KeyDown && dialog == null && !settingsOpen &&
-                        !showConversations && !workspaceMenu && !modelMenu && !knowledgeMenu && editorIndex == null &&
+                        !showConversations && !workspaceMenu && !modelMenu && !knowledgeMenu && messageEditor == null &&
                         workspaceError == null && active.draftField.composition == null
                     val selectedByNumber = canNavigateTabs && numberedTabShortcut?.invoke(event) { index ->
                         val id = tabs.getOrNull(index)
@@ -862,7 +869,7 @@ private fun ChatStudio(
                             } else Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                                 MessageList(
                                     active,
-                                    edit = { editorIndex = it },
+                                    edit = { index, message -> messageEditor = index to message },
                                     branch = { index ->
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
@@ -1091,12 +1098,16 @@ private fun ChatStudio(
                         close = { showConversations = false },
                     )
                 }
-                val editIndex = editorIndex
-                val editing = editIndex?.let { active.messages.getOrNull(it) }
-                if (editIndex != null && editing != null) {
-                    EditTextDialog("编辑消息并另建分支", editing.content, 4, { editorIndex = null }) { text ->
-                        openConversation("${active.title} · 分支", active.messages.take(editIndex), text, active.presetId, editing.image)
-                        editorIndex = null
+                messageEditor?.let { (index, message) ->
+                    val isReply = message.role == "assistant"
+                    EditTextDialog(if (isReply) "编辑回复正文" else "编辑消息并另建分支",
+                        message.content, 4, { messageEditor = null }) { text ->
+                        messageEditor = null
+                        if (isReply) {
+                            if (!active.editReply(index, message, text)) workspaceError = "回复已变化，请重新打开编辑器。"
+                        } else if (active.request == null && active.messages.getOrNull(index) === message) {
+                            openConversation("${active.title} · 分支", active.messages.take(index), text, active.presetId, message.image)
+                        }
                     }
                 }
                 workspaceError?.let { error ->
@@ -1652,7 +1663,7 @@ private fun ConversationList(
 @Composable
 private fun MessageList(
     chat: Conversation,
-    edit: ((Int) -> Unit)?,
+    edit: ((Int, Message) -> Unit)?,
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
     renderUserMarkdown: Boolean,
@@ -1779,7 +1790,7 @@ private fun MessageList(
                                 chat.request != null && index == chat.messages.lastIndex -> "正在生成"
                                 else -> "未完成"
                             }
-                            val source = listOfNotNull(status, message.modelLabel).joinToString(" · ")
+                            val source = listOfNotNull(status, "已编辑".takeIf { message.edited }, message.modelLabel).joinToString(" · ")
                             if (source.isNotBlank()) {
                                 Text(
                                     source, modifier = Modifier.widthIn(max = 232.dp).weight(1f, fill = false),
@@ -1836,10 +1847,10 @@ private fun MessageList(
                                         createLibraryDraft(message, LibraryKind.SOURCE)
                                     })
                                 }
-                                if (sent && edit != null) {
-                                    DropdownMenuItem(text = { Text("编辑") }, enabled = chat.request == null, onClick = {
+                                if (edit != null && (sent || (message.role == "assistant" && !message.incomplete && message.content.isNotBlank()))) {
+                                    DropdownMenuItem(text = { Text(if (sent) "编辑" else "编辑回复正文") }, enabled = chat.request == null, onClick = {
                                         actions = false
-                                        edit(index)
+                                        edit(index, message)
                                     })
                                 }
                                 if (branch != null) {

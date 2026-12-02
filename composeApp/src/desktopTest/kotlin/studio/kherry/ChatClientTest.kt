@@ -21,6 +21,20 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun editedReplyKeepsItsMetadataAndBecomesRequestContext() {
+        val reply = Message("assistant", "before", modelLabel = "fixture", image = ChatImage("a.png", "image/png", ""))
+        val chat = Conversation(SavedConversation(1, draft = "draft", messages = listOf(Message("user", "hello"), reply)))
+        val revised = "  **after**\n"
+        assertTrue(!chat.editReply(1, reply.copy(), revised))
+        assertTrue(chat.editReply(1, reply, revised))
+        assertTrue(!chat.editReply(1, reply, "stale"))
+        val expected = reply.copy(content = revised, edited = true)
+        assertEquals(expected, requestHistory(chat.messages, "", "", null).last())
+        assertEquals("draft", chat.snapshot().draft)
+        assertTrue(conversationMarkdown(chat.snapshot()).contains("fixture（已编辑）"))
+    }
+
+    @Test
     fun singleDeletionKeepsNeighborsAndRejectsStaleConfirmation() {
         val ask = Message("user", "repeat")
         val again = ask.copy()
