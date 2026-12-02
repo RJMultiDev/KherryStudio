@@ -515,6 +515,9 @@ internal fun StudioPreferences(
                     PreferenceToggle("渲染我发送的 Markdown", draft.renderUserMarkdown) {
                         update(draft.copy(renderUserMarkdown = it))
                     }
+                    PreferenceToggle("发送后滚动到最新消息", draft.scrollToLatestOnSend) {
+                        update(draft.copy(scrollToLatestOnSend = it))
+                    }
                     Text("保存后，已有和新发送的消息都会按此设置显示。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

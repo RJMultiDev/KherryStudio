@@ -85,6 +85,7 @@ internal data class StudioSettingsRow(
     @ColumnInfo(defaultValue = "'AUTO'") val codeWrapMode: String,
     @ColumnInfo(defaultValue = "0") val showCodeLineNumbers: Boolean,
     @ColumnInfo(defaultValue = "0") val collapseLongCode: Boolean,
+    @ColumnInfo(defaultValue = "1") val scrollToLatestOnSend: Boolean,
     @ColumnInfo(defaultValue = "'PRIMARY_ENTER'") val sendShortcut: String,
 )
 
@@ -220,6 +221,7 @@ internal abstract class StudioDao {
                 codeWrapMode = CodeWrapMode.entries.firstOrNull { it.name == settings.codeWrapMode } ?: CodeWrapMode.AUTO,
                 showCodeLineNumbers = settings.showCodeLineNumbers,
                 collapseLongCode = settings.collapseLongCode,
+                scrollToLatestOnSend = settings.scrollToLatestOnSend,
                 sendShortcut = SendShortcut.entries.firstOrNull { it.name == settings.sendShortcut } ?: SendShortcut.PRIMARY_ENTER,
             ),
             translationHistory = translationHistory(),
@@ -311,6 +313,7 @@ internal abstract class StudioDao {
                     codeWrapMode = studio.preferences.codeWrapMode.name,
                     showCodeLineNumbers = studio.preferences.showCodeLineNumbers,
                     collapseLongCode = studio.preferences.collapseLongCode,
+                    scrollToLatestOnSend = studio.preferences.scrollToLatestOnSend,
                     sendShortcut = studio.preferences.sendShortcut.name,
                 ),
             )
@@ -320,7 +323,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class, TranslationRecord::class],
-    version = 15,
+    version = 16,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -445,13 +448,19 @@ internal val studioMigration14To15 = object : Migration(14, 15) {
     }
 }
 
+internal val studioMigration15To16 = object : Migration(15, 16) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN scrollToLatestOnSend INTEGER NOT NULL DEFAULT 1")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

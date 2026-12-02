@@ -281,6 +281,11 @@ internal class ChatReadingPosition {
     val list = LazyListState()
     var following by mutableStateOf(true)
     var selectedQuestion by mutableStateOf<QuestionAnchor?>(null)
+
+    fun followLatest() {
+        selectedQuestion = null
+        following = true
+    }
 }
 
 @Composable
@@ -598,14 +603,22 @@ private fun ChatStudio(
         }
     }
 
-    fun sendDraft(chat: Conversation, group: String?) {
-        if (chat.request != null) return
-        val message = chat.draftMessage() ?: return
+    fun sendDraft(chat: Conversation, group: String?): Boolean {
+        if (chat.request != null) return false
+        val message = chat.draftMessage() ?: return false
         chat.commitDraft(message)
         requestReply(chat, group = group)
+        return true
     }
 
-    fun send() = sendDraft(active, knowledgeSelection)
+    fun send() {
+        val chat = active
+        if (sendDraft(chat, knowledgeSelection) && preferences.scrollToLatestOnSend) {
+            findOpen = false
+            foundMessage = null
+            chat.readingPosition.followLatest()
+        }
+    }
 
     fun retry() {
         val chat = active
@@ -1803,6 +1816,9 @@ private fun MessageList(
     val state = position.list
     var outlineMessage by remember(chat) { mutableStateOf<Message?>(null) }
     var outlineJump by remember(chat) { mutableStateOf<Pair<Message, MarkdownHeadingJump>?>(null) }
+    LaunchedEffect(position.following) {
+        if (position.following) outlineJump = null
+    }
     var locatedQuestion by remember(chat) { mutableStateOf<QuestionAnchor?>(null) }
     LaunchedEffect(locatedQuestion) {
         if (locatedQuestion != null) {
@@ -1836,7 +1852,7 @@ private fun MessageList(
             outlineJump = message to MarkdownHeadingJump(anchor) { request, heading ->
                 try {
                     val viewport = messageViewport
-                    if (outlineJump?.second === request && viewport?.isAttached == true &&
+                    if (!position.following && outlineJump?.second === request && viewport?.isAttached == true &&
                         heading.isAttached && chat.messages.getOrNull(index) === message) {
                         val offset = viewport.localPositionOf(heading, Offset.Zero).y
                         if (offset.isFinite()) state.scrollBy(offset - headingTopMargin)
@@ -2118,10 +2134,7 @@ private fun MessageList(
         }
         if (!position.following && state.canScrollForward) {
             FilledTonalIconButton(
-                onClick = {
-                    position.selectedQuestion = null
-                    position.following = true
-                },
+                onClick = position::followLatest,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 8.dp),
             ) { StudioGlyph(StudioIcon.DOWN, "回到最新消息") }
         }

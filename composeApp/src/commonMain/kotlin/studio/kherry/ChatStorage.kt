@@ -47,6 +47,7 @@ internal data class ChatPreferences(
     val codeWrapMode: CodeWrapMode = CodeWrapMode.AUTO,
     val showCodeLineNumbers: Boolean = false,
     val collapseLongCode: Boolean = false,
+    val scrollToLatestOnSend: Boolean = true,
 )
 
 internal const val DEFAULT_CHAT_FONT_SIZE = 16
