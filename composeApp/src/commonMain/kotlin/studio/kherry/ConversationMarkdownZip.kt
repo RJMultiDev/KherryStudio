@@ -4,26 +4,39 @@ import kotlinx.io.Sink
 import kotlinx.io.writeIntLe
 import kotlinx.io.writeShortLe
 
-internal fun writeConversationMarkdownZip(snapshot: SavedConversation, output: Sink, checkActive: () -> Unit): Int {
+internal fun writeConversationMarkdownZip(snapshot: SavedConversation, output: Sink, checkActive: () -> Unit): Int =
+    writeMarkdownZip("conversation.md", output, checkActive) { saveImage, write ->
+        writeConversationMarkdown(snapshot.title, snapshot.messages, embedImages = true, saveImage, write)
+    }
+
+internal fun writeMessageMarkdownZip(message: Message, output: Sink, checkActive: () -> Unit): Int =
+    writeMarkdownZip("message.md", output, checkActive) { saveImage, write ->
+        writeMessageMarkdown(message, embedImages = true, saveImage, write)
+    }
+
+private fun writeMarkdownZip(
+    filename: String,
+    output: Sink,
+    checkActive: () -> Unit,
+    writeMarkdown: (((ByteArray, String) -> String), (String) -> Unit) -> Int,
+): Int {
     val zip = ConversationStoredZip(output)
     var nextImage = 0
-    var skipped = 0
-    val markdown = buildString {
-        skipped = writeConversationMarkdown(
-            snapshot.title, snapshot.messages, embedImages = true,
-            saveImage = { bytes, format ->
-                checkActive()
-                val extension = if (format == "image/jpeg") "jpg" else format.substringAfter('/')
-                val path = "assets/image-${++nextImage}.$extension"
-                zip.entry(path, bytes)
-                path
-            },
-        ) { part ->
+    val markdown = StringBuilder()
+    val skipped = writeMarkdown(
+        { bytes, format ->
             checkActive()
-            append(part)
-        }
-    }
-    zip.entry("conversation.md", markdown.encodeToByteArray())
+            val extension = if (format == "image/jpeg") "jpg" else format.substringAfter('/')
+            val path = "assets/image-${++nextImage}.$extension"
+            zip.entry(path, bytes)
+            path
+        },
+        { part ->
+            checkActive()
+            markdown.append(part)
+        },
+    )
+    zip.entry(filename, markdown.toString().encodeToByteArray())
     checkActive()
     zip.finish()
     return skipped

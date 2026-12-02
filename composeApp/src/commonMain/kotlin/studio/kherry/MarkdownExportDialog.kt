@@ -10,27 +10,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
-internal enum class ConversationMarkdownMode(val label: String, val detail: String, val extension: String) {
+internal enum class MarkdownExportMode(val label: String, val detail: String, val extension: String) {
     EMBEDDED("嵌入图片", "将原图数据写入同一个 Markdown 文件", "md"),
-    ZIP("Markdown 和图片（ZIP）", "解压后打开 conversation.md，原图位于 assets 文件夹", "zip"),
+    ZIP("Markdown 和图片（ZIP）", "解压后打开 Markdown，原图位于 assets 文件夹", "zip"),
     FILENAMES("仅保留文件名", "将附件名写入消息，文件更小", "md"),
 }
 
 @Composable
-internal fun ConversationMarkdownExportDialog(
-    snapshot: SavedConversation,
+internal fun MarkdownExportDialog(
+    imageCount: Int,
+    singleMessage: Boolean,
     close: () -> Unit,
-    export: (ConversationMarkdownMode) -> Unit,
+    export: (MarkdownExportMode) -> Unit,
 ) {
-    var selected by remember(snapshot) { mutableStateOf(ConversationMarkdownMode.EMBEDDED) }
-    val imageCount = remember(snapshot) { snapshot.messages.sumOf { it.images.size } }
+    var selected by remember { mutableStateOf(MarkdownExportMode.EMBEDDED) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("导出对话 Markdown") },
+        title = { Text(if (singleMessage) "导出消息 Markdown" else "导出对话 Markdown") },
         text = {
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("这段对话包含 $imageCount 张图片。")
-                for (mode in ConversationMarkdownMode.entries) {
+                Text("包含 $imageCount 张图片。")
+                for (mode in MarkdownExportMode.entries) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
                             selected = selected == mode, role = Role.RadioButton,

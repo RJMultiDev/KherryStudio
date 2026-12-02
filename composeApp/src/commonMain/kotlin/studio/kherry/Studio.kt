@@ -463,7 +463,7 @@ private fun ChatStudio(
     var reservedConversationId by remember { mutableStateOf<Int?>(null) }
     val archiveUndoTokens = remember { mutableMapOf<Conversation, Any>() }
     val scope = rememberCoroutineScope()
-    fun saveConversationMarkdown(snapshot: SavedConversation, mode: ConversationMarkdownMode) {
+    fun saveConversationMarkdown(snapshot: SavedConversation, mode: MarkdownExportMode) {
         if (exportingConversation) return
         exportingConversation = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -480,7 +480,7 @@ private fun ChatStudio(
             if (result != null) clipboardFeedback.showSnackbar(
                 when {
                     result > 0 -> "已导出，$result 张无法读取的图片仅保留文件名。"
-                    mode == ConversationMarkdownMode.ZIP -> "已导出 Markdown 和原图压缩包。"
+                    mode == MarkdownExportMode.ZIP -> "已导出 Markdown 和原图压缩包。"
                     else -> "已导出对话 Markdown。"
                 },
             )
@@ -1099,7 +1099,7 @@ private fun ChatStudio(
                                             workspaceMenu = false
                                             val snapshot = active.snapshot()
                                             if (snapshot.messages.any { it.images.isNotEmpty() }) conversationExport = snapshot
-                                            else saveConversationMarkdown(snapshot, ConversationMarkdownMode.FILENAMES)
+                                            else saveConversationMarkdown(snapshot, MarkdownExportMode.FILENAMES)
                                         },
                                     )
                                     HorizontalDivider()
@@ -1542,7 +1542,7 @@ private fun ChatStudio(
                     }
                 }
                 conversationExport?.let { snapshot ->
-                    ConversationMarkdownExportDialog(snapshot, close = { conversationExport = null }) { mode ->
+                    MarkdownExportDialog(snapshot.messages.sumOf { it.images.size }, singleMessage = false, close = { conversationExport = null }) { mode ->
                         conversationExport = null
                         saveConversationMarkdown(snapshot, mode)
                     }
@@ -2300,8 +2300,37 @@ private fun MessageList(
         )
     }
     val exportScope = rememberCoroutineScope()
+    val exportFeedback = LocalCodeFileFeedback.current
     var exporting by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<Pair<String, Message>?>(null) }
     var exportError by remember { mutableStateOf<String?>(null) }
+
+    fun exportMessage(name: String, message: Message, mode: MarkdownExportMode) {
+        if (exporting) return
+        exporting = true
+        exportScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val result = try {
+                exportMessageMarkdown(name, message, mode)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                exportError = failure.message ?: "无法保存 Markdown 文件。"
+                null
+            } finally {
+                exporting = false
+            }
+            if (result != null) exportFeedback?.showSnackbar(
+                if (result > 0) "已导出，$result 张无法读取的图片仅保留文件名。" else "已导出消息。",
+            )
+        }
+    }
+
+    pendingExport?.let { (name, message) ->
+        MarkdownExportDialog(message.images.size, singleMessage = true, close = { pendingExport = null }) { mode ->
+            pendingExport = null
+            exportMessage(name, message, mode)
+        }
+    }
     exportError?.let { error ->
         AlertDialog(onDismissRequest = { exportError = null }, title = { Text("消息导出失败") },
             text = { SelectionContainer { Text(error) } },
@@ -2494,19 +2523,9 @@ private fun MessageList(
                                     enabled = !exporting && !message.incomplete && (message.content.isNotBlank() || message.images.isNotEmpty()),
                                     onClick = {
                                         actions = false
-                                        exporting = true
                                         val name = "kherry-chat-${chat.id}-message-${index + 1}"
-                                        exportScope.launch {
-                                            try {
-                                                exportText(name, "md", message.standaloneMarkdown())
-                                            } catch (cancelled: CancellationException) {
-                                                throw cancelled
-                                            } catch (failure: Exception) {
-                                                exportError = failure.message ?: "无法保存 Markdown 文件。"
-                                            } finally {
-                                                exporting = false
-                                            }
-                                        }
+                                        if (message.images.isEmpty()) exportMessage(name, message, MarkdownExportMode.FILENAMES)
+                                        else pendingExport = name to message
                                     })
                                 if (message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
                                     if (quote != null) {

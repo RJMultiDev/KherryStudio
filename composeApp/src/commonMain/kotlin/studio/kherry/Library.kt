@@ -26,11 +26,25 @@ internal fun Message.replyLibraryDraft(id: String, conversationTitle: String, ki
     return LibraryItem(id, kind, conversationTitle, content, if (kind == LibraryKind.SOURCE) collection.trim() else "")
 }
 
-internal fun Message.standaloneMarkdown(): String {
-    if (images.isEmpty()) return content
-    return (listOf(content).filter { it.isNotEmpty() } + images.map { attachment ->
-        "![${attachment.name.markdownImageAlt()}](data:${attachment.mimeType};base64,${attachment.data})"
-    }).joinToString("\n\n")
+internal fun writeMessageMarkdown(
+    message: Message,
+    embedImages: Boolean,
+    saveImage: ((ByteArray, String) -> String)? = null,
+    write: (String) -> Unit,
+): Int {
+    if (message.images.isEmpty()) {
+        write(message.content)
+        return 0
+    }
+    val skipped = if (embedImages) writeMarkdownImages(message.images, saveImage, write, separateFirst = false) else {
+        for (image in message.images) write("图片附件：${image.name.replace('\n', ' ').replace('\r', ' ')}\n")
+        0
+    }
+    if (message.content.isNotEmpty()) {
+        write("\n")
+        write(message.content)
+    }
+    return skipped
 }
 
 /** Ranks local passages by query term matches and keeps the context bounded. */
@@ -84,25 +98,7 @@ internal fun writeConversationMarkdown(
             messageNumber++
             if (message.images.isEmpty()) continue
             write("\n### 第 $messageNumber 条消息\n")
-            for (image in message.images) {
-                val bytes = try {
-                    image.bytes()
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
-                val format = bytes?.let(::supportedImageMimeType)
-                val name = image.name.markdownImageAlt()
-                if (bytes == null || format == null) {
-                    skippedImages++
-                    write("\n无法读取图片：$name\n")
-                } else if (saveImage != null) {
-                    write("\n![$name](${saveImage(bytes, format)})\n")
-                } else {
-                    write("\n![$name](data:$format;base64,")
-                    write(image.data)
-                    write(")\n")
-                }
-            }
+            skippedImages += writeMarkdownImages(message.images, saveImage, write)
         }
         write("\n## 对话记录\n")
     }
@@ -121,6 +117,36 @@ internal fun writeConversationMarkdown(
         write(message.content)
         write("\n")
         for (image in message.images) write("\n图片附件：${image.name.replace('\n', ' ')}\n")
+    }
+    return skippedImages
+}
+
+private fun writeMarkdownImages(
+    images: List<ChatImage>,
+    saveImage: ((ByteArray, String) -> String)?,
+    write: (String) -> Unit,
+    separateFirst: Boolean = true,
+): Int {
+    var skippedImages = 0
+    for ((index, image) in images.withIndex()) {
+        if (index > 0 || separateFirst) write("\n")
+        val bytes = try {
+            image.bytes()
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        val format = bytes?.let(::supportedImageMimeType)
+        val name = image.name.markdownImageAlt()
+        if (bytes == null || format == null) {
+            skippedImages++
+            write("无法读取图片：$name\n")
+        } else if (saveImage != null) {
+            write("![$name](${saveImage(bytes, format)})\n")
+        } else {
+            write("![$name](data:$format;base64,")
+            write(image.data)
+            write(")\n")
+        }
     }
     return skippedImages
 }

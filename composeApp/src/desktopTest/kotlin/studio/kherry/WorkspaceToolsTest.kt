@@ -97,11 +97,27 @@ class WorkspaceToolsTest {
     fun singleMessageMarkdownKeepsOriginalTextAndEmbedsAttachment() {
         val text = "    val answer = 42\n"
         val message = Message("user", text)
-        assertEquals(text, message.standaloneMarkdown())
-        val image = ChatImage("a[b].png", "image/png", "YWJj")
-        assertEquals(text + "\n\n![a\\[b\\].png](data:image/png;base64,YWJj)",
-            message.copy(images = listOf(image)).standaloneMarkdown())
-        assertTrue(message.copy(content = "", images = listOf(image)).standaloneMarkdown().startsWith("!["))
+        fun render(value: Message, embedImages: Boolean = true) =
+            buildString { writeMessageMarkdown(value, embedImages) { append(it) } }
+        assertEquals(text, render(message))
+
+        val bytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        val image = ChatImage("a[b].png", "image/png", Base64.Default.encode(bytes))
+        val imageMarkdown = "![a\\[b\\].png](data:image/png;base64,${image.data})\n"
+        assertEquals("$imageMarkdown\n$text", render(message.copy(images = listOf(image))))
+        val imageOnly = message.copy(content = "", images = listOf(image))
+        assertEquals(imageMarkdown, render(imageOnly))
+        assertEquals("图片附件：a[b].png\n", render(imageOnly, embedImages = false))
+
+        val buffer = Buffer()
+        assertEquals(0, writeMessageMarkdownZip(imageOnly, buffer) {})
+        ZipInputStream(ByteArrayInputStream(buffer.readByteArray())).use { zip ->
+            assertEquals("assets/image-1.png", zip.nextEntry.name)
+            assertContentEquals(bytes, zip.readBytes())
+            assertEquals("message.md", zip.nextEntry.name)
+            assertEquals("![a\\[b\\].png](assets/image-1.png)\n", zip.readBytes().decodeToString())
+            assertNull(zip.nextEntry)
+        }
     }
 
     @Test

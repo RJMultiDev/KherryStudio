@@ -34,18 +34,40 @@ internal suspend fun exportText(
     return true
 }
 
-internal suspend fun exportConversationMarkdown(snapshot: SavedConversation, mode: ConversationMarkdownMode): Int? {
-    val file = FileKit.openFileSaver(suggestedName = "kherry-conversation", defaultExtension = mode.extension) ?: return null
-    return withContext(Dispatchers.IO) {
-        file.sink().buffered().use { output ->
-            when (mode) {
-                ConversationMarkdownMode.ZIP -> writeConversationMarkdownZip(snapshot, output) { coroutineContext.ensureActive() }
-                else -> writeConversationMarkdown(snapshot.title, snapshot.messages, mode == ConversationMarkdownMode.EMBEDDED) { part ->
-                    coroutineContext.ensureActive()
-                    output.writeString(part)
-                }
-            }
+internal suspend fun exportConversationMarkdown(snapshot: SavedConversation, mode: MarkdownExportMode): Int? =
+    saveMarkdown("kherry-conversation", mode) { output, checkActive ->
+        if (mode == MarkdownExportMode.ZIP) writeConversationMarkdownZip(snapshot, output, checkActive)
+        else writeConversationMarkdown(snapshot.title, snapshot.messages, mode == MarkdownExportMode.EMBEDDED) {
+            checkActive()
+            output.writeString(it)
         }
+    }
+
+internal suspend fun exportMessageMarkdown(name: String, message: Message, mode: MarkdownExportMode): Int? =
+    saveMarkdown(name, mode) { output, checkActive ->
+        if (mode == MarkdownExportMode.ZIP) writeMessageMarkdownZip(message, output, checkActive)
+        else writeMessageMarkdown(message, mode == MarkdownExportMode.EMBEDDED) {
+            checkActive()
+            output.writeString(it)
+        }
+    }
+
+private val markdownSaveMutex = kotlinx.coroutines.sync.Mutex()
+
+private suspend fun saveMarkdown(
+    name: String,
+    mode: MarkdownExportMode,
+    write: (kotlinx.io.Sink, () -> Unit) -> Int,
+): Int? {
+    check(markdownSaveMutex.tryLock()) { "已有 Markdown 保存窗口打开。" }
+    try {
+        val file = FileKit.openFileSaver(suggestedName = name, defaultExtension = mode.extension) ?: return null
+        return withContext(Dispatchers.IO) {
+            val checkActive = { coroutineContext.ensureActive() }
+            file.sink().buffered().use { output -> write(output, checkActive) }
+        }
+    } finally {
+        markdownSaveMutex.unlock()
     }
 }
 
