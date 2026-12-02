@@ -109,7 +109,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "KherryStudio"
-            packageVersion = "0.1.0"
+            packageVersion = "0.1.1"
             modules("java.net.http", "jdk.crypto.ec", "java.scripting", "jdk.jsobject", "jdk.xml.dom", "jdk.unsupported")
         }
     }
