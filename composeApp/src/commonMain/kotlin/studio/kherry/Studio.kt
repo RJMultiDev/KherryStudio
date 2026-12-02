@@ -1205,6 +1205,15 @@ private fun ChatStudio(
                         }
                         val requesting = active.request != null
                         val draftImages = active.draftImages
+                        var draftPreview by remember(active) { mutableStateOf<Pair<List<ChatImage>, Int>?>(null) }
+                        draftPreview?.let { (images, start) ->
+                            val originalStillAttached = images.indices.all { draftImages.getOrNull(it) === images[it] }
+                            if (originalStillAttached && active.archivedAt == null) {
+                                ChatImageViewer(images, start, close = { draftPreview = null })
+                            } else {
+                                LaunchedEffect(images) { draftPreview = null }
+                            }
+                        }
                         val composerFocus = remember { FocusRequester() }
                         var selectionBeforeBlur by remember(active) { mutableStateOf<TextFieldValue?>(null) }
                         var phraseTarget by remember(active) { mutableStateOf<TextFieldValue?>(null) }
@@ -1353,22 +1362,37 @@ private fun ChatStudio(
                                                 ?: name.length
                                             Surface(Modifier.widthIn(max = 228.dp), shape = MaterialTheme.shapes.medium,
                                                 color = colors.surfaceContainer) {
-                                                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                    StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(18.dp))
-                                                    Spacer(Modifier.width(8.dp))
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Row(
-                                                        Modifier.weight(1f).semantics { contentDescription = name },
+                                                        Modifier.weight(1f).heightIn(min = 48.dp)
+                                                            .clickable(
+                                                                role = Role.Button,
+                                                                onClickLabel = "预览草稿图片 ${index + 1}",
+                                                                onClick = {
+                                                                    val images = active.draftImages
+                                                                    if (images.getOrNull(index) === image) draftPreview = images to index
+                                                                },
+                                                            )
+                                                            .semantics { contentDescription = name }
+                                                            .padding(start = 12.dp, end = 4.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
-                                                        Text(name.take(extensionStart), Modifier.weight(1f, fill = false),
+                                                        StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(18.dp))
+                                                        Spacer(Modifier.width(8.dp))
+                                                        Text(
+                                                            name.take(extensionStart), Modifier.weight(1f, fill = false),
                                                             maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                            style = MaterialTheme.typography.bodyMedium)
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                        )
                                                         if (extensionStart < name.length) {
                                                             Text(name.substring(extensionStart), style = MaterialTheme.typography.bodyMedium)
                                                         }
                                                     }
                                                     IconButton(enabled = !requesting, onClick = {
-                                                        active.draftImages = active.draftImages.filterIndexed { at, _ -> at != index }
+                                                        val images = active.draftImages
+                                                        if (images.getOrNull(index) === image) {
+                                                            active.draftImages = images.filterIndexed { at, _ -> at != index }
+                                                        }
                                                     }) {
                                                         StudioGlyph(StudioIcon.CLOSE, "移除图片 ${index + 1}：$name", Modifier.size(18.dp))
                                                     }
