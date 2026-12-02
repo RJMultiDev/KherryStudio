@@ -40,6 +40,7 @@ internal data class ChatPreferences(
     val showSidebar: Boolean = true,
     val modelRequestMode: ModelRequestMode = ModelRequestMode.NATIVE,
     val desktopScale: Int = 0,
+    val renderUserMarkdown: Boolean = false,
     val sendShortcut: SendShortcut = SendShortcut.PRIMARY_ENTER,
 )
 

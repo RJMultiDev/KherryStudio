@@ -480,6 +480,14 @@ internal fun StudioPreferences(
                     }
                     HorizontalDivider()
                 }
+                PreferenceGroup("消息显示") {
+                    PreferenceToggle("渲染我发送的 Markdown", draft.renderUserMarkdown) {
+                        update(draft.copy(renderUserMarkdown = it))
+                    }
+                    Text("保存后，已有和新发送的消息都会按此设置显示。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider()
                 PreferenceGroup("聊天默认值") {
                     SettingsChoiceField("实体键盘发送快捷键", draft.sendShortcut.label, SendShortcut.entries,
                         { it.label }, isSelected = { it == draft.sendShortcut }) { update(draft.copy(sendShortcut = it)) }

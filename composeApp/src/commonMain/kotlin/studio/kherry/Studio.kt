@@ -804,6 +804,7 @@ private fun ChatStudio(
                                     retry = ::retry,
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
                                     compact = preferences.compact,
+                                    renderUserMarkdown = preferences.renderUserMarkdown,
                                     position = active.readingPosition,
                                 )
                             }
@@ -1358,7 +1359,8 @@ private fun ChatStudio(
                                 }
                             }
                             HorizontalDivider()
-                            MessageList(detached, edit = null, branch = null, modifier = Modifier.weight(1f).fillMaxWidth())
+                            MessageList(detached, edit = null, branch = null, renderUserMarkdown = preferences.renderUserMarkdown,
+                                modifier = Modifier.weight(1f).fillMaxWidth())
                         }
                     }
                 }
@@ -1554,6 +1556,7 @@ private fun MessageList(
     edit: ((Int) -> Unit)?,
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
+    renderUserMarkdown: Boolean,
     compact: Boolean = false,
     createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
     foundMessage: Int? = null,
@@ -1733,7 +1736,7 @@ private fun MessageList(
                                 if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)
                             }
                             SelectionContainer {
-                                if (sent) Text(message.content) else RichMarkdown(message.content)
+                                if (sent && !renderUserMarkdown) Text(message.content) else RichMarkdown(message.content)
                             }
                         }
                     }

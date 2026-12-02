@@ -79,6 +79,7 @@ internal data class StudioSettingsRow(
     @ColumnInfo(defaultValue = "1") val showSidebar: Boolean,
     @ColumnInfo(defaultValue = "'NATIVE'") val modelRequestMode: String,
     @ColumnInfo(defaultValue = "0") val desktopScale: Int,
+    @ColumnInfo(defaultValue = "0") val renderUserMarkdown: Boolean,
     @ColumnInfo(defaultValue = "'PRIMARY_ENTER'") val sendShortcut: String,
 )
 
@@ -188,6 +189,7 @@ internal abstract class StudioDao {
                 modelRequestMode = ModelRequestMode.entries.firstOrNull { it.name == settings.modelRequestMode }
                     ?: ModelRequestMode.NATIVE,
                 desktopScale = settings.desktopScale,
+                renderUserMarkdown = settings.renderUserMarkdown,
                 sendShortcut = SendShortcut.entries.firstOrNull { it.name == settings.sendShortcut } ?: SendShortcut.PRIMARY_ENTER,
             ),
             library = library().mapNotNull { row ->
@@ -265,6 +267,7 @@ internal abstract class StudioDao {
                     showSidebar = studio.preferences.showSidebar,
                     modelRequestMode = studio.preferences.modelRequestMode.name,
                     desktopScale = studio.preferences.desktopScale,
+                    renderUserMarkdown = studio.preferences.renderUserMarkdown,
                     sendShortcut = studio.preferences.sendShortcut.name,
                 ),
             )
@@ -274,7 +277,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class],
-    version = 7,
+    version = 8,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -349,13 +352,19 @@ internal val studioMigration6To7 = object : Migration(6, 7) {
     }
 }
 
+internal val studioMigration7To8 = object : Migration(7, 8) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE studio_settings ADD COLUMN renderUserMarkdown INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

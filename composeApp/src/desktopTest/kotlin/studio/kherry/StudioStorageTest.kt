@@ -189,7 +189,7 @@ class StudioStorageTest {
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
                     savedKeys = mapOf(7 to "local-test-key"),
                     preferences = ChatPreferences(StudioTheme.DARK, "使用简体中文回答。", StudioAccent.OCEAN, compact = true, showSidebar = false,
-                        modelRequestMode = ModelRequestMode.NODE_JS, desktopScale = 150, sendShortcut = SendShortcut.SHIFT_ENTER),
+                        modelRequestMode = ModelRequestMode.NODE_JS, desktopScale = 150, renderUserMarkdown = true, sendShortcut = SendShortcut.SHIFT_ENTER),
                 )
                 storage.save(changed)
                 changed
@@ -254,7 +254,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
@@ -263,6 +263,7 @@ class WorkspaceMigrationTest {
                     assertEquals("test", loaded.providers.first { it.id == 6 }.model)
                     assertEquals(listOf(DEFAULT_OPENAI_MODEL), loaded.providers.first { it.id == 0 }.models)
                     assertEquals(DEFAULT_OPENAI_MODEL, loaded.providers.first { it.id == 0 }.model)
+                    assertEquals(false, loaded.preferences.renderUserMarkdown)
                     assertEquals(SendShortcut.PRIMARY_ENTER, loaded.preferences.sendShortcut)
                     assertEquals(ModelRequestMode.NATIVE, loaded.preferences.modelRequestMode)
                     val saved = loaded.copy(library = listOf(LibraryItem("note", LibraryKind.NOTE, "Title", "Body")))
