@@ -142,8 +142,8 @@ internal fun BackupSettings(snapshot: () -> SavedStudio, restore: suspend (Saved
             title = { Text("恢复工作区") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("当前对话、资料库和供应商配置将被备份内容替换。")
-                    Text("备份包含 ${incoming.conversations.size} 条对话、${incoming.library.size} 项资料和 ${incoming.providers.size} 个供应商。",
+                    Text("当前对话、翻译历史、资料库和供应商配置将被备份内容替换。")
+                    Text("备份包含 ${incoming.conversations.size} 条对话、${incoming.translationHistory.size} 条翻译历史、${incoming.library.size} 项资料和 ${incoming.providers.size} 个供应商。",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BackupStatus(progress, status)
                 }

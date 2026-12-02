@@ -254,7 +254,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
@@ -266,6 +266,11 @@ class WorkspaceMigrationTest {
                     assertEquals(false, loaded.preferences.renderUserMarkdown)
                     assertEquals(SendShortcut.PRIMARY_ENTER, loaded.preferences.sendShortcut)
                     assertEquals(ModelRequestMode.NATIVE, loaded.preferences.modelRequestMode)
+                    val entry = TranslationRecord("translation", 12, " source ", " 结果\n", "中文", "fixture")
+                    val withHistory = loaded.copy(translationHistory = listOf(entry))
+                    storage.save(withHistory)
+                    assertEquals(listOf(entry), upgraded.studioDao().load()?.translationHistory)
+                    assertEquals(listOf(entry), decodeBackup(encodeBackup(withHistory)).translationHistory)
                     val saved = loaded.copy(library = listOf(LibraryItem("note", LibraryKind.NOTE, "Title", "Body")))
                     storage.save(saved)
                     assertEquals(saved, upgraded.studioDao().load())

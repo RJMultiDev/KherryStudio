@@ -92,6 +92,17 @@ internal data class LibraryRow(
     @ColumnInfo(defaultValue = "''") val collection: String,
 )
 
+@kotlinx.serialization.Serializable
+@Entity(tableName = "translation_history")
+internal data class TranslationRecord(
+    @PrimaryKey val id: String,
+    val createdAt: Long,
+    val source: String,
+    val output: String,
+    val language: String,
+    val modelLabel: String,
+)
+
 @Dao
 internal abstract class StudioDao {
     @Query("SELECT * FROM studio_settings WHERE id = 0")
@@ -111,6 +122,15 @@ internal abstract class StudioDao {
 
     @Query("SELECT * FROM library_items")
     abstract suspend fun library(): List<LibraryRow>
+
+    @Query("SELECT * FROM translation_history ORDER BY createdAt DESC, id DESC")
+    abstract suspend fun translationHistory(): List<TranslationRecord>
+
+    @Upsert
+    abstract suspend fun putTranslations(entries: List<TranslationRecord>)
+
+    @Query("DELETE FROM translation_history WHERE id = :id")
+    abstract suspend fun deleteTranslation(id: String)
 
     @Upsert
     abstract suspend fun putLibrary(items: List<LibraryRow>)
@@ -192,6 +212,7 @@ internal abstract class StudioDao {
                 renderUserMarkdown = settings.renderUserMarkdown,
                 sendShortcut = SendShortcut.entries.firstOrNull { it.name == settings.sendShortcut } ?: SendShortcut.PRIMARY_ENTER,
             ),
+            translationHistory = translationHistory(),
             library = library().mapNotNull { row ->
                 LibraryKind.entries.firstOrNull { it.name == row.kind }?.let { kind ->
                     LibraryItem(row.id, kind, row.title, row.body, row.collection)
@@ -246,6 +267,14 @@ internal abstract class StudioDao {
             if (changed.isNotEmpty()) putModels(changed)
         }
 
+        if (previous?.translationHistory != studio.translationHistory) {
+            val oldRecords = previous?.translationHistory.orEmpty().associateBy { it.id }
+            val currentIds = studio.translationHistory.mapTo(mutableSetOf()) { it.id }
+            oldRecords.keys.filterNot { it in currentIds }.forEach { deleteTranslation(it) }
+            val changed = studio.translationHistory.filter { oldRecords[it.id] != it }
+            if (changed.isNotEmpty()) putTranslations(changed)
+        }
+
         val previousLibrary = previous?.library.orEmpty().associateBy { it.id }
         val libraryIds = studio.library.map { it.id }.toSet()
         previousLibrary.keys.filterNot { it in libraryIds }.forEach { deleteLibraryItem(it) }
@@ -276,8 +305,8 @@ internal abstract class StudioDao {
 }
 
 @Database(
-    entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class],
-    version = 8,
+    entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class, TranslationRecord::class],
+    version = 9,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -358,13 +387,21 @@ internal val studioMigration7To8 = object : Migration(7, 8) {
     }
 }
 
+internal val studioMigration8To9 = object : Migration(8, 9) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("""CREATE TABLE IF NOT EXISTS translation_history (
+            id TEXT NOT NULL PRIMARY KEY, createdAt INTEGER NOT NULL, source TEXT NOT NULL,
+            output TEXT NOT NULL, language TEXT NOT NULL, modelLabel TEXT NOT NULL)""")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
 private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

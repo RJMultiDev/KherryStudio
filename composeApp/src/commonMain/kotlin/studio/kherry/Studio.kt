@@ -312,6 +312,7 @@ private fun ChatStudio(
     val sessionKeys = remember { mutableStateMapOf<Int, String>().apply { putAll(initial.savedKeys) } }
     var preferences by remember { mutableStateOf(initial.preferences) }
     val requestMode = preferences.modelRequestMode
+    val translationHistory = remember { initial.translationHistory.toMutableStateList() }
     val library = remember {
         val providerIds = providers.map { it.id }.toSet()
         mutableStateListOf<LibraryItem>().apply {
@@ -399,7 +400,7 @@ private fun ChatStudio(
     }
 
     fun snapshot() = SavedStudio(
-        conversations.map { it.snapshot() }, active.id, providers.toList(), providerId, savedKeys.toMap(), preferences, library.toList(),
+        conversations.map { it.snapshot() }, active.id, providers.toList(), providerId, savedKeys.toMap(), preferences, library.toList(), translationHistory.toList(),
     )
 
     suspend fun persistCurrent(): Boolean = persistenceLock.withLock {
@@ -1080,6 +1081,8 @@ private fun ChatStudio(
                             preferences = restored.preferences
                             settingsDraft = restored.preferences.copy(modelRequestMode = ModelRequestMode.NATIVE)
                             requestModeDraft = restored.preferences.modelRequestMode
+                            translationHistory.clear()
+                            translationHistory.addAll(restored.translationHistory)
                             library.clear()
                             library.addAll(restored.library)
                         }
@@ -1232,7 +1235,9 @@ private fun ChatStudio(
                                 WorkspacePanel.BACKUP -> BackupSettings(::snapshot, restoreFromBackup)
                                 WorkspacePanel.GATEWAY -> GatewaySettings(gateway, gatewayBusy, gatewayError, ::toggleGateway)
                                 WorkspacePanel.TRANSLATE -> TranslationSettings(
-                                    provider, sessionKeys[provider.id].orEmpty(), requestMode, insert = {
+                                    provider, sessionKeys[provider.id].orEmpty(), requestMode,
+                                    history = translationHistory, record = { translationHistory.add(0, it) },
+                                    remove = { translationHistory.remove(it) }, insert = {
                                         insertFromSettings(it)
                                         closePanel()
                                     },

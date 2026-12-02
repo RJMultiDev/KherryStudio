@@ -29,6 +29,7 @@ internal data class SavedStudio(
     val savedKeys: Map<Int, String> = emptyMap(),
     val preferences: ChatPreferences = ChatPreferences(),
     val library: List<LibraryItem> = emptyList(),
+    val translationHistory: List<TranslationRecord> = emptyList(),
 )
 
 @Serializable

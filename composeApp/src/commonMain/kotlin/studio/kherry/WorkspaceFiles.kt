@@ -56,6 +56,8 @@ internal fun decodeBackup(contents: String): SavedStudio {
     require(studio.conversations.isNotEmpty() && studio.providers.isNotEmpty() &&
         studio.conversations.map { it.id }.toSet().size == studio.conversations.size &&
         studio.providers.map { it.id }.toSet().size == studio.providers.size &&
+        studio.translationHistory.all { it.id.isNotBlank() && it.source.isNotBlank() && it.output.isNotBlank() && it.language.isNotBlank() } &&
+        studio.translationHistory.distinctBy { it.id }.size == studio.translationHistory.size &&
         studio.library.map { it.id }.toSet().size == studio.library.size &&
         studio.conversations.any { it.id == studio.activeId } &&
         studio.providers.any { it.id == studio.providerId } &&

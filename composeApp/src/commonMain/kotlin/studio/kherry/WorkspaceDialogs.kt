@@ -426,10 +426,16 @@ internal fun TranslationSettings(
     provider: ProviderProfile,
     apiKey: String,
     requestMode: ModelRequestMode,
+    history: List<TranslationRecord>,
+    record: (TranslationRecord) -> Unit,
+    remove: (TranslationRecord) -> Unit,
     insert: (String) -> Unit,
 ) {
     var source by remember { mutableStateOf("") }
     var language by remember { mutableStateOf("英语") }
+    var historyOpen by remember { mutableStateOf(false) }
+    var replaceWith by remember { mutableStateOf<TranslationRecord?>(null) }
+    var resultModel by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var showResult by remember { mutableStateOf(false) }
     var resultSource by remember { mutableStateOf("") }
@@ -451,6 +457,8 @@ internal fun TranslationSettings(
         if (request != null || importing || exporting || source.isBlank() || language.isBlank()) return
         val prompt = source
         val target = language.trim()
+        val modelLabel = "${provider.name} · ${provider.model}"
+        resultModel = modelLabel
         resultSource = prompt
         resultLanguage = target
         output = ""
@@ -467,6 +475,8 @@ internal fun TranslationSettings(
                     Message("user", prompt),
                 ), requestMode = requestMode) { output += it }
                 complete = output.isNotBlank()
+                if (complete) record(TranslationRecord(Uuid.random().toString(), kotlin.time.Clock.System.now().toEpochMilliseconds(),
+                    prompt, output, target, modelLabel))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -498,8 +508,39 @@ internal fun TranslationSettings(
         }
     }
 
+    fun loadTranslation(item: TranslationRecord) {
+        source = item.source
+        resultSource = item.source
+        language = item.language
+        resultLanguage = item.language
+        resultModel = item.modelLabel
+        output = item.output
+        complete = true
+        stopped = false
+        translationError = null
+        importError = null
+        copyNotice = null
+        exportNotice = null
+        showResult = true
+        historyOpen = false
+        replaceWith = null
+    }
+
+    if (historyOpen && replaceWith == null) {
+        TranslationHistoryDialog(history, close = { historyOpen = false }, remove = remove, load = { item ->
+            if (source.isNotBlank() && (source != item.source || language.trim() != item.language)) replaceWith = item
+            else loadTranslation(item)
+        })
+    }
+    replaceWith?.let { entry ->
+        ConfirmAction("用历史记录替换当前原文和目标语言？", "载入", { replaceWith = null }) { loadTranslation(entry) }
+    }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("${provider.name} · ${provider.model}", style = MaterialTheme.typography.bodySmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (showResult) resultModel else "${provider.name} · ${provider.model}",
+                modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            TextButton(enabled = !busy && !importing && !exporting, onClick = { historyOpen = true }) { Text("翻译历史") }
+        }
         if (resultLanguage.isNotBlank()) {
             SingleChoiceSegmentedButtonRow(Modifier.widthIn(max = 240.dp).fillMaxWidth()) {
                 SegmentedButton(selected = !showResult, onClick = { showResult = false },
@@ -635,4 +676,61 @@ internal fun TranslationSettings(
             },
         )
     }
+}
+
+@Composable
+private fun TranslationHistoryDialog(
+    history: List<TranslationRecord>,
+    close: () -> Unit,
+    remove: (TranslationRecord) -> Unit,
+    load: (TranslationRecord) -> Unit,
+) {
+    var preview by remember { mutableStateOf<TranslationRecord?>(null) }
+    var deleting by remember { mutableStateOf<TranslationRecord?>(null) }
+    val entry = preview
+    val pending = deleting
+    if (pending != null) {
+        ConfirmAction("删除这条翻译历史？", "删除", { deleting = null }) {
+            remove(pending)
+            deleting = null
+            preview = null
+        }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = { if (entry != null) preview = null else close() },
+        title = { Text(if (entry == null) "翻译历史" else "历史译文 · ${entry.language}") },
+        text = {
+            if (entry != null) {
+                Column(Modifier.fillMaxWidth().settingsVerticalScroll(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(entry.modelLabel, style = MaterialTheme.typography.labelMedium)
+                    Text("原文", style = MaterialTheme.typography.titleSmall)
+                    SelectionContainer { Text(entry.source) }
+                    HorizontalDivider()
+                    Text("译文", style = MaterialTheme.typography.titleSmall)
+                    SelectionContainer { Text(entry.output) }
+                    TextButton(onClick = { deleting = entry }) { Text("删除记录", color = MaterialTheme.colorScheme.error) }
+                }
+            } else if (history.isEmpty()) {
+                Text("完成翻译后，可在这里查看原文和译文。")
+            } else {
+                val list = rememberLazyListState()
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).settingsTouchScroll(list), state = list) {
+                    items(history, key = { it.id }) { item ->
+                        ListItem(
+                            modifier = Modifier.clickable { preview = item },
+                            overlineContent = { Text(item.language + " · " + item.modelLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            headlineContent = { Text(item.source, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(item.output, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (entry == null) TextButton(onClick = close) { Text("关闭") }
+            else TextButton(onClick = { load(entry) }) { Text("载入到翻译面板") }
+        },
+        dismissButton = { if (entry != null) TextButton(onClick = { preview = null }) { Text("返回历史") } },
+    )
 }
