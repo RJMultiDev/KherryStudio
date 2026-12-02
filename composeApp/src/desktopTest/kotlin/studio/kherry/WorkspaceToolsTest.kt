@@ -43,11 +43,11 @@ class WorkspaceToolsTest {
         val markdown = "## 结论\n\n    val answer = 42\n"
         val reply = Message("assistant", markdown)
         assertEquals(LibraryItem("note", LibraryKind.NOTE, "对话标题", markdown),
-            reply.replyNoteDraft("note", "对话标题"))
-        assertFalse(reply.copy(role = "user").canCreateReplyNote)
-        assertFalse(reply.copy(incomplete = true).canCreateReplyNote)
-        assertFalse(reply.copy(content = "  ").canCreateReplyNote)
-        assertFalse(reply.copy(image = ChatImage("图.png", "image/png", "")).canCreateReplyNote)
+            reply.replyLibraryDraft("note", "对话标题", LibraryKind.NOTE))
+        assertFalse(reply.copy(role = "user").canSaveReplyText)
+        assertFalse(reply.copy(incomplete = true).canSaveReplyText)
+        assertFalse(reply.copy(content = "  ").canSaveReplyText)
+        assertFalse(reply.copy(image = ChatImage("图.png", "image/png", "")).canSaveReplyText)
     }
 
     @Test

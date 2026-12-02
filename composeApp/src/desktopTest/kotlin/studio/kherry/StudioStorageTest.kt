@@ -37,6 +37,34 @@ class StudioStorageTest {
     }
 
     @Test
+    fun savedReplyCanBeRetrievedFromItsCollectionAfterReopening() = runBlocking {
+        val dir = Files.createTempDirectory("kherry-reply-source")
+        val path = dir.resolve("studio.db")
+        try {
+            val source = Message("assistant", "Mercury sample").replyLibraryDraft("new", "Test", LibraryKind.SOURCE, " Planets ")
+            val stale = LibraryItem("stale", LibraryKind.VECTOR_INDEX, "Index",
+                """{"providerId":0,"endpoint":"https://example.org","model":"old","revisions":{},"passages":[]}""", "Planets")
+            open(path).use { db ->
+                val storage = StudioStorage(db.studioDao()) { null }
+                storage.save(storage.load().copy(library = listOf(stale, source)))
+            }
+            open(path).use { db ->
+                val items = StudioStorage(db.studioDao()) { null }.load().library
+                assertEquals(source, items.first { it.id == "new" })
+                assertTrue(items.first { it.id == "stale" }.readKnowledgeIndex() != null)
+                for (collection in listOf("Planets", "")) {
+                    val (context, vector) = retrieveKnowledge("Mercury", collection, items, emptyList(), emptyMap(), ModelRequestMode.NATIVE)
+                    assertTrue(context.contains(source.body))
+                    assertTrue(!vector)
+                }
+                assertTrue(retrieveKnowledge("Mercury", "Other", items, emptyList(), emptyMap(), ModelRequestMode.NATIVE).first.isEmpty())
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun nearLimitImportedIdsLeaveSpaceForNewEntriesAndBackups() {
         val highest = Int.MAX_VALUE - 1
         assertEquals(highest, nextWorkspaceId(listOf(0, highest - 1)))

@@ -17,12 +17,13 @@ internal data class LibraryItem(
     val collection: String = "",
 )
 
-internal val Message.canCreateReplyNote: Boolean
+internal val Message.canSaveReplyText: Boolean
     get() = role == "assistant" && !incomplete && image == null && content.isNotBlank()
 
-internal fun Message.replyNoteDraft(id: String, conversationTitle: String): LibraryItem {
-    require(canCreateReplyNote)
-    return LibraryItem(id, LibraryKind.NOTE, conversationTitle, content)
+internal fun Message.replyLibraryDraft(id: String, conversationTitle: String, kind: LibraryKind, collection: String = ""): LibraryItem {
+    require(canSaveReplyText)
+    require(kind == LibraryKind.NOTE || kind == LibraryKind.SOURCE)
+    return LibraryItem(id, kind, conversationTitle, content, if (kind == LibraryKind.SOURCE) collection.trim() else "")
 }
 
 internal fun Message.standaloneMarkdown(): String {

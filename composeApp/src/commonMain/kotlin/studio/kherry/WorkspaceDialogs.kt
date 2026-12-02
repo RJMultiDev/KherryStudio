@@ -58,10 +58,20 @@ internal fun WorkspaceLibrary(
         } else {
             LibraryDocumentEditor(
                 editing,
+                collections = items.asSequence().filter { it.kind == LibraryKind.SOURCE }
+                    .map { it.collection }.filter { it.isNotBlank() }.distinct().sorted().toList(),
                 stored = items.any { it.id == editing.id },
                 reportDirty = reportDocumentDirty,
                 save = {
+                    val newSource = it.kind == LibraryKind.SOURCE && items.none { item -> item.id == it.id }
                     save(it)
+                    if (newSource) {
+                        section = LibraryKind.SOURCE
+                        query = ""
+                        val index = items.filter { item -> item.kind == section }.sortedBy { item -> item.title }
+                            .indexOfFirst { item -> item.id == it.id }
+                        listState.requestScrollToItem(index.coerceAtLeast(0))
+                    }
                     edit(null)
                 },
             )
@@ -307,6 +317,7 @@ private fun LibraryFilePreview(item: LibraryItem) {
 @Composable
 private fun LibraryDocumentEditor(
     editor: LibraryItem,
+    collections: List<String>,
     stored: Boolean,
     reportDirty: (Boolean) -> Unit,
     save: (LibraryItem) -> Unit,
@@ -330,10 +341,28 @@ private fun LibraryDocumentEditor(
                     modifier = Modifier.fillMaxWidth(), label = { Text("标题") }, singleLine = true,
                 )
                 if (editor.kind == LibraryKind.SOURCE) {
+                    var chooseCollection by remember { mutableStateOf(false) }
                     OutlinedTextField(
                         draft.collection, { draft = draft.copy(collection = it) },
                         modifier = Modifier.fillMaxWidth(), label = { Text("知识集合") }, singleLine = true,
-                        supportingText = { Text("同名集合可在对话中一起检索。") },
+                        supportingText = { Text("可输入新集合；留空的资料可通过「全部知识资料」检索。") },
+                        trailingIcon = if (collections.isEmpty()) null else {
+                            {
+                                Box {
+                                    IconButton(onClick = { chooseCollection = true }) {
+                                        StudioGlyph(StudioIcon.DOWN, "选择已有知识集合")
+                                    }
+                                    DropdownMenu(chooseCollection, { chooseCollection = false }) {
+                                        collections.forEach { name ->
+                                            DropdownMenuItem(text = { Text(name) }, onClick = {
+                                                draft = draft.copy(collection = name)
+                                                chooseCollection = false
+                                            })
+                                        }
+                                    }
+                                }
+                            }
+                        },
                     )
                 }
                 if (editor.kind == LibraryKind.NOTE) {

@@ -662,9 +662,9 @@ private fun ChatStudio(
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
                                     },
-                                    createNote = { reply ->
+                                    createLibraryDraft = { reply, kind ->
                                         openSettings(SettingsSection.LIBRARY)
-                                        libraryEditor = reply.replyNoteDraft(Uuid.random().toString(), active.title)
+                                        libraryEditor = reply.replyLibraryDraft(Uuid.random().toString(), active.title, kind, knowledgeSelection.orEmpty())
                                     },
                                     retry = ::retry,
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
@@ -1360,7 +1360,7 @@ private fun MessageList(
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
     compact: Boolean = false,
-    createNote: ((Message) -> Unit)? = null,
+    createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
     retry: (() -> Unit)? = null,
     position: ChatReadingPosition = remember(chat) { ChatReadingPosition() },
 ) {
@@ -1486,10 +1486,14 @@ private fun MessageList(
                                             }
                                         }
                                     })
-                                if (createNote != null && message.canCreateReplyNote) {
+                                if (createLibraryDraft != null && message.canSaveReplyText) {
                                     DropdownMenuItem(text = { Text("将回复存为笔记") }, onClick = {
                                         actions = false
-                                        createNote(message)
+                                        createLibraryDraft(message, LibraryKind.NOTE)
+                                    })
+                                    DropdownMenuItem(text = { Text("将回复加入知识资料") }, onClick = {
+                                        actions = false
+                                        createLibraryDraft(message, LibraryKind.SOURCE)
                                     })
                                 }
                                 if (sent && edit != null) {
