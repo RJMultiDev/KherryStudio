@@ -11,6 +11,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -28,6 +31,69 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+
+internal data class ChatSearchHit(val index: Int, val excerpt: String)
+
+internal fun findChatMessages(messages: List<Message>, query: String, streaming: Boolean): List<ChatSearchHit> {
+    val term = query.trim()
+    if (term.isEmpty()) return emptyList()
+    return messages.mapIndexedNotNull { index, message ->
+        if (streaming && index == messages.lastIndex && message.incomplete) return@mapIndexedNotNull null
+        for (field in listOfNotNull(message.content, message.image?.name)) {
+            val start = field.indexOf(term, ignoreCase = true)
+            if (start >= 0) {
+                val from = (start - 12).coerceAtLeast(0)
+                val to = (start + term.length.coerceAtMost(80) + 24).coerceAtMost(field.length)
+                val snippet = field.substring(from, to).replace('\n', ' ')
+                return@mapIndexedNotNull ChatSearchHit(index,
+                    (if (from > 0) "…" else "") + snippet + (if (to < field.length) "…" else ""))
+            }
+        }
+        null
+    }
+}
+
+@Composable
+internal fun ConversationFindBar(chat: Conversation, locate: (Int?) -> Unit, close: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var cursor by remember(query) { mutableIntStateOf(0) }
+    val hits by remember(chat) { derivedStateOf { findChatMessages(chat.messages, query, chat.request != null) } }
+    val current = cursor.coerceIn(0, hits.lastIndex.coerceAtLeast(0))
+    val hit = hits.getOrNull(current)
+    LaunchedEffect(query, hit?.index) { locate(hit?.index) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    fun move(step: Int) {
+        if (hits.isEmpty()) return
+        cursor = (current + step + hits.size) % hits.size
+        if (cursor == current) locate(hit?.index)
+    }
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).onPreviewKeyEvent { event ->
+        when (event.key) {
+            Key.Escape -> { if (event.type == KeyEventType.KeyDown) close(); true }
+            else -> false
+        }
+    }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus)
+                .onPreviewKeyEvent { event ->
+                    if (event.key != Key.Enter && event.key != Key.NumPadEnter) false
+                    else {
+                        if (event.type == KeyEventType.KeyDown) move(if (event.isShiftPressed) -1 else 1)
+                        true
+                    }
+                }, singleLine = true, label = { Text("查找消息") })
+            IconButton(onClick = { move(-1) }, enabled = hits.isNotEmpty()) { StudioGlyph(StudioIcon.BACK, "上一条匹配消息") }
+            IconButton(onClick = { move(1) }, enabled = hits.isNotEmpty()) { StudioGlyph(StudioIcon.NEXT, "下一条匹配消息") }
+            IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭查找") }
+        }
+        if (query.isNotBlank()) Text(
+            if (hit == null) "没有匹配的消息" else "第 ${current + 1} / ${hits.size} 条 · ${hit.excerpt}",
+            Modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 @Composable
 internal fun EditTextDialog(

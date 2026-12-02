@@ -231,6 +231,8 @@ private fun ChatStudio(
     var gatewayBusy by remember { mutableStateOf(false) }
     var gatewayError by remember { mutableStateOf<String?>(null) }
     var searchApiKey by remember { mutableStateOf("") }
+    var findOpen by remember(active) { mutableStateOf(false) }
+    var foundMessage by remember(active) { mutableStateOf<Int?>(null) }
     var workspaceMenu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
@@ -442,7 +444,11 @@ private fun ChatStudio(
         Surface(Modifier.fillMaxSize(), color = colors.surfaceContainer) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) && event.key == Key.K) {
+                    if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) &&
+                        event.key == Key.F && dialog == null && !settingsOpen && active.messages.isNotEmpty()) {
+                        findOpen = true
+                        true
+                    } else if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) && event.key == Key.K) {
                         dialog = WorkspacePanel.QUICK
                         true
                     } else false
@@ -587,6 +593,10 @@ private fun ChatStudio(
                                         HorizontalDivider()
                                     }
                                     DropdownMenuItem(text = { Text("对话预设") }, onClick = { panel(WorkspacePanel.PRESETS) })
+                                    DropdownMenuItem(text = { Text("在此对话查找") }, enabled = active.messages.isNotEmpty(), onClick = {
+                                        workspaceMenu = false
+                                        findOpen = true
+                                    })
                                     DropdownMenuItem(text = { Text("重命名对话") }, onClick = { panel(WorkspacePanel.RENAME) })
                                     DropdownMenuItem(text = { Text(if (active.pinned) "取消置顶" else "置顶对话") }, onClick = {
                                         active.pinned = !active.pinned
@@ -646,6 +656,16 @@ private fun ChatStudio(
                             TextButton(onClick = { saveAttempt++ }) { Text("保存对话失败，点此重试") }
                         }
                         key(active) {
+                            if (findOpen) ConversationFindBar(active, locate = { index ->
+                                foundMessage = index
+                                if (index != null) {
+                                    active.readingPosition.following = false
+                                    active.readingPosition.list.requestScrollToItem(index)
+                                }
+                            }, close = {
+                                findOpen = false
+                                foundMessage = null
+                            })
                             if (active.messages.isEmpty()) {
                                 if (centerComposer) {
                                     Spacer(Modifier.weight(1f))
@@ -666,6 +686,7 @@ private fun ChatStudio(
                                         openSettings(SettingsSection.LIBRARY)
                                         libraryEditor = reply.replyLibraryDraft(Uuid.random().toString(), active.title, kind, knowledgeSelection.orEmpty())
                                     },
+                                    foundMessage = foundMessage,
                                     retry = ::retry,
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
                                     compact = preferences.compact,
@@ -1361,6 +1382,7 @@ private fun MessageList(
     modifier: Modifier,
     compact: Boolean = false,
     createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
+    foundMessage: Int? = null,
     retry: (() -> Unit)? = null,
     position: ChatReadingPosition = remember(chat) { ChatReadingPosition() },
 ) {
@@ -1442,6 +1464,7 @@ private fun MessageList(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        if (foundMessage == index) StudioGlyph(StudioIcon.SEARCH, "查找命中", Modifier.size(18.dp))
                         Text(if (sent) "你" else "助手", style = MaterialTheme.typography.titleSmall)
                         if (!sent) {
                             val status = when {

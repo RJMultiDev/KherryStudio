@@ -20,6 +20,18 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun chatSearchNavigatesByMessageAndIgnoresOnlyTheActivePartialReply() {
+        val messages = listOf(Message("user", "A match and another MATCH"),
+            Message("user", "", image = ChatImage("Match.png", "image/png", "")),
+            Message("assistant", "partial match", incomplete = true))
+        assertEquals(listOf(0, 1), findChatMessages(messages, " MATCH ", true).map { it.index })
+        assertEquals("Match.png", findChatMessages(messages, ".png", true).single().excerpt)
+        assertEquals(listOf(0, 1, 2), findChatMessages(messages, "match", false).map { it.index })
+        assertTrue(findChatMessages(messages, " ", false).isEmpty())
+        assertTrue(findChatMessages(messages, "missing", false).isEmpty())
+    }
+
+    @Test
     fun draftCommitKeepsFormattingAndExplicitTitles() {
         val text = "    val example = 1\n"
         val renamed = Conversation(SavedConversation(1, title = "代码", draft = text))
