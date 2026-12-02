@@ -426,12 +426,13 @@ internal fun TranslationSettings(
     provider: ProviderProfile,
     apiKey: String,
     requestMode: ModelRequestMode,
+    initialSource: String,
     history: List<TranslationRecord>,
     record: (TranslationRecord) -> Unit,
     remove: (TranslationRecord) -> Unit,
     insert: (String) -> Unit,
 ) {
-    var source by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf(initialSource) }
     var language by remember { mutableStateOf("英语") }
     var choosingLanguage by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }

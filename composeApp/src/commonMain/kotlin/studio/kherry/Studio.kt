@@ -334,6 +334,7 @@ private fun ChatStudio(
     var findOpen by remember(active) { mutableStateOf(false) }
     var foundMessage by remember(active) { mutableStateOf<Int?>(null) }
     var workspaceMenu by remember { mutableStateOf(false) }
+    var translationSource by remember { mutableStateOf("") }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
     var editorIndex by remember { mutableStateOf<Int?>(null) }
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
@@ -819,6 +820,11 @@ private fun ChatStudio(
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
                                     },
+                                    openTranslation = { text ->
+                                        openSettings(SettingsSection.TOOLS)
+                                        translationSource = text
+                                        dialog = WorkspacePanel.TRANSLATE
+                                    },
                                     createLibraryDraft = { reply, kind ->
                                         openSettings(SettingsSection.LIBRARY)
                                         libraryEditor = reply.replyLibraryDraft(Uuid.random().toString(), active.title, kind, knowledgeSelection.orEmpty())
@@ -1052,7 +1058,10 @@ private fun ChatStudio(
                         confirmButton = { TextButton(onClick = { workspaceError = null }) { Text("关闭") } },
                     )
                 }
-                val closePanel = { dialog = null }
+                val closePanel = {
+                    translationSource = ""
+                    dialog = null
+                }
                 val settingsTool = dialog?.takeIf {
                     settingsOpen && settingsSection == SettingsSection.TOOLS &&
                         (it == WorkspacePanel.QUICK || it == WorkspacePanel.BACKUP ||
@@ -1236,6 +1245,7 @@ private fun ChatStudio(
                                 WorkspacePanel.GATEWAY -> GatewaySettings(gateway, gatewayBusy, gatewayError, ::toggleGateway)
                                 WorkspacePanel.TRANSLATE -> TranslationSettings(
                                     provider, sessionKeys[provider.id].orEmpty(), requestMode,
+                                    initialSource = translationSource,
                                     history = translationHistory, record = { translationHistory.add(0, it) },
                                     remove = { translationHistory.remove(it) }, insert = {
                                         insertFromSettings(it)
@@ -1267,7 +1277,10 @@ private fun ChatStudio(
                                     },
                                     store = { library.add(it.asLibraryItem(Uuid.random().toString())) },
                                 )
-                                else -> WorkspaceToolSections { dialog = it }
+                                else -> WorkspaceToolSections {
+                                    translationSource = ""
+                                    dialog = it
+                                }
                             }
                         }
                     }
@@ -1586,6 +1599,7 @@ private fun MessageList(
     modifier: Modifier,
     renderUserMarkdown: Boolean,
     compact: Boolean = false,
+    openTranslation: ((String) -> Unit)? = null,
     createLibraryDraft: ((Message, LibraryKind) -> Unit)? = null,
     foundMessage: Int? = null,
     retry: (() -> Unit)? = null,
@@ -1723,6 +1737,12 @@ private fun MessageList(
                                             }
                                         }
                                     })
+                                if (openTranslation != null && message.role == "assistant" && !message.incomplete && message.content.isNotBlank()) {
+                                    DropdownMenuItem(text = { Text("在翻译工具中打开正文") }, onClick = {
+                                        actions = false
+                                        openTranslation(message.content)
+                                    })
+                                }
                                 if (createLibraryDraft != null && message.canSaveReplyText) {
                                     DropdownMenuItem(text = { Text("将回复存为笔记") }, onClick = {
                                         actions = false
