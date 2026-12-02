@@ -66,4 +66,7 @@ internal actual fun DetachedWorkspaceWindow(
     content: @androidx.compose.runtime.Composable () -> Unit,
 ) = Unit
 
+internal actual fun chatImageSaveDialogSettings() =
+    io.github.vinceglb.filekit.dialogs.FileKitDialogSettings.createDefault()
+
 internal actual fun clipboardText(): String? = platform.UIKit.UIPasteboard.generalPasteboard.string

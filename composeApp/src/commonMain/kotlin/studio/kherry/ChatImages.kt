@@ -73,6 +73,24 @@ internal fun clipboardChatImage(bytes: ByteArray): ChatImage {
     return ChatImage("剪贴板图片.$extension", type, Base64.Default.encode(bytes))
 }
 
+internal fun ChatImage.originalMediaFile(): MediaFile {
+    val raw = bytes()
+    val type = supportedImageMimeType(raw) ?: error("无法读取图片原文件。")
+    val filename = name.substringAfterLast('/').substringAfterLast('\\').trim()
+    val oldExtension = filename.substringAfterLast('.', "").lowercase()
+    val extension = when (type) {
+        "image/jpeg" -> if (oldExtension == "jpeg") "jpeg" else "jpg"
+        else -> type.substringAfter('/')
+    }
+    val stem = filename.substringBeforeLast('.').map { character ->
+        if (character.code < 32 || character in "<>:\"/\\|?*") '_' else character
+    }.joinToString("").trim(' ', '.')
+    val safeStem = if (stem.isBlank() || windowsReservedImageName.matches(stem.substringBefore('.'))) "图片" else stem
+    return MediaFile("$safeStem.$extension", raw)
+}
+
+private val windowsReservedImageName = Regex("CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]", RegexOption.IGNORE_CASE)
+
 internal suspend fun pickChatImages(existing: List<ChatImage>): List<ChatImage> {
     // FileKit can silently trim a result when given maxItems. Validate the complete selection here.
     val files = FileKit.openFilePicker(

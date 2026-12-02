@@ -25,6 +25,7 @@ import java.util.zip.ZipOutputStream
 import javax.sound.sampled.TargetDataLine
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -418,6 +419,25 @@ class WorkspaceToolsTest {
         } finally {
             directory.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun originalImageExportPreservesBytesAndUsesTheActualFormat() {
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 2, 3, 4)
+        val webp = "RIFF0000WEBPbytes".encodeToByteArray()
+
+        fun assertExport(name: String, declaredType: String, bytes: ByteArray, expected: String) {
+            val media = ChatImage(name, declaredType, Base64.Default.encode(bytes)).originalMediaFile()
+            assertEquals(expected, media.name)
+            assertContentEquals(bytes, media.bytes)
+        }
+
+        assertExport("../screen.webp", "image/webp", png, "screen.png")
+        assertExport("C:\\temp\\picture.JPEG", "image/jpeg", jpeg, "picture.jpeg")
+        assertExport("no suffix", "image/webp", webp, "no suffix.webp")
+        assertExport("CON.png", "image/png", png, "图片.png")
+        assertFailsWith<IllegalStateException> { ChatImage("broken.png", "image/png", "YQ==").originalMediaFile() }
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {

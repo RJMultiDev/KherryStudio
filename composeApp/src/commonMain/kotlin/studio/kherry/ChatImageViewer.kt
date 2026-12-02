@@ -28,9 +28,18 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
+private val chatImageSaveMutex = Mutex()
+
+internal expect fun chatImageSaveDialogSettings(): FileKitDialogSettings
 
 @Composable
 internal fun ChatImageViewer(images: List<ChatImage>, initialIndex: Int, close: () -> Unit) {
@@ -39,7 +48,36 @@ internal fun ChatImageViewer(images: List<ChatImage>, initialIndex: Int, close: 
     val focus = remember { FocusRequester() }
     val colors = MaterialTheme.colorScheme
 
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    var saving by remember { mutableStateOf(false) }
+    Dialog(
+        onDismissRequest = { if (!saving) close() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val scope = rememberCoroutineScope()
+        val feedback = remember { SnackbarHostState() }
+        fun saveOriginal() {
+            if (saving) return
+            if (!chatImageSaveMutex.tryLock()) {
+                scope.launch { feedback.showSnackbar("已有图片保存窗口打开。") }
+                return
+            }
+            saving = true
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                val notice = try {
+                    val settings = chatImageSaveDialogSettings()
+                    val file = withContext(Dispatchers.Default) { attachment.originalMediaFile() }
+                    if (exportMedia(file, settings)) "已保存原图。" else null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    "无法保存原图。请检查图片和保存位置后重试。"
+                } finally {
+                    saving = false
+                    chatImageSaveMutex.unlock()
+                }
+                if (notice != null) feedback.showSnackbar(notice)
+            }
+        }
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(8.dp), contentAlignment = Alignment.Center) {
             Surface(
                 Modifier.widthIn(max = 1040.dp).fillMaxWidth().heightIn(max = 780.dp).fillMaxHeight()
@@ -48,7 +86,7 @@ internal fun ChatImageViewer(images: List<ChatImage>, initialIndex: Int, close: 
                         when (event.key) {
                             Key.DirectionLeft -> { if (index > 0) index--; true }
                             Key.DirectionRight -> { if (index < images.lastIndex) index++; true }
-                            Key.Escape -> { close(); true }
+                            Key.Escape -> { if (!saving) close(); true }
                             else -> false
                         }
                     }.focusRequester(focus).focusable(),
@@ -74,13 +112,22 @@ internal fun ChatImageViewer(images: List<ChatImage>, initialIndex: Int, close: 
                                 StudioGlyph(StudioIcon.NEXT, "下一张图片")
                             }
                         }
-                        IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭图片预览") }
+                        IconButton(enabled = !saving, onClick = ::saveOriginal) {
+                            StudioGlyph(StudioIcon.DOWNLOAD, "保存原图")
+                        }
+                        IconButton(enabled = !saving, onClick = close) {
+                            StudioGlyph(StudioIcon.CLOSE, "关闭图片预览")
+                        }
                     }
                     key(index) {
                         ChatImageViewport(attachment, Modifier.weight(1f))
                     }
                 }
             }
+            SnackbarHost(
+                feedback,
+                Modifier.align(Alignment.BottomCenter).widthIn(max = 500.dp).padding(start = 12.dp, end = 12.dp, bottom = 56.dp),
+            )
         }
         LaunchedEffect(focus) { focus.requestFocus() }
     }

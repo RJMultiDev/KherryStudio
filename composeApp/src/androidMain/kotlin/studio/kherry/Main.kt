@@ -136,6 +136,9 @@ internal actual fun copyText(text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText("Kherry Studio", text))
 }
 
+internal actual fun chatImageSaveDialogSettings() =
+    io.github.vinceglb.filekit.dialogs.FileKitDialogSettings.createDefault()
+
 internal actual fun clipboardText(): String? =
     androidAppContext.getSystemService(ClipboardManager::class.java).primaryClip
         ?.getItemAt(0)?.coerceToText(androidAppContext)?.toString()

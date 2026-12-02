@@ -199,6 +199,13 @@ private fun WithCodeFileDialogParent(window: java.awt.Window, content: @Composab
     CompositionLocalProvider(LocalCodeFileDialogSettings provides settings, content = content)
 }
 
+internal actual fun chatImageSaveDialogSettings(): FileKitDialogSettings {
+    val focus = KeyboardFocusManager.getCurrentKeyboardFocusManager()
+    val owner = focus.focusedWindow ?: focus.activeWindow
+    return if (owner == null) FileKitDialogSettings(title = "保存原图")
+    else FileKitDialogSettings(title = "保存原图", parent = FileKitDialogParent.awt(owner))
+}
+
 internal actual fun clipboardText(): String? = runCatching {
     java.awt.Toolkit.getDefaultToolkit().systemClipboard
         .getData(java.awt.datatransfer.DataFlavor.stringFlavor) as? String

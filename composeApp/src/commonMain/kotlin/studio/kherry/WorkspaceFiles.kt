@@ -106,10 +106,15 @@ internal suspend fun PlatformFile.readMediaFile(maxBytes: Long): MediaFile {
     return MediaFile(name, bytes)
 }
 
-internal suspend fun exportMedia(file: MediaFile): Boolean {
+internal suspend fun exportMedia(
+    file: MediaFile,
+    dialogSettings: FileKitDialogSettings = FileKitDialogSettings.createDefault(),
+): Boolean {
     val name = file.name.substringBeforeLast('.')
     val extension = file.name.substringAfterLast('.')
-    val destination = FileKit.openFileSaver(suggestedName = name, defaultExtension = extension) ?: return false
+    val destination = FileKit.openFileSaver(
+        suggestedName = name, defaultExtension = extension, dialogSettings = dialogSettings,
+    ) ?: return false
     destination.write(file.bytes)
     return true
 }
