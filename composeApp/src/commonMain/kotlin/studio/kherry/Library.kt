@@ -62,9 +62,11 @@ internal fun relevantPassages(query: String, sources: List<LibraryItem>): String
         .joinToString("\n\n") { (_, title, text) -> "资料：$title\n$text" }
 }
 
-internal fun conversationMarkdown(chat: SavedConversation): String = buildString {
-    appendLine("# ${chat.title.replace('\n', ' ')}")
-    chat.messages.forEach { message ->
+internal fun conversationMarkdown(chat: SavedConversation): String = conversationMarkdown(chat.title, chat.messages)
+
+internal fun conversationMarkdown(title: String, messages: List<Message>): String = buildString {
+    appendLine("# ${title.replace('\n', ' ')}")
+    messages.forEach { message ->
         appendLine()
         if (message == contextBreak) {
             appendLine("---")

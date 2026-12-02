@@ -337,6 +337,8 @@ private fun ChatStudio(
     var editorIndex by remember { mutableStateOf<Int?>(null) }
     var knowledgeSelection by remember(active) { mutableStateOf<String?>(null) }
     var knowledgeMenu by remember(active) { mutableStateOf(false) }
+    var copyConversationJob by remember { mutableStateOf<Job?>(null) }
+    val clipboardFeedback = remember { SnackbarHostState() }
     var workspaceError by remember { mutableStateOf<String?>(null) }
     val appearance = preferences.copy(modelRequestMode = ModelRequestMode.NATIVE)
     var settingsDraft by remember(appearance) { mutableStateOf(appearance) }
@@ -716,6 +718,26 @@ private fun ChatStudio(
                                         active.pinned = !active.pinned
                                         workspaceMenu = false
                                     })
+                                    DropdownMenuItem(text = { Text("复制对话为 Markdown") }, enabled = active.messages.isNotEmpty(), onClick = {
+                                        workspaceMenu = false
+                                        val title = active.title
+                                        val messages = active.messages.toList()
+                                        copyConversationJob?.cancel()
+                                        copyConversationJob = scope.launch {
+                                            try {
+                                                val markdown = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                    conversationMarkdown(title, messages)
+                                                }
+                                                copyText(markdown)
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (failure: Exception) {
+                                                workspaceError = "无法写入剪贴板，可使用「导出 Markdown」。"
+                                                return@launch
+                                            }
+                                            clipboardFeedback.showSnackbar("已复制对话 Markdown")
+                                        }
+                                    })
                                     DropdownMenuItem(text = { Text("导出 Markdown") }, enabled = active.messages.isNotEmpty(), onClick = {
                                         workspaceMenu = false
                                         val markdown = conversationMarkdown(active.snapshot())
@@ -1002,6 +1024,7 @@ private fun ChatStudio(
                         if (centerComposer) Spacer(Modifier.weight(1f))
                     }
                 }
+                SnackbarHost(clipboardFeedback, Modifier.align(Alignment.BottomCenter).padding(12.dp))
                 if (showConversations && !sidebar) {
                     ConversationPicker(
                         conversations, active, ::selectConversation, ::newConversation,
