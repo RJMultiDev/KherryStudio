@@ -98,6 +98,12 @@ internal class Conversation(saved: SavedConversation) {
             inputHistory = null
             fieldImages = value
         }
+    fun addDraftImage(image: ChatImage) {
+        val updated = (inputHistory?.images ?: draftImages).appendChatImage(image)
+        restoreInputDraft()
+        draftImages = updated
+    }
+
     val browsingInputs get() = inputHistory != null
     val hasOlderInput get() = inputHistory?.let { it.index < it.entries.lastIndex } ?: messages.any { it.recallableInput }
     val inputHistoryLabel get() = inputHistory?.let { "输入历史 · ${it.index + 1}/${it.entries.size}" }.orEmpty()
@@ -765,16 +771,15 @@ private fun ChatStudio(
 
     var pickingChatImage by remember { mutableStateOf(false) }
 
-    suspend fun addChatImage(chat: Conversation) {
+    suspend fun addChatImage(chat: Conversation, read: suspend () -> ChatImage?) {
         if (pickingChatImage) return
         pickingChatImage = true
+        val previousMessage = chat.messages.lastOrNull()
         try {
-            val image = pickChatImage() ?: return
-            if (chat in conversations && chat.archivedAt == null && chat.request == null && chat !in archiving) {
-                // A detached picker may finish after visiting another draft.
-                chat.restoreInputDraft()
-                chat.draftImages = chat.draftImages.appendChatImage(image)
-            }
+            val image = read() ?: return
+            if (chat in conversations && chat.archivedAt == null && chat.request == null && chat !in archiving &&
+                previousMessage === chat.messages.lastOrNull()
+            ) chat.addDraftImage(image)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -782,6 +787,24 @@ private fun ChatStudio(
         } finally {
             pickingChatImage = false
         }
+    }
+
+    fun pasteChatImage(chat: Conversation, shortcut: Boolean): Boolean {
+        if (pickingChatImage || chat.request != null || chat.archivedAt != null || chat in archiving ||
+            chat.draftImages.size >= MAX_CHAT_IMAGES
+        ) return false
+        val read = try {
+            chatClipboardImageReader(shortcut)
+        } catch (error: Exception) {
+            if (!shortcut) workspaceError = error.message ?: "无法读取剪贴板图片。"
+            return false
+        }
+        if (read == null) {
+            if (!shortcut) workspaceError = "剪贴板中没有图片。"
+            return false
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { addChatImage(chat) { clipboardChatImage(read()) } }
+        return true
     }
 
     fun sendDraft(chat: Conversation, group: String?): Boolean {
@@ -1256,6 +1279,11 @@ private fun ChatStudio(
                                                     if (it.hasFocus) selectionBeforeBlur = null
                                                 }
                                                     .onPreviewKeyEvent { event ->
+                                                        if (event.type == KeyEventType.KeyDown && event.key == Key.V &&
+                                                            event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed &&
+                                                            !event.isShiftPressed && active.draftField.composition == null &&
+                                                            pasteChatImage(active, shortcut = true)
+                                                        ) return@onPreviewKeyEvent true
                                                         if (event.type == KeyEventType.KeyDown && !event.isAltPressed && !event.isMetaPressed &&
                                                             !event.isCtrlPressed && !event.isShiftPressed &&
                                                             (event.key == Key.DirectionUp || event.key == Key.DirectionDown) &&
@@ -1342,10 +1370,15 @@ private fun ChatStudio(
                                             enabled = !requesting && !pickingChatImage && draftImages.size < MAX_CHAT_IMAGES,
                                             onClick = {
                                                 val chat = active
-                                                scope.launch { addChatImage(chat) }
+                                                scope.launch { addChatImage(chat, ::pickChatImage) }
                                             },
                                             label = { Text("添加图片") },
                                             leadingIcon = { StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(16.dp)) },
+                                        )
+                                        AssistChip(
+                                            enabled = !requesting && !pickingChatImage && draftImages.size < MAX_CHAT_IMAGES,
+                                            onClick = { pasteChatImage(active, shortcut = false) },
+                                            label = { Text("粘贴图片") },
                                         )
                                         if (library.any { it.kind == LibraryKind.SOURCE }) {
                                             Box {

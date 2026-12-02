@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
+import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
@@ -336,6 +339,43 @@ class WorkspaceToolsTest {
             it.jsonObject.getValue("source").jsonObject.getValue("data").jsonPrimitive.content
         })
         assertEquals(images, Conversation(SavedConversation(1, draftImages = images)).draftMessage()?.images)
+    }
+
+    @Test
+    fun clipboardImageOnlyTakesOverPasteWithoutTextAndAppendsToTheOriginalDraft() = runBlocking {
+        val bitmap = BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB)
+        fun clipboard(vararg entries: Pair<DataFlavor, Any>): Transferable = object : Transferable {
+            private val values = entries.toMap()
+            override fun getTransferDataFlavors() = values.keys.toTypedArray()
+            override fun isDataFlavorSupported(flavor: DataFlavor) = flavor in values
+            override fun getTransferData(flavor: DataFlavor): Any = values.getValue(flavor)
+        }
+        val imageOnly = clipboard(DataFlavor.imageFlavor to bitmap)
+        val mixed = clipboard(DataFlavor.imageFlavor to bitmap, DataFlavor.stringFlavor to "Leave this to the editor")
+        val rich = clipboard(DataFlavor.imageFlavor to bitmap, DataFlavor.fragmentHtmlFlavor to "<strong>Text</strong>")
+        assertNull(desktopClipboardImageReader(mixed, shortcut = true))
+        assertNull(desktopClipboardImageReader(rich, shortcut = true))
+        assertNull(desktopClipboardImageReader(clipboard(DataFlavor.stringFlavor to "text"), shortcut = false))
+
+        val image = clipboardChatImage(checkNotNull(desktopClipboardImageReader(imageOnly, shortcut = true))())
+        assertEquals("image/png", image.mimeType)
+        assertEquals(image, clipboardChatImage(checkNotNull(desktopClipboardImageReader(mixed, shortcut = false))()))
+        assertFailsWith<IllegalStateException> { clipboardChatImage("text".encodeToByteArray()) }
+
+        val initial = ChatImage("first.png", "image/png", "YQ==")
+        val chat = Conversation(SavedConversation(1, draft = "original", draftImages = listOf(initial),
+            messages = listOf(Message("user", "earlier input"))))
+        assertTrue(chat.navigateInputHistory(older = true))
+        chat.addDraftImage(image)
+        assertEquals("original", chat.draft)
+        assertEquals(listOf(initial, image), chat.draftImages)
+
+        val full = Conversation(SavedConversation(2, draft = "keep", draftImages = List(MAX_CHAT_IMAGES) { initial },
+            messages = listOf(Message("user", "preview"))))
+        assertTrue(full.navigateInputHistory(older = true))
+        assertFailsWith<IllegalArgumentException> { full.addDraftImage(image) }
+        assertEquals("preview", full.draft)
+        assertEquals("keep", full.snapshot().draft)
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {

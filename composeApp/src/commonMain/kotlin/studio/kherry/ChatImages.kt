@@ -1,5 +1,8 @@
 package studio.kherry
 
+import kotlinx.io.RawSource
+import kotlinx.io.buffered
+import kotlinx.io.readByteArray
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.*
@@ -7,7 +10,8 @@ import kotlin.io.encoding.Base64
 
 internal const val MAX_CHAT_IMAGES = 4
 private const val MAX_CHAT_IMAGE_TOTAL_BYTES = 16_000_000L
-private const val MAX_CHAT_IMAGE_BYTES = 8_000_000L
+internal const val MAX_CLIPBOARD_IMAGE_PIXELS = 16_000_000L
+internal const val MAX_CHAT_IMAGE_BYTES = 8_000_000L
 private val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
 @Serializable
@@ -44,6 +48,20 @@ internal fun List<ChatImage>.appendChatImage(image: ChatImage): List<ChatImage> 
         "每条消息的图片总大小不能超过 16 MB。"
     }
     return this + image
+}
+
+internal expect fun chatClipboardImageReader(shortcut: Boolean): (suspend () -> ByteArray)?
+
+internal fun RawSource.readChatClipboardImage(): ByteArray = buffered().use { input ->
+    require(!input.request(MAX_CHAT_IMAGE_BYTES + 1)) { "聊天图片不能超过 8 MB。" }
+    input.readByteArray()
+}
+
+internal fun clipboardChatImage(bytes: ByteArray): ChatImage {
+    require(bytes.size <= MAX_CHAT_IMAGE_BYTES) { "聊天图片不能超过 8 MB。" }
+    val type = supportedImageMimeType(bytes) ?: error("剪贴板图片必须是 PNG、JPEG 或 WebP。")
+    val extension = if (type == "image/jpeg") "jpg" else type.substringAfter('/')
+    return ChatImage("剪贴板图片.$extension", type, Base64.Default.encode(bytes))
 }
 
 internal suspend fun pickChatImage(): ChatImage? {
