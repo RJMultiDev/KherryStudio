@@ -347,13 +347,16 @@ private fun ChatStudio(
             addAll(initial.library.map { it.clearMissingChatProvider(providerIds) })
         }
     }
-    val presetItem = library.firstOrNull { it.kind == LibraryKind.CHAT_PRESET && it.id == active.presetId }
+    fun presetItemFor(chat: Conversation) = library.firstOrNull { it.kind == LibraryKind.CHAT_PRESET && it.id == chat.presetId }
+    fun configuredProvider(preset: ChatPreset?) = providers.firstOrNull { it.id == preset?.providerId && it.supportedOnPlatform(codexAvailable) }
+    fun effectiveProvider(configured: ProviderProfile?, preset: ChatPreset?): ProviderProfile {
+        val model = preset?.model.orEmpty()
+        return if (configured == null) defaultProvider else if (model.isBlank()) configured else configured.copy(model = model)
+    }
+    val presetItem = presetItemFor(active)
     val chatPreset = remember(presetItem) { presetItem?.readChatPreset() }
-    val presetProvider = providers.firstOrNull { it.id == chatPreset?.providerId && it.supportedOnPlatform(codexAvailable) }
-    val provider = presetProvider?.let { configured ->
-        val presetModel = chatPreset?.model.orEmpty()
-        if (presetModel.isBlank()) configured else configured.copy(model = presetModel)
-    } ?: defaultProvider
+    val presetProvider = configuredProvider(chatPreset)
+    val provider = effectiveProvider(presetProvider, chatPreset)
     val gatewayConfigs = remember { MutableStateFlow(GatewayConfiguration(emptyList(), emptyMap())) }
     var gateway by remember { mutableStateOf<GatewayHandle?>(null) }
     var gatewayBusy by remember { mutableStateOf(false) }
@@ -498,14 +501,15 @@ private fun ChatStudio(
         draft: String = "",
         presetId: String? = null,
         draftImage: ChatImage? = null,
-    ) {
+    ): Conversation {
         val id = nextWorkspaceId(conversations.map { it.id })
         val chat = Conversation(SavedConversation(id, title, draft, messages, presetId = presetId, draftImage = draftImage))
         conversations.add(0, chat)
         selectConversation(chat)
+        return chat
     }
 
-    fun newConversation() = openConversation()
+    fun newConversation() { openConversation() }
 
     fun deleteConversation() {
         val removed = active
@@ -521,15 +525,15 @@ private fun ChatStudio(
         settingsOpen = false
     }
 
-    fun requestReply(chat: Conversation, replaceLast: Boolean = false) {
-        val selectedProvider = provider
+    fun requestReply(chat: Conversation, replaceLast: Boolean = false, group: String? = knowledgeSelection) {
+        val targetPreset = presetItemFor(chat)?.readChatPreset()
+        val selectedProvider = effectiveProvider(configuredProvider(targetPreset), targetPreset)
         val selectedKey = sessionKeys[selectedProvider.id].orEmpty()
         val rawMessages = chat.messages.toList()
         val messages = if (replaceLast) rawMessages.dropLast(1) else rawMessages
-        val contextLimit = chatPreset?.contextMessages
-        val temperature = chatPreset?.temperature
-        val systemPrompt = chatPreset?.prompt?.takeIf { it.isNotBlank() } ?: preferences.systemPrompt
-        val group = knowledgeSelection
+        val contextLimit = targetPreset?.contextMessages
+        val temperature = targetPreset?.temperature
+        val systemPrompt = targetPreset?.prompt?.takeIf { it.isNotBlank() } ?: preferences.systemPrompt
         val availableLibrary = if (group == null) emptyList() else library.toList()
         val indexProviders = providers.toList()
         val indexKeys = sessionKeys.toMap()
@@ -567,13 +571,14 @@ private fun ChatStudio(
         }
     }
 
-    fun send() {
-        val chat = active
+    fun sendDraft(chat: Conversation, group: String?) {
         if (chat.request != null) return
         val message = chat.draftMessage() ?: return
         chat.commitDraft(message)
-        requestReply(chat)
+        requestReply(chat, group = group)
     }
+
+    fun send() = sendDraft(active, knowledgeSelection)
 
     fun retry() {
         val chat = active
@@ -1101,23 +1106,35 @@ private fun ChatStudio(
                         close = { showConversations = false },
                     )
                 }
-                messageEditor?.let { (index, message, branchDraft) ->
+                messageEditor?.let { editor ->
+                    val (index, message, branchDraft) = editor
+                    val origin = active
+                    fun finishEdit(text: String, sendBranch: Boolean) {
+                        if (messageEditor !== editor) return
+                        messageEditor = null
+                        if (origin !== active || origin.request != null || origin.messages.getOrNull(index) !== message) {
+                            workspaceError = "消息已变化，请重新打开编辑器。"
+                        } else if (branchDraft) {
+                            val branch = openConversation("${origin.title} · 分支", origin.messages.take(index), text, origin.presetId, message.image)
+                            if (sendBranch) sendDraft(branch, null)
+                        } else if (!origin.editMessage(index, message, text)) {
+                            workspaceError = "无法保存此消息。"
+                        }
+                    }
                     val title = when {
                         branchDraft -> "编辑消息并另建分支"
                         message.role == "user" -> "编辑提问原文"
                         else -> "编辑回复正文"
                     }
-                    val hint = if (!branchDraft && message.role == "user" && index < active.messages.lastIndex)
+                    val hint = if (!branchDraft && message.role == "user" && index < origin.messages.lastIndex)
                         "已有回复会保留，后续请求将使用修改后的提问。" else null
                     EditTextDialog(title, message.content, 4, close = { messageEditor = null }, hint = hint,
-                        saveLabel = if (branchDraft) "创建分支草稿" else "保存") { text ->
-                        messageEditor = null
-                        if (branchDraft && active.request == null && active.messages.getOrNull(index) === message) {
-                            openConversation("${active.title} · 分支", active.messages.take(index), text, active.presetId, message.image)
-                        } else if (branchDraft || !active.editMessage(index, message, text)) {
-                            workspaceError = "消息已变化，请重新打开编辑器。"
-                        }
-                    }
+                        extraAction = if (branchDraft) { text ->
+                            OutlinedButton(onClick = { finishEdit(text, true) }, enabled = text.isNotBlank()) {
+                                Text("创建分支并发送")
+                            }
+                        } else null,
+                        saveLabel = if (branchDraft) "仅创建分支草稿" else "保存") { finishEdit(it, false) }
                 }
                 workspaceError?.let { error ->
                     AlertDialog(
