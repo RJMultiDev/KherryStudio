@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
@@ -44,6 +45,9 @@ internal fun List<Message>.questionAt(readingIndex: Int): Int? {
     return null
 }
 
+internal fun LazyListLayoutInfo.isQuestionVisible(index: Int): Boolean =
+    visibleItemsInfo.any { it.index == index && it.offset < viewportEndOffset && it.offset + it.size > viewportStartOffset }
+
 @Composable
 internal fun QuestionNavigationDialog(
     chat: Conversation,
@@ -54,8 +58,14 @@ internal fun QuestionNavigationDialog(
     val questions by remember(chat) { derivedStateOf { chat.messages.questionAnchors() } }
     val currentQuestion by remember(chat, position) {
         derivedStateOf {
-            val readingIndex = if (position.list.canScrollForward) position.list.firstVisibleItemIndex else chat.messages.lastIndex
-            chat.messages.questionAt(readingIndex)
+            val list = position.list
+            val explicit = position.selectedQuestion?.locateIn(chat.messages)
+            if (explicit != null && explicit >= 0 && list.layoutInfo.isQuestionVisible(explicit)) {
+                explicit
+            } else {
+                val readingIndex = if (list.canScrollForward) list.firstVisibleItemIndex else chat.messages.lastIndex
+                chat.messages.questionAt(readingIndex)
+            }
         }
     }
     val currentRow = questions.indexOfFirst { it.index == currentQuestion }

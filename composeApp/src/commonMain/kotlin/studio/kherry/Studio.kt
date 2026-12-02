@@ -55,6 +55,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -263,6 +264,7 @@ internal class Conversation(saved: SavedConversation) {
 internal class ChatReadingPosition {
     val list = LazyListState()
     var following by mutableStateOf(true)
+    var selectedQuestion by mutableStateOf<QuestionAnchor?>(null)
 }
 
 @Composable
@@ -876,6 +878,7 @@ private fun ChatStudio(
                             if (findOpen) ConversationFindBar(active, locate = { index ->
                                 foundMessage = index
                                 if (index != null) {
+                                    active.readingPosition.selectedQuestion = null
                                     active.readingPosition.following = false
                                     active.readingPosition.list.requestScrollToItem(index)
                                 }
@@ -1781,7 +1784,9 @@ private fun MessageList(
             if (index < 0) return@navigate
             outlineJump = null
             position.following = false
-            locatedQuestion = QuestionAnchor(index, question.message)
+            val target = QuestionAnchor(index, question.message)
+            position.selectedQuestion = target
+            locatedQuestion = target
             state.requestScrollToItem(index)
         }
     }
@@ -1792,6 +1797,7 @@ private fun MessageList(
             outlineMessage = null
             val index = chat.messages.indexOfFirst { it === message }
             if (index < 0 || message.incomplete) return@navigate
+            position.selectedQuestion = null
             position.following = false
             if (state.layoutInfo.visibleItemsInfo.none { it.index == index }) state.requestScrollToItem(index)
             outlineJump = message to MarkdownHeadingJump(anchor) { request, heading ->
@@ -1816,13 +1822,30 @@ private fun MessageList(
         }
         return
     }
+    val selectedQuestion = position.selectedQuestion
+    LaunchedEffect(state, selectedQuestion) {
+        if (selectedQuestion == null) return@LaunchedEffect
+        // Near the end, an earlier Markdown reply can finish measuring after the initial jump.
+        snapshotFlow {
+            val index = selectedQuestion.locateIn(chat.messages)
+            index.takeIf { it >= 0 && !state.layoutInfo.isQuestionVisible(it) }
+        }.filterNotNull().collect { index ->
+            if (position.selectedQuestion === selectedQuestion && chat.messages.getOrNull(index) === selectedQuestion.message) {
+                state.scrollToItem(index)
+            }
+        }
+    }
     val waiting = chat.request != null && chat.messages.lastOrNull()?.incomplete == false
     val setDragging = remember(position) {
-        { dragging: Boolean -> position.following = !dragging && !state.canScrollForward }
+        { dragging: Boolean ->
+            if (dragging) position.selectedQuestion = null
+            position.following = !dragging && !state.canScrollForward
+        }
     }
     val scrollObserver = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) position.selectedQuestion = null
                 if (source == NestedScrollSource.UserInput && available.y > 0f &&
                     (state.canScrollBackward || state.canScrollForward)) {
                     position.following = false
@@ -2056,7 +2079,10 @@ private fun MessageList(
         }
         if (!position.following && state.canScrollForward) {
             FilledTonalIconButton(
-                onClick = { position.following = true },
+                onClick = {
+                    position.selectedQuestion = null
+                    position.following = true
+                },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 8.dp),
             ) { StudioGlyph(StudioIcon.DOWN, "回到最新消息") }
         }
