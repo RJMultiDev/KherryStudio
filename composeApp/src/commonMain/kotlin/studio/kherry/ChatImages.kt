@@ -1,9 +1,12 @@
 package studio.kherry
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.*
 import kotlin.io.encoding.Base64
 
+internal const val MAX_CHAT_IMAGES = 4
+private const val MAX_CHAT_IMAGE_TOTAL_BYTES = 16_000_000L
 private const val MAX_CHAT_IMAGE_BYTES = 8_000_000L
 private val pngSignature = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
 
@@ -14,7 +17,33 @@ internal data class ChatImage(val name: String, val mimeType: String, val data: 
         require(data.length <= 4 * ((MAX_CHAT_IMAGE_BYTES + 2) / 3)) { "聊天图片不能超过 8 MB。" }
     }
 
+    val decodedSize: Long
+        get() = data.length.toLong() * 3 / 4 - when {
+            data.endsWith("==") -> 2
+            data.endsWith("=") -> 1
+            else -> 0
+        }
+
     fun bytes(): ByteArray = Base64.Default.decode(data)
+}
+
+// A one-image value keeps the original JSON shape used in Room and workspace backups.
+internal object ChatImageListSerializer : JsonTransformingSerializer<List<ChatImage>>(ListSerializer(ChatImage.serializer())) {
+    override fun transformDeserialize(element: JsonElement): JsonElement = when (element) {
+        is JsonObject -> JsonArray(listOf(element))
+        JsonNull -> JsonArray(emptyList())
+        else -> element
+    }
+
+    override fun transformSerialize(element: JsonElement): JsonElement = element.jsonArray.singleOrNull() ?: element
+}
+
+internal fun List<ChatImage>.appendChatImage(image: ChatImage): List<ChatImage> {
+    require(size < MAX_CHAT_IMAGES) { "每条消息最多可添加 4 张图片。" }
+    require(sumOf { it.decodedSize } + image.decodedSize <= MAX_CHAT_IMAGE_TOTAL_BYTES) {
+        "每条消息的图片总大小不能超过 16 MB。"
+    }
+    return this + image
 }
 
 internal suspend fun pickChatImage(): ChatImage? {
@@ -34,8 +63,7 @@ internal fun supportedImageMimeType(bytes: ByteArray): String? =
     }
 
 internal fun JsonObjectBuilder.putMessageContent(message: Message, anthropic: Boolean) {
-    val image = message.image
-    if (image == null) {
+    if (message.images.isEmpty()) {
         put("content", message.content)
         return
     }
@@ -46,7 +74,7 @@ internal fun JsonObjectBuilder.putMessageContent(message: Message, anthropic: Bo
                 put("text", message.content)
             }
         }
-        addJsonObject {
+        for (image in message.images) addJsonObject {
             if (anthropic) {
                 put("type", "image")
                 putJsonObject("source") {

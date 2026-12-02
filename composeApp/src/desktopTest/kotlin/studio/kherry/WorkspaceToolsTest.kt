@@ -31,7 +31,7 @@ class WorkspaceToolsTest {
     fun questionNavigationKeepsHistoryAcrossContextBreaksAndRevalidatesTheSelectedMessage() {
         val first = Message("user", "duplicate")
         val again = first.copy()
-        val picture = Message("user", "", image = ChatImage("example.png", "image/png", ""))
+        val picture = Message("user", "", images = listOf(ChatImage("example.png", "image/png", "")))
         val reply = Message("assistant", "reply")
         val history = listOf(reply, first, reply, contextBreak, reply, again, picture)
         val questions = history.questionAnchors()
@@ -87,8 +87,8 @@ class WorkspaceToolsTest {
         assertEquals(text, message.standaloneMarkdown())
         val image = ChatImage("a[b].png", "image/png", "YWJj")
         assertEquals(text + "\n\n![a\\[b\\].png](data:image/png;base64,YWJj)",
-            message.copy(image = image).standaloneMarkdown())
-        assertTrue(message.copy(content = "", image = image).standaloneMarkdown().startsWith("!["))
+            message.copy(images = listOf(image)).standaloneMarkdown())
+        assertTrue(message.copy(content = "", images = listOf(image)).standaloneMarkdown().startsWith("!["))
     }
 
     @Test
@@ -100,7 +100,7 @@ class WorkspaceToolsTest {
         assertFalse(reply.copy(role = "user").canSaveReplyText)
         assertFalse(reply.copy(incomplete = true).canSaveReplyText)
         assertFalse(reply.copy(content = "  ").canSaveReplyText)
-        assertFalse(reply.copy(image = ChatImage("图.png", "image/png", "")).canSaveReplyText)
+        assertFalse(reply.copy(images = listOf(ChatImage("图.png", "image/png", ""))).canSaveReplyText)
     }
 
     @Test
@@ -323,14 +323,19 @@ class WorkspaceToolsTest {
     }
 
     @Test
-    fun encodesTextAndImageForBothChatProtocols() {
-        val message = Message("user", "What is in the photo?", image = ChatImage("photo.png", "image/png", "aW1hZ2U="))
+    fun encodesOrderedImagesForBothChatProtocols() {
+        val images = listOf(ChatImage("photo.png", "image/png", "YQ=="), ChatImage("second.jpg", "image/jpeg", "Yg=="))
+        val message = Message("user", "Compare these", images = images)
         val openAi = buildJsonObject { putMessageContent(message, anthropic = false) }.getValue("content").jsonArray
-        val claude = buildJsonObject { putMessageContent(message, anthropic = true) }.getValue("content").jsonArray
-        assertEquals("What is in the photo?", openAi[0].jsonObject.getValue("text").jsonPrimitive.content)
-        assertEquals("data:image/png;base64,aW1hZ2U=", openAi[1].jsonObject.getValue("image_url").jsonObject
-            .getValue("url").jsonPrimitive.content)
-        assertEquals("aW1hZ2U=", claude[1].jsonObject.getValue("source").jsonObject.getValue("data").jsonPrimitive.content)
+        assertEquals("Compare these", openAi.first().jsonObject.getValue("text").jsonPrimitive.content)
+        assertEquals(listOf("data:image/png;base64,YQ==", "data:image/jpeg;base64,Yg=="), openAi.drop(1).map {
+            it.jsonObject.getValue("image_url").jsonObject.getValue("url").jsonPrimitive.content
+        })
+        val claude = buildJsonObject { putMessageContent(message.copy(content = ""), anthropic = true) }.getValue("content").jsonArray
+        assertEquals(listOf("YQ==", "Yg=="), claude.map {
+            it.jsonObject.getValue("source").jsonObject.getValue("data").jsonPrimitive.content
+        })
+        assertEquals(images, Conversation(SavedConversation(1, draftImages = images)).draftMessage()?.images)
     }
 
     private fun zip(vararg entries: Pair<String, String>): ByteArray {

@@ -56,7 +56,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         }
         case 'thread/inject_items':
             assert.deepEqual(params.items.map(({ role }) => role), ['user', 'assistant']);
-            assert.equal(params.items[0].content[1].image_url, 'data:image/png;base64,YQ==');
+            assert.deepEqual(params.items[0].content.slice(1).map(part => part.image_url),
+                ['data:image/png;base64,YQ==', 'data:image/jpeg;base64,Yg==']);
             assert.equal(params.items[1].content[0].type, 'output_text');
             threads.get(params.threadId).injected = true;
             reply();
@@ -72,7 +73,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
                 break;
             }
             assert.equal(threads.get(threadId).injected, true);
-            assert.equal(input[1].url, 'data:image/png;base64,YQ==');
+            assert.deepEqual(input.slice(1).map(part => part.url),
+                ['data:image/png;base64,YQ==', 'data:image/jpeg;base64,Yg==']);
             notify('item/agentMessage/delta', { threadId, turnId, itemId: item.id, delta: '第一段' });
             reply({ turn: { id: turnId, status: 'inProgress' } });
             notify('item/completed', { threadId, turnId, item });

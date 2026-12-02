@@ -77,7 +77,7 @@ internal class Conversation(saved: SavedConversation) {
         private set
     val messages = mutableStateListOf<Message>().apply { addAll(saved.messages) }
     var title by mutableStateOf(saved.title)
-    private data class InputHistory(val original: TextFieldValue, val image: ChatImage?, val entries: List<String>, val index: Int)
+    private data class InputHistory(val original: TextFieldValue, val images: List<ChatImage>, val entries: List<String>, val index: Int)
     private var inputHistory by mutableStateOf<InputHistory?>(null)
     private var fieldValue by mutableStateOf(TextFieldValue(saved.draft, TextRange(saved.draft.length)))
     var draftField: TextFieldValue
@@ -91,17 +91,17 @@ internal class Conversation(saved: SavedConversation) {
         set(value) {
             if (value != draft) draftField = TextFieldValue(value, TextRange(value.length))
         }
-    private var fieldImage by mutableStateOf(saved.draftImage)
-    var draftImage: ChatImage?
-        get() = fieldImage
+    private var fieldImages by mutableStateOf(saved.draftImages)
+    var draftImages: List<ChatImage>
+        get() = fieldImages
         set(value) {
             inputHistory = null
-            fieldImage = value
+            fieldImages = value
         }
     val browsingInputs get() = inputHistory != null
     val hasOlderInput get() = inputHistory?.let { it.index < it.entries.lastIndex } ?: messages.any { it.recallableInput }
     val inputHistoryLabel get() = inputHistory?.let { "输入历史 · ${it.index + 1}/${it.entries.size}" }.orEmpty()
-    private val Message.recallableInput get() = role == "user" && image == null && content.isNotBlank() && !incomplete
+    private val Message.recallableInput get() = role == "user" && images.isEmpty() && content.isNotBlank() && !incomplete
 
     fun useHistoryAsDraft() {
         inputHistory = null
@@ -111,7 +111,7 @@ internal class Conversation(saved: SavedConversation) {
         val previous = inputHistory ?: return
         inputHistory = null
         fieldValue = previous.original
-        fieldImage = previous.image
+        fieldImages = previous.images
     }
 
     fun navigateInputHistory(older: Boolean): Boolean {
@@ -121,7 +121,7 @@ internal class Conversation(saved: SavedConversation) {
             val entries = messages.asReversed().asSequence().filter { it.recallableInput }
                 .map { it.content }.distinct().take(20).toList()
             if (entries.isEmpty()) return false
-            InputHistory(draftField, draftImage, entries, -1)
+            InputHistory(draftField, draftImages, entries, -1)
         }
         val next = current.index + if (older) 1 else -1
         if (next < 0) {
@@ -130,7 +130,7 @@ internal class Conversation(saved: SavedConversation) {
             inputHistory = current.copy(index = next)
             val text = current.entries[next]
             fieldValue = TextFieldValue(text, TextRange(text.length))
-            fieldImage = null
+            fieldImages = emptyList()
         } else return false
         return true
     }
@@ -181,14 +181,15 @@ internal class Conversation(saved: SavedConversation) {
             draftField = TextFieldValue(draft.replaceRange(start, draftField.selection.max, "\n"), TextRange(start + 1))
             return true
         }
-        if ((draft.isBlank() && draftImage == null) || !shortcut.matches(ctrl, meta, shift, alt)) return false
+        if ((draft.isBlank() && draftImages.isEmpty()) || !shortcut.matches(ctrl, meta, shift, alt)) return false
         send()
         return true
     }
 
     fun draftMessage(): Message? {
-        if (draft.isBlank() && draftImage == null) return null
-        return Message("user", draft.ifBlank { "请分析这张图片。" }, image = draftImage)
+        if (draft.isBlank() && draftImages.isEmpty()) return null
+        val prompt = draft.ifBlank { if (draftImages.size == 1) "请分析这张图片。" else "请分析这些图片。" }
+        return Message("user", prompt, images = draftImages)
     }
 
     val canRetryLast: Boolean
@@ -236,16 +237,16 @@ internal class Conversation(saved: SavedConversation) {
         messages.add(message)
         recordActivity()
         draft = ""
-        draftImage = null
+        draftImages = emptyList()
     }
 
     // An empty excerpt means the title itself matched.
     fun searchExcerpt(query: String): String? {
         val term = query.trim()
         if (term.isEmpty() || title.contains(term, ignoreCase = true)) return ""
-        val fields = sequenceOf(draft, draftImage?.name) + messages.asReversed().asSequence()
-            .flatMap { sequenceOf(it.content, it.image?.name) }
-        for (field in fields.filterNotNull()) {
+        val fields = sequenceOf(draft) + draftImages.asSequence().map { it.name } + messages.asReversed().asSequence()
+            .flatMap { sequenceOf(it.content) + it.images.asSequence().map { image -> image.name } }
+        for (field in fields) {
             val match = field.indexOf(term, ignoreCase = true)
             if (match < 0) continue
             val start = (match - 14).coerceAtLeast(0)
@@ -264,7 +265,7 @@ internal class Conversation(saved: SavedConversation) {
         val savedHistory = completedReplyBeingReplaced?.let { history.dropLast(1) + it } ?: history
         val browsing = inputHistory
         return SavedConversation(id, title, browsing?.original?.text ?: draft, savedHistory, pinned, presetId,
-            if (browsing == null) draftImage else browsing.image, createdAt, lastActivityAt, archivedAt)
+            if (browsing == null) draftImages else browsing.images, createdAt, lastActivityAt, archivedAt)
     }
 
     suspend fun receiveReply(
@@ -558,12 +559,12 @@ private fun ChatStudio(
         messages: List<Message> = emptyList(),
         draft: String = "",
         presetId: String? = null,
-        draftImage: ChatImage? = null,
+        draftImages: List<ChatImage> = emptyList(),
     ): Conversation {
         val id = nextWorkspaceId(conversations.map { it.id } + listOfNotNull(reservedConversationId))
         val now = Clock.System.now().toEpochMilliseconds()
         val chat = Conversation(SavedConversation(
-            id, title, draft, messages, presetId = presetId, draftImage = draftImage,
+            id, title, draft, messages, presetId = presetId, draftImages = draftImages,
             createdAt = now, lastActivityAt = now,
         ))
         conversations.add(0, chat)
@@ -762,14 +763,24 @@ private fun ChatStudio(
         chat.request?.start()
     }
 
+    var pickingChatImage by remember { mutableStateOf(false) }
+
     suspend fun addChatImage(chat: Conversation) {
+        if (pickingChatImage) return
+        pickingChatImage = true
         try {
             val image = pickChatImage() ?: return
-            if (chat in conversations && chat.archivedAt == null && chat.request == null) chat.draftImage = image
+            if (chat in conversations && chat.archivedAt == null && chat.request == null && chat !in archiving) {
+                // A detached picker may finish after visiting another draft.
+                chat.restoreInputDraft()
+                chat.draftImages = chat.draftImages.appendChatImage(image)
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             workspaceError = error.message ?: "无法读取图片。"
+        } finally {
+            pickingChatImage = false
         }
     }
 
@@ -1043,7 +1054,7 @@ private fun ChatStudio(
                                         }
                                     })
                                     HorizontalDivider()
-                                    DropdownMenuItem(text = { Text("多模型对比当前草稿") }, enabled = available && (active.draft.isNotBlank() || active.draftImage != null),
+                                    DropdownMenuItem(text = { Text("多模型对比当前草稿") }, enabled = available && (active.draft.isNotBlank() || active.draftImages.isNotEmpty()),
                                         onClick = { panel(WorkspacePanel.COMPARE) })
                                     DropdownMenuItem(text = { Text("提取附件文本") }, enabled = available, onClick = {
                                         workspaceMenu = false
@@ -1166,7 +1177,7 @@ private fun ChatStudio(
                             }
                         }
                         val requesting = active.request != null
-                        val draftImage = active.draftImage
+                        val draftImages = active.draftImages
                         val composerFocus = remember { FocusRequester() }
                         var selectionBeforeBlur by remember(active) { mutableStateOf<TextFieldValue?>(null) }
                         var phraseTarget by remember(active) { mutableStateOf<TextFieldValue?>(null) }
@@ -1277,32 +1288,39 @@ private fun ChatStudio(
                                         } else {
                                             FilledIconButton(
                                                 onClick = ::send,
-                                                enabled = active !in archiving && (active.draft.isNotBlank() || draftImage != null),
+                                                enabled = active !in archiving && (active.draft.isNotBlank() || draftImages.isNotEmpty()),
                                             ) { StudioGlyph(StudioIcon.SEND, "发送消息") }
                                         }
                                     }
-                                    if (draftImage != null) {
-                                        val name = draftImage.name
-                                        val extensionStart = name.lastIndexOf('.').takeIf { it > 0 && name.length - it in 2..8 }
-                                            ?: name.length
-                                        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
-                                            color = colors.surfaceContainer) {
-                                            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(8.dp))
-                                                Row(
-                                                    Modifier.weight(1f).semantics { contentDescription = name },
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Text(name.take(extensionStart), Modifier.weight(1f, fill = false),
-                                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                                        style = MaterialTheme.typography.bodyMedium)
-                                                    if (extensionStart < name.length) {
-                                                        Text(name.substring(extensionStart), style = MaterialTheme.typography.bodyMedium)
+                                    if (draftImages.isNotEmpty()) FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        draftImages.forEachIndexed { index, image ->
+                                            val name = image.name
+                                            val extensionStart = name.lastIndexOf('.').takeIf { it > 0 && name.length - it in 2..8 }
+                                                ?: name.length
+                                            Surface(Modifier.widthIn(max = 228.dp), shape = MaterialTheme.shapes.medium,
+                                                color = colors.surfaceContainer) {
+                                                Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(8.dp))
+                                                    Row(
+                                                        Modifier.weight(1f).semantics { contentDescription = name },
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(name.take(extensionStart), Modifier.weight(1f, fill = false),
+                                                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                                            style = MaterialTheme.typography.bodyMedium)
+                                                        if (extensionStart < name.length) {
+                                                            Text(name.substring(extensionStart), style = MaterialTheme.typography.bodyMedium)
+                                                        }
                                                     }
-                                                }
-                                                IconButton(enabled = !requesting, onClick = { active.draftImage = null }) {
-                                                    StudioGlyph(StudioIcon.CLOSE, "移除图片", Modifier.size(18.dp))
+                                                    IconButton(enabled = !requesting, onClick = {
+                                                        active.draftImages = active.draftImages.filterIndexed { at, _ -> at != index }
+                                                    }) {
+                                                        StudioGlyph(StudioIcon.CLOSE, "移除图片 ${index + 1}：$name", Modifier.size(18.dp))
+                                                    }
                                                 }
                                             }
                                         }
@@ -1320,14 +1338,15 @@ private fun ChatStudio(
                                                 phraseTarget = selectionBeforeBlur?.takeIf { it.text == active.draft } ?: active.draftField
                                                 selectionBeforeBlur = null
                                             }, label = { Text("快捷短语") })
-                                        if (draftImage == null) {
-                                            AssistChip(enabled = !requesting, onClick = {
+                                        AssistChip(
+                                            enabled = !requesting && !pickingChatImage && draftImages.size < MAX_CHAT_IMAGES,
+                                            onClick = {
                                                 val chat = active
                                                 scope.launch { addChatImage(chat) }
-                                            }, label = { Text("图片") }, leadingIcon = {
-                                                StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(16.dp))
-                                            })
-                                        }
+                                            },
+                                            label = { Text("添加图片") },
+                                            leadingIcon = { StudioGlyph(StudioIcon.IMAGE, modifier = Modifier.size(16.dp)) },
+                                        )
                                         if (library.any { it.kind == LibraryKind.SOURCE }) {
                                             Box {
                                                 FilterChip(
@@ -1375,7 +1394,7 @@ private fun ChatStudio(
                         if (origin !== active || origin.request != null || origin.messages.getOrNull(index) !== message) {
                             workspaceError = "消息已变化，请重新打开编辑器。"
                         } else if (branchDraft) {
-                            val branch = openConversation("${origin.title} · 分支", origin.messages.take(index), text, origin.presetId, message.image)
+                            val branch = openConversation("${origin.title} · 分支", origin.messages.take(index), text, origin.presetId, message.images)
                             if (sendBranch) sendDraft(branch, null)
                         } else if (!origin.editMessage(index, message, text)) {
                             workspaceError = "无法保存此消息。"
@@ -2054,7 +2073,7 @@ private fun ConversationList(
                                 excerpt.isNotEmpty() -> excerpt
                                 chat.request != null -> "正在回复…"
                                 chat.draft.isNotBlank() -> "草稿 · ${chat.draft.trimStart()}"
-                                chat.draftImage != null -> "待发送图片 · ${chat.draftImage?.name.orEmpty()}"
+                                chat.draftImages.isNotEmpty() -> "待发送图片 · ${chat.draftImages.joinToString { it.name }}"
                                 else -> null
                             }
                             if (supporting != null) {
@@ -2097,7 +2116,7 @@ private fun MessageList(
             title = { Text("删除这条消息？") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(message.content.ifBlank { message.image?.name.orEmpty() }, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(message.content.ifBlank { message.images.joinToString { it.name } }, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text("仅移除所选消息。后续请求将使用剩余的对话内容。")
                 }
             },
@@ -2294,7 +2313,7 @@ private fun MessageList(
                                     actions = false
                                 })
                                 DropdownMenuItem(text = { Text("导出此消息为 Markdown") },
-                                    enabled = !exporting && !message.incomplete && (message.content.isNotBlank() || message.image != null),
+                                    enabled = !exporting && !message.incomplete && (message.content.isNotBlank() || message.images.isNotEmpty()),
                                     onClick = {
                                         actions = false
                                         exporting = true
@@ -2390,7 +2409,7 @@ private fun MessageList(
                             Modifier.padding(horizontal = if (sent) 14.dp else 0.dp, vertical = if (sent) 10.dp else 0.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            message.image?.let { attachment ->
+                            message.images.forEach { attachment ->
                                 val bytes = remember(attachment) { runCatching { attachment.bytes() }.getOrNull() }
                                 Text(attachment.name, style = MaterialTheme.typography.labelMedium)
                                 if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)

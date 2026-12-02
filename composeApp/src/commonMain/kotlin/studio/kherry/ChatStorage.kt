@@ -6,6 +6,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
@@ -18,7 +19,9 @@ internal data class SavedConversation(
     val messages: List<Message> = emptyList(),
     val pinned: Boolean = false,
     val presetId: String? = null,
-    val draftImage: ChatImage? = null,
+    @SerialName("draftImage")
+    @Serializable(with = ChatImageListSerializer::class)
+    val draftImages: List<ChatImage> = emptyList(),
     val createdAt: Long? = null,
     val lastActivityAt: Long? = null,
     val archivedAt: Long? = null,

@@ -85,7 +85,7 @@ internal fun QuestionNavigationDialog(
                             val line = message.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
                             if (line.length <= 180) line else line.take(180).dropLastWhile { it.isHighSurrogate() } + "…"
                         }
-                        val attachment = message.image?.name?.takeIf { it.isNotBlank() }
+                        val attachment = message.images.joinToString { it.name }.takeIf { it.isNotBlank() }
                         DropdownMenuItem(
                             modifier = if (selected) {
                                 Modifier.clip(MaterialTheme.shapes.small)

@@ -81,7 +81,7 @@ internal fun findChatMessages(messages: List<Message>, query: String, streaming:
     if (term.isEmpty()) return emptyList()
     return messages.mapIndexedNotNull { index, message ->
         if (streaming && index == messages.lastIndex && message.incomplete) return@mapIndexedNotNull null
-        for (field in listOfNotNull(message.content, message.image?.name)) {
+        for (field in sequenceOf(message.content) + message.images.asSequence().map { it.name }) {
             val start = field.indexOf(term, ignoreCase = true)
             if (start >= 0) {
                 val from = (start - 12).coerceAtLeast(0)

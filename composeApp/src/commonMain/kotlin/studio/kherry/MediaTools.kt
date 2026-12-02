@@ -137,7 +137,7 @@ internal suspend fun recognizeImage(provider: ProviderProfile, key: String, file
     if (provider.protocol == ProviderProtocol.CODEX) {
         val result = StringBuilder()
         val image = ChatImage(file.name, type, Base64.Default.encode(file.bytes))
-        streamCodexReply(provider.model, listOf(Message("user", prompt, image = image))) { result.append(it) }
+        streamCodexReply(provider.model, listOf(Message("user", prompt, images = listOf(image)))) { result.append(it) }
         return result.toString()
     }
     val endpoint = requireNotNull(apiEndpoint(provider.endpoint)) { "模型服务地址无效。" }

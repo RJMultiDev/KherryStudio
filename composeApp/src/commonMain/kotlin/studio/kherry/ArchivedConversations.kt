@@ -69,7 +69,7 @@ internal fun ArchivedConversations(
                             chat.messages.asReversed().firstOrNull { it.role == "user" || it.role == "assistant" }
                                 ?.let { message ->
                                     message.content.take(160).dropLastWhile { it.isHighSurrogate() }
-                                        .ifBlank { message.image?.name.orEmpty() }
+                                        .ifBlank { message.images.joinToString { it.name } }
                                 }
                                 .orEmpty()
                         }

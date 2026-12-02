@@ -35,12 +35,12 @@ class CodexServiceTest {
                 assertEquals(CodexAccount("fixture@example.test", "plus"), account)
                 assertEquals(listOf("gpt-6.2-astra", "gpt-6.2-sol"), server.models())
 
-                val image = ChatImage("image.png", "image/png", "YQ==")
+                val images = listOf(ChatImage("image.png", "image/png", "YQ=="), ChatImage("second.jpg", "image/jpeg", "Yg=="))
                 val messages = listOf(
                     Message("system", "Answer in Chinese"),
-                    Message("user", "first", image = image),
+                    Message("user", "first", images = images),
                     Message("assistant", "old answer"),
-                    Message("user", "latest", image = image),
+                    Message("user", "latest", images = images),
                 )
                 val emitted = mutableListOf<String>()
                 server.reply("gpt-6.2-astra", messages) { emitted.add(it) }

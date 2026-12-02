@@ -23,7 +23,7 @@ class StudioStorageTest {
     @Test
     fun archivedActiveConversationIsReplacedWithoutDiscardingHistory() {
         val archive = SavedConversation(30, "Archived", "draft", messages = listOf(Message("user", "question")),
-            draftImage = ChatImage("fixture.png", "image/png", ""), archivedAt = 100)
+            draftImages = listOf(ChatImage("fixture.png", "image/png", "")), archivedAt = 100)
         val live = SavedConversation(22, "Live")
         val mixed = SavedStudio(conversations = listOf(archive, live), activeId = archive.id)
         assertEquals(mixed.copy(activeId = live.id), mixed.ensureActiveConversation())
@@ -201,7 +201,10 @@ class StudioStorageTest {
         val legacy = """
             {
               "conversations": [
-                {"id":4,"title":"Existing chat","draft":"草稿","messages":[{"role":"user","content":"问题"}]}
+                {"id":4,"title":"Existing chat","draft":"草稿",
+                 "draftImage":{"name":"fixture.png","mimeType":"image/png","data":"aW1hZ2U="},
+                 "messages":[{"role":"user","content":"问题",
+                              "image":{"name":"fixture.png","mimeType":"image/png","data":"aW1hZ2U="}}]}
               ],
               "activeId":4,
               "providers":[{"id":7,"name":"Gateway","endpoint":"https://example.com/v1","model":"test-chat"}],
@@ -219,11 +222,17 @@ class StudioStorageTest {
                 assertEquals(listOf("test-chat"), imported.providers.single().models)
 
                 val fixture = ChatImage("fixture.png", "image/png", "aW1hZ2U=")
+                assertEquals(listOf(fixture), imported.conversations.single().draftImages)
+                assertEquals(listOf(fixture), imported.conversations.single().messages.single().images)
+                assertEquals(imported.conversations, checkNotNull(db.studioDao().load()).conversations)
+                assertEquals(imported.conversations, decodeBackup("""{"version":1,"studio":$legacy}""").conversations)
+
+                val pictures = listOf(fixture, ChatImage("second.jpg", "image/jpeg", "Yg=="))
                 val changed = imported.copy(
                     conversations = listOf(
                         imported.conversations.single().copy(
-                            messages = listOf(Message("user", "问题", image = fixture), Message("assistant", "**部分回复**", true)),
-                            draftImage = fixture,
+                            messages = listOf(Message("user", "问题", images = pictures), Message("assistant", "**部分回复**", true)),
+                            draftImages = pictures,
                             createdAt = 120, lastActivityAt = 124, archivedAt = 125,
                         ),
                     ),
@@ -249,7 +258,7 @@ class StudioStorageTest {
                 assertEquals(updated.preferences, restored.preferences)
                 assertEquals(updated.conversations, restored.conversations)
                 val trimmed = updated.copy(
-                    conversations = listOf(updated.conversations.single().copy(messages = emptyList(), draftImage = null)),
+                    conversations = listOf(updated.conversations.single().copy(messages = emptyList(), draftImages = emptyList())),
                     providers = listOf(updated.providers.single().copy(models = listOf("test-chat"))),
                     savedKeys = emptyMap(),
                 )

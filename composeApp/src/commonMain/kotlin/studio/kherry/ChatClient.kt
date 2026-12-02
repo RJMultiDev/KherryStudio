@@ -7,6 +7,7 @@ import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.utils.io.*
 import kotlinx.io.readByteArray
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
@@ -18,7 +19,9 @@ internal data class Message(
     val content: String,
     val incomplete: Boolean = false,
     val modelLabel: String? = null,
-    val image: ChatImage? = null,
+    @SerialName("image")
+    @Serializable(with = ChatImageListSerializer::class)
+    val images: List<ChatImage> = emptyList(),
     val edited: Boolean = false,
 )
 

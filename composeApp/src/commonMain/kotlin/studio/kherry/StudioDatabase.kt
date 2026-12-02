@@ -190,11 +190,11 @@ internal abstract class StudioDao {
                     chat.title,
                     chat.draft,
                     allMessages[chat.id].orEmpty().map {
-                        Message(it.role, it.content, it.incomplete, it.modelLabel, it.imageJson?.let(::decodeChatImage), it.edited)
+                        Message(it.role, it.content, it.incomplete, it.modelLabel, it.imageJson?.let(::decodeChatImages).orEmpty(), it.edited)
                     },
                     chat.pinned,
                     chat.presetId,
-                    chat.draftImageJson?.let(::decodeChatImage),
+                    chat.draftImageJson?.let(::decodeChatImages).orEmpty(),
                     chat.createdAt,
                     chat.lastActivityAt,
                     chat.archivedAt,
@@ -254,13 +254,13 @@ internal abstract class StudioDao {
         studio.conversations.forEachIndexed { index, chat ->
             val old = chatsById[chat.id]
             if (old == null || old.index != index || old.value.title != chat.title || old.value.draft != chat.draft ||
-                old.value.pinned != chat.pinned || old.value.presetId != chat.presetId || old.value.draftImage != chat.draftImage ||
+                old.value.pinned != chat.pinned || old.value.presetId != chat.presetId || old.value.draftImages != chat.draftImages ||
                 old.value.createdAt != chat.createdAt || old.value.lastActivityAt != chat.lastActivityAt ||
                 old.value.archivedAt != chat.archivedAt
             ) {
                 putConversation(ConversationRow(
                     chat.id, index, chat.title, chat.draft, chat.pinned, chat.presetId,
-                    chat.draftImage?.let(::encodeChatImage), chat.createdAt, chat.lastActivityAt, chat.archivedAt,
+                    encodeChatImages(chat.draftImages), chat.createdAt, chat.lastActivityAt, chat.archivedAt,
                 ))
             }
             val previousMessages = old?.value?.messages.orEmpty()
@@ -269,7 +269,7 @@ internal abstract class StudioDao {
                 if (message == previousMessages.getOrNull(position)) null
                 else MessageRow(
                     chat.id, position, message.role, message.content, message.incomplete,
-                    message.modelLabel, message.image?.let(::encodeChatImage), message.edited,
+                    message.modelLabel, encodeChatImages(message.images), message.edited,
                 )
             }
             if (changed.isNotEmpty()) putMessages(changed)
@@ -487,8 +487,10 @@ internal val studioMigration17To18 = object : Migration(17, 18) {
 
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
-private fun encodeChatImage(image: ChatImage): String = chatImageJson.encodeToString(image)
-private fun decodeChatImage(contents: String): ChatImage = chatImageJson.decodeFromString(contents)
+private fun encodeChatImages(images: List<ChatImage>): String? =
+    if (images.isEmpty()) null else chatImageJson.encodeToString(ChatImageListSerializer, images)
+
+private fun decodeChatImages(contents: String): List<ChatImage> = chatImageJson.decodeFromString(ChatImageListSerializer, contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
     .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17, studioMigration17To18)

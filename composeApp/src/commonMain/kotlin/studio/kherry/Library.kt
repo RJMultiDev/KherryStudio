@@ -18,7 +18,7 @@ internal data class LibraryItem(
 )
 
 internal val Message.canSaveReplyText: Boolean
-    get() = role == "assistant" && !incomplete && image == null && content.isNotBlank()
+    get() = role == "assistant" && !incomplete && images.isEmpty() && content.isNotBlank()
 
 internal fun Message.replyLibraryDraft(id: String, conversationTitle: String, kind: LibraryKind, collection: String = ""): LibraryItem {
     require(canSaveReplyText)
@@ -27,16 +27,12 @@ internal fun Message.replyLibraryDraft(id: String, conversationTitle: String, ki
 }
 
 internal fun Message.standaloneMarkdown(): String {
-    val attachment = image ?: return content
-    val alt = attachment.name.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-        .replace('\r', ' ').replace('\n', ' ')
-    return buildString {
-        if (content.isNotEmpty()) {
-            append(content)
-            append("\n\n")
-        }
-        append("![$alt](data:${attachment.mimeType};base64,${attachment.data})")
-    }
+    if (images.isEmpty()) return content
+    return (listOf(content).filter { it.isNotEmpty() } + images.map { attachment ->
+        val alt = attachment.name.replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+            .replace('\r', ' ').replace('\n', ' ')
+        "![$alt](data:${attachment.mimeType};base64,${attachment.data})"
+    }).joinToString("\n\n")
 }
 
 /** Ranks local passages by query term matches and keeps the context bounded. */
@@ -83,7 +79,7 @@ internal fun conversationMarkdown(title: String, messages: List<Message>): Strin
         appendLine("## $label$state")
         appendLine()
         appendLine(message.content)
-        message.image?.let { appendLine("\n图片附件：${it.name.replace('\n', ' ')}") }
+        message.images.forEach { appendLine("\n图片附件：${it.name.replace('\n', ' ')}") }
     }
 }
 

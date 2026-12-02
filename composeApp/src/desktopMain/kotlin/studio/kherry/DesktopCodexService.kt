@@ -160,11 +160,11 @@ internal class DesktopCodexService(
                         put("threadId", id)
                         put("environments", JsonArray(emptyList()))
                         putJsonArray("input") {
-                            if (latest.content.isNotBlank() || latest.image == null) addJsonObject {
+                            if (latest.content.isNotBlank() || latest.images.isEmpty()) addJsonObject {
                                 put("type", "text")
                                 put("text", latest.content)
                             }
-                            latest.image?.let { image -> addJsonObject {
+                            latest.images.forEach { image -> addJsonObject {
                                 put("type", "image")
                                 put("url", image.dataUrl())
                             } }
@@ -324,11 +324,11 @@ private fun codexHistoryItem(message: Message): JsonObject = buildJsonObject {
     put("type", "message")
     put("role", message.role)
     putJsonArray("content") {
-        if (message.content.isNotBlank() || message.image == null || message.role == "assistant") addJsonObject {
+        if (message.content.isNotBlank() || message.images.isEmpty() || message.role == "assistant") addJsonObject {
             put("type", if (message.role == "assistant") "output_text" else "input_text")
             put("text", message.content)
         }
-        if (message.role == "user") message.image?.let { image -> addJsonObject {
+        if (message.role == "user") message.images.forEach { image -> addJsonObject {
             put("type", "input_image")
             put("image_url", image.dataUrl())
             put("detail", "auto")

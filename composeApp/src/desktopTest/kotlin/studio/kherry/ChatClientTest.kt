@@ -39,7 +39,7 @@ class ChatClientTest {
         val image = ChatImage("draft.png", "image/png", "")
         val excerpt = "  **原文**\n\n```kt\n  val x = 1\n```"
         val reply = Message("assistant", "前言\n$excerpt\n尾声")
-        val chat = Conversation(SavedConversation(1, draft = "原草稿\n", draftImage = image,
+        val chat = Conversation(SavedConversation(1, draft = "原草稿\n", draftImages = listOf(image),
             messages = listOf(Message("user", "历史提问"), reply)))
         assertTrue(chat.navigateInputHistory(true))
         assertTrue(!chat.quoteMessage(1, reply.copy(), excerpt))
@@ -50,24 +50,24 @@ class ChatClientTest {
         val expected = "原草稿\n\n>   **原文**\n>\n> ```kt\n>   val x = 1\n> ```\n\n"
         assertEquals(expected, chat.snapshot().draft)
         assertEquals(expected.length, chat.draftField.selection.end)
-        assertEquals(Message("user", expected, image = image), chat.draftMessage())
+        assertEquals(Message("user", expected, images = listOf(image)), chat.draftMessage())
         assertEquals(reply, chat.messages.last())
     }
 
     @Test
     fun editingPastQuestionRestoresDraftAndPreservesFollowingAnswer() {
         val attachment = ChatImage("a.png", "image/png", "")
-        val ask = Message("user", "before", image = attachment)
+        val ask = Message("user", "before", images = listOf(attachment))
         val reply = Message("assistant", "original answer")
         val recent = Message("user", "recent")
-        val chat = Conversation(SavedConversation(1, draft = "draft", draftImage = attachment, messages = listOf(ask, reply, recent)))
+        val chat = Conversation(SavedConversation(1, draft = "draft", draftImages = listOf(attachment), messages = listOf(ask, reply, recent)))
         assertTrue(chat.navigateInputHistory(true))
         assertTrue(chat.editMessage(0, ask, "  revised\n"))
         val expected = ask.copy(content = "  revised\n", edited = true)
         assertEquals(listOf(expected, reply, recent), chat.snapshot().messages)
         assertEquals(expected.content, requestHistory(chat.messages, "", "", null).first().content)
         assertEquals("draft", chat.draft)
-        assertEquals(attachment, chat.draftImage)
+        assertEquals(listOf(attachment), chat.draftImages)
         assertTrue(chat.editMessage(2, recent, "newest"))
         assertTrue(chat.navigateInputHistory(true))
         assertEquals("newest", chat.draft)
@@ -75,7 +75,7 @@ class ChatClientTest {
 
     @Test
     fun editedReplyKeepsItsMetadataAndBecomesRequestContext() {
-        val reply = Message("assistant", "before", modelLabel = "fixture", image = ChatImage("a.png", "image/png", ""))
+        val reply = Message("assistant", "before", modelLabel = "fixture", images = listOf(ChatImage("a.png", "image/png", "")))
         val chat = Conversation(SavedConversation(1, draft = "draft", messages = listOf(Message("user", "hello"), reply)))
         val revised = "  **after**\n"
         assertTrue(!chat.editMessage(1, reply.copy(), revised))
@@ -107,28 +107,28 @@ class ChatClientTest {
     fun inputHistoryKeepsDraftAndImageUntilEditedOrSent() {
         val image = ChatImage("fixture.png", "image/png", "")
         val entries = listOf(Message("user", "first"), Message("user", "second"), Message("assistant", "reply"),
-            contextBreak, Message("user", "image question", image = image), Message("user", "second"))
-        val chat = Conversation(SavedConversation(1, draft = "original", draftImage = image, messages = entries))
+            contextBreak, Message("user", "image question", images = listOf(image)), Message("user", "second"))
+        val chat = Conversation(SavedConversation(1, draft = "original", draftImages = listOf(image), messages = entries))
         val original = chat.draftField.copy(selection = androidx.compose.ui.text.TextRange(5, 2))
         chat.draftField = original
         assertTrue(!chat.handleHistoryArrow(true))
         assertTrue(chat.navigateInputHistory(true))
         assertEquals("second", chat.draft)
-        assertEquals(null, chat.draftImage)
+        assertEquals(emptyList(), chat.draftImages)
         assertEquals("original", chat.snapshot().draft)
-        assertEquals(image, chat.snapshot().draftImage)
+        assertEquals(listOf(image), chat.snapshot().draftImages)
         assertTrue(chat.handleHistoryArrow(true))
         assertEquals("first", chat.draft)
         assertTrue(!chat.hasOlderInput)
         assertTrue(chat.handleHistoryArrow(false))
         assertTrue(chat.handleHistoryArrow(false))
         assertEquals(original, chat.draftField)
-        assertEquals(image, chat.draftImage)
+        assertEquals(listOf(image), chat.draftImages)
         chat.navigateInputHistory(true)
         chat.draft = "edited"
         assertTrue(!chat.browsingInputs)
         assertEquals("edited", chat.snapshot().draft)
-        assertEquals(null, chat.snapshot().draftImage)
+        assertEquals(emptyList(), chat.snapshot().draftImages)
         chat.navigateInputHistory(true)
         chat.useHistoryAsDraft()
         assertEquals("second", chat.snapshot().draft)
@@ -138,13 +138,13 @@ class ChatClientTest {
     @Test
     fun quickPhraseReplacesSelectedTextWithoutSendingOrDroppingTheAttachment() {
         val image = ChatImage("a.png", "image/png", "")
-        val chat = Conversation(SavedConversation(1, draft = "abcde", draftImage = image))
+        val chat = Conversation(SavedConversation(1, draft = "abcde", draftImages = listOf(image)))
         chat.request = kotlinx.coroutines.Job()
         val target = chat.draftField.copy(selection = androidx.compose.ui.text.TextRange(4, 1))
         assertTrue(chat.insertQuickPhrase(target, "\n{{name}}\n"))
         assertEquals("a\n{{name}}\ne", chat.snapshot().draft)
         assertEquals(chat.draft.length - 1, chat.draftField.selection.start)
-        assertEquals(image, chat.draftImage)
+        assertEquals(listOf(image), chat.draftImages)
         assertTrue(chat.messages.isEmpty())
         assertTrue(!chat.insertQuickPhrase(target, "stale"))
         chat.draftField = chat.draftField.copy(composition = androidx.compose.ui.text.TextRange(1, 2))
@@ -177,7 +177,7 @@ class ChatClientTest {
     @Test
     fun chatSearchNavigatesByMessageAndIgnoresOnlyTheActivePartialReply() {
         val messages = listOf(Message("user", "A match and another MATCH"),
-            Message("user", "", image = ChatImage("Match.png", "image/png", "")),
+            Message("user", "", images = listOf(ChatImage("Match.png", "image/png", ""))),
             Message("assistant", "partial match", incomplete = true))
         assertEquals(listOf(0, 1), findChatMessages(messages, " MATCH ", true).map { it.index })
         assertEquals("Match.png", findChatMessages(messages, ".png", true).single().excerpt)
@@ -202,7 +202,7 @@ class ChatClientTest {
         assertEquals("x".repeat(31), unnamed.title)
         unnamed.draft = "  "
         assertEquals(null, unnamed.draftMessage())
-        unnamed.draftImage = ChatImage("test.png", "image/png", "")
+        unnamed.draftImages = listOf(ChatImage("test.png", "image/png", ""))
         assertEquals("请分析这张图片。", unnamed.draftMessage()?.content)
     }
 
@@ -210,7 +210,7 @@ class ChatClientTest {
     fun searchFindsDraftAttachmentAndLatestMatchingMessage() {
         val image = ChatImage("设计图.png", "image/png", "")
         val chat = Conversation(SavedConversation(1, title = "接口", draft = "本周草稿", messages = listOf(
-            Message("user", "first ANSWER", image = image),
+            Message("user", "first ANSWER", images = listOf(image)),
             Message("assistant", "latest answer"),
         )))
         assertEquals("", chat.searchExcerpt(" 接口 "))
