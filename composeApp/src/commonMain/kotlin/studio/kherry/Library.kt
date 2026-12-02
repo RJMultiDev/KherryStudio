@@ -17,6 +17,14 @@ internal data class LibraryItem(
     val collection: String = "",
 )
 
+internal val Message.canCreateReplyNote: Boolean
+    get() = role == "assistant" && !incomplete && image == null && content.isNotBlank()
+
+internal fun Message.replyNoteDraft(id: String, conversationTitle: String): LibraryItem {
+    require(canCreateReplyNote)
+    return LibraryItem(id, LibraryKind.NOTE, conversationTitle, content)
+}
+
 /** Ranks local passages by query term matches and keeps the context bounded. */
 internal fun relevantPassages(query: String, sources: List<LibraryItem>): String {
     val words = Regex("[\\p{L}\\p{N}]+").findAll(query.lowercase())

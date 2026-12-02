@@ -662,6 +662,10 @@ private fun ChatStudio(
                                         val messages = active.messages.take(index + 1)
                                         openConversation("${active.title} · 分支", messages, presetId = active.presetId)
                                     },
+                                    createNote = { reply ->
+                                        openSettings(SettingsSection.LIBRARY)
+                                        libraryEditor = reply.replyNoteDraft(Uuid.random().toString(), active.title)
+                                    },
                                     retry = ::retry,
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
                                     compact = preferences.compact,
@@ -1356,6 +1360,7 @@ private fun MessageList(
     branch: ((Int) -> Unit)?,
     modifier: Modifier,
     compact: Boolean = false,
+    createNote: ((Message) -> Unit)? = null,
     retry: (() -> Unit)? = null,
     position: ChatReadingPosition = remember(chat) { ChatReadingPosition() },
 ) {
@@ -1455,6 +1460,12 @@ private fun MessageList(
                                     copyText(message.content)
                                     actions = false
                                 })
+                                if (createNote != null && message.canCreateReplyNote) {
+                                    DropdownMenuItem(text = { Text("将回复存为笔记") }, onClick = {
+                                        actions = false
+                                        createNote(message)
+                                    })
+                                }
                                 if (sent && edit != null) {
                                     DropdownMenuItem(text = { Text("编辑") }, enabled = chat.request == null, onClick = {
                                         actions = false

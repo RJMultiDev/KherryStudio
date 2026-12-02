@@ -28,6 +28,18 @@ import kotlin.test.assertTrue
 
 class WorkspaceToolsTest {
     @Test
+    fun replyNoteDraftPreservesMarkdownAndExcludesPartialOrImageMessages() {
+        val markdown = "## 结论\n\n    val answer = 42\n"
+        val reply = Message("assistant", markdown)
+        assertEquals(LibraryItem("note", LibraryKind.NOTE, "对话标题", markdown),
+            reply.replyNoteDraft("note", "对话标题"))
+        assertFalse(reply.copy(role = "user").canCreateReplyNote)
+        assertFalse(reply.copy(incomplete = true).canCreateReplyNote)
+        assertFalse(reply.copy(content = "  ").canCreateReplyNote)
+        assertFalse(reply.copy(image = ChatImage("图.png", "image/png", "")).canCreateReplyNote)
+    }
+
+    @Test
     fun gatewayAuthenticatesAndForwardsStreamingChat() = runBlocking {
         withTimeout(20_000) {
             val upstream = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
