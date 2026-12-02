@@ -2,6 +2,7 @@ package studio.kherry
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -2175,6 +2176,14 @@ private fun MessageList(
             text = { SelectionContainer { Text(error) } },
             confirmButton = { TextButton(onClick = { exportError = null }) { Text("关闭") } })
     }
+    var imageViewer by remember(chat) { mutableStateOf<Pair<Message, Int>?>(null) }
+    imageViewer?.let { (message, start) ->
+        if (chat.messages.any { it === message }) {
+            ChatImageViewer(message.images, start, close = { imageViewer = null })
+        } else {
+            LaunchedEffect(message) { imageViewer = null }
+        }
+    }
     val state = position.list
     var outlineMessage by remember(chat) { mutableStateOf<Message?>(null) }
     var outlineJump by remember(chat) { mutableStateOf<Pair<Message, MarkdownHeadingJump>?>(null) }
@@ -2447,10 +2456,19 @@ private fun MessageList(
                             Modifier.padding(horizontal = if (sent) 14.dp else 0.dp, vertical = if (sent) 10.dp else 0.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            message.images.forEach { attachment ->
+                            message.images.forEachIndexed { attachmentIndex, attachment ->
                                 val bytes = remember(attachment) { runCatching { attachment.bytes() }.getOrNull() }
-                                Text(attachment.name, style = MaterialTheme.typography.labelMedium)
-                                if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)
+                                Column(
+                                    Modifier.clip(MaterialTheme.shapes.medium).clickable(
+                                        role = Role.Button,
+                                        onClickLabel = "查看图片 ${attachmentIndex + 1}",
+                                        onClick = { imageViewer = message to attachmentIndex },
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(attachment.name, style = MaterialTheme.typography.labelMedium)
+                                    if (bytes == null) Text("无法读取此图片。") else ImagePreview(bytes)
+                                }
                             }
                             ChatFontScale(chatFontSize) {
                                 SelectionContainer {
