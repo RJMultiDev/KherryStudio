@@ -509,6 +509,9 @@ internal fun StudioPreferences(
                     PreferenceToggle("显示代码块行号", draft.showCodeLineNumbers) {
                         update(draft.copy(showCodeLineNumbers = it))
                     }
+                    PreferenceToggle("默认折叠长代码块", draft.collapseLongCode) {
+                        update(draft.copy(collapseLongCode = it))
+                    }
                     PreferenceToggle("渲染我发送的 Markdown", draft.renderUserMarkdown) {
                         update(draft.copy(renderUserMarkdown = it))
                     }

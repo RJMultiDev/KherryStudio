@@ -21,9 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -74,6 +77,9 @@ import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
 
 internal val LocalCodeWrapMode = compositionLocalOf { CodeWrapMode.AUTO }
 internal val LocalShowCodeLineNumbers = compositionLocalOf { false }
+internal val LocalCollapseLongCode = compositionLocalOf { false }
+
+private val collapsedCodeHeight = 350.dp
 
 @Composable
 internal fun RichMarkdown(text: String) {
@@ -192,6 +198,18 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
     var wrapOverride by remember(wrapMode, language) { mutableStateOf<Boolean?>(null) }
     var wrappedLines by remember { mutableStateOf(false) }
     val showLineNumbers = LocalShowCodeLineNumbers.current
+    val collapseLongCode = LocalCollapseLongCode.current
+    val previewHeight = with(LocalDensity.current) { collapsedCodeHeight.roundToPx() }
+    var expanded by remember(collapseLongCode, language) { mutableStateOf(false) }
+    var bodyHeight by remember(collapseLongCode) { mutableStateOf(0) }
+    val canCollapse = collapseLongCode && bodyHeight > previewHeight
+    val bodyModifier = if (collapseLongCode) {
+        Modifier.clipToBounds().layout { measurable, constraints ->
+            val body = measurable.measure(constraints)
+            val height = if (expanded) body.height else body.height.coerceAtMost(previewHeight)
+            layout(body.width, height) { body.placeRelative(0, 0) }
+        }.onSizeChanged { bodyHeight = it.height }
+    } else Modifier
     val sourceLines = remember(code) { code.count { it == '\n' } + 1 }
     var copied by remember(code) { mutableStateOf(false) }
     LaunchedEffect(copied) {
@@ -224,20 +242,25 @@ private fun ReadableCode(code: String, language: String?, style: TextStyle) {
                             Text(if (atEnd) "返回行首" else "查看行尾")
                         }
                     }
+                    if (canCollapse) {
+                        TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "折叠代码" else "展开代码") }
+                    }
                     TextButton(onClick = { copyText(code); copied = true }) {
                         Text(if (copied) "已复制" else "复制")
                     }
                 }
                 val codeWidth = if (wrap) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(scroll)
                 val codeStyle = style.copy(fontFamily = FontFamily.Monospace)
-                if (showLineNumbers) {
-                    NumberedCode(highlighted, codeStyle, sourceLines, wrap, codeWidth) {
-                        wrappedLines = it.lineCount > sourceLines
-                    }
-                } else {
-                    Box(codeWidth.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(highlighted, style = codeStyle, softWrap = wrap,
-                            onTextLayout = { wrappedLines = it.lineCount > sourceLines })
+                Box(bodyModifier) {
+                    if (showLineNumbers) {
+                        NumberedCode(highlighted, codeStyle, sourceLines, wrap, codeWidth) {
+                            wrappedLines = it.lineCount > sourceLines
+                        }
+                    } else {
+                        Box(codeWidth.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            Text(highlighted, style = codeStyle, softWrap = wrap,
+                                onTextLayout = { wrappedLines = it.lineCount > sourceLines })
+                        }
                     }
                 }
             }

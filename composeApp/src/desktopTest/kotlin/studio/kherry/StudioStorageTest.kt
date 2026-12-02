@@ -189,7 +189,7 @@ class StudioStorageTest {
                     providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
                     savedKeys = mapOf(7 to "local-test-key"),
                     preferences = ChatPreferences(StudioTheme.DARK, "使用简体中文回答。", StudioAccent.OCEAN, compact = true, showSidebar = false,
-                        modelRequestMode = ModelRequestMode.NODE_JS, desktopScale = 150, chatFontSize = 22, codeWrapMode = CodeWrapMode.WRAP, showCodeLineNumbers = true, renderUserMarkdown = true, sendShortcut = SendShortcut.SHIFT_ENTER),
+                        modelRequestMode = ModelRequestMode.NODE_JS, desktopScale = 150, chatFontSize = 22, codeWrapMode = CodeWrapMode.WRAP, showCodeLineNumbers = true, collapseLongCode = true, renderUserMarkdown = true, sendShortcut = SendShortcut.SHIFT_ENTER),
                 )
                 storage.save(changed)
                 changed
@@ -255,7 +255,7 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
@@ -268,6 +268,7 @@ class WorkspaceMigrationTest {
                     assertEquals(16, loaded.preferences.chatFontSize)
                     assertEquals(CodeWrapMode.AUTO, loaded.preferences.codeWrapMode)
                     assertEquals(false, loaded.preferences.showCodeLineNumbers)
+                    assertEquals(false, loaded.preferences.collapseLongCode)
                     assertEquals(SendShortcut.PRIMARY_ENTER, loaded.preferences.sendShortcut)
                     assertEquals(ModelRequestMode.NATIVE, loaded.preferences.modelRequestMode)
                     val entry = TranslationRecord("translation", 12, " source ", " 结果\n", "中文", "fixture")

@@ -33,6 +33,7 @@ internal fun StudioMaterial(
     desktopScale: Int = 0,
     codeWrapMode: CodeWrapMode = CodeWrapMode.AUTO,
     showCodeLineNumbers: Boolean = false,
+    collapseLongCode: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, accent) {
@@ -92,6 +93,7 @@ internal fun StudioMaterial(
                 LocalDensity provides density,
                 LocalCodeWrapMode provides codeWrapMode,
                 LocalShowCodeLineNumbers provides showCodeLineNumbers,
+                LocalCollapseLongCode provides collapseLongCode,
                 content = content,
             )
         },
