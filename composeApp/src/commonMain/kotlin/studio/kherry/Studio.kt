@@ -440,6 +440,16 @@ private fun ChatStudio(
         showConversations = false
     }
 
+    fun cycleTab(backward: Boolean): Boolean {
+        val index = tabs.indexOf(active.id)
+        if (index < 0 || tabs.size < 2) return false
+        val offset = if (backward) tabs.size - 1 else 1
+        val nextId = tabs[(index + offset) % tabs.size]
+        val next = conversations.firstOrNull { it.id == nextId } ?: return false
+        selectConversation(next)
+        return true
+    }
+
     fun closeTabs(anchor: Conversation, which: CloseTabs) {
         val index = tabs.indexOf(anchor.id)
         if (index < 0 || tabs.size < 2) return
@@ -560,7 +570,12 @@ private fun ChatStudio(
         Surface(Modifier.fillMaxSize(), color = colors.surfaceContainer) {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) &&
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.Tab && event.isCtrlPressed &&
+                        !event.isMetaPressed && !event.isAltPressed && dialog == null && !settingsOpen &&
+                        !showConversations && !workspaceMenu && !modelMenu && !knowledgeMenu && editorIndex == null &&
+                        workspaceError == null && active.draftField.composition == null) {
+                        cycleTab(backward = event.isShiftPressed)
+                    } else if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) &&
                         event.key == Key.F && dialog == null && !settingsOpen && active.messages.isNotEmpty()) {
                         findOpen = true
                         true
