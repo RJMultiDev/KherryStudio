@@ -64,7 +64,11 @@ fun main() = application {
         DisposableEffect(numberKeys) {
             val manager = KeyboardFocusManager.getCurrentKeyboardFocusManager()
             manager.addKeyEventDispatcher(numberKeys)
-            onDispose { manager.removeKeyEventDispatcher(numberKeys) }
+            window.addWindowFocusListener(numberKeys)
+            onDispose {
+                window.removeWindowFocusListener(numberKeys)
+                manager.removeKeyEventDispatcher(numberKeys)
+            }
         }
         Studio(closeRequested, quickRequests, numberedTabShortcut = { event, select ->
             numberKeys.handle(event.awtEventOrNull, select)
@@ -79,11 +83,12 @@ fun main() = application {
 }
 
 // AWT delivers a separate KEY_TYPED even after Compose consumes the shortcut press.
-internal class NumberedTabKeys : KeyEventDispatcher {
+internal class NumberedTabKeys : java.awt.event.WindowAdapter(), KeyEventDispatcher {
+    private val systemKeys = mutableSetOf<Int>()
     private var handledPress: AwtKeyEvent? = null
 
     fun handle(key: AwtKeyEvent?, select: (Int) -> Boolean): Boolean {
-        if (key == null || !key.isAltDown || key.isAltGraphDown || key.isControlDown || key.isShiftDown ||
+        if (key == null || systemKeys.isNotEmpty() || !key.isAltDown || key.isAltGraphDown || key.isControlDown || key.isShiftDown ||
             key.isMetaDown || key.keyLocation != AwtKeyEvent.KEY_LOCATION_STANDARD ||
             key.keyCode !in AwtKeyEvent.VK_1..AwtKeyEvent.VK_9) return false
         if (!select(key.keyCode - AwtKeyEvent.VK_1)) return false
@@ -93,12 +98,24 @@ internal class NumberedTabKeys : KeyEventDispatcher {
     }
 
     override fun dispatchKeyEvent(event: AwtKeyEvent): Boolean {
+        // X11 reports Super as VK_WINDOWS without setting META_DOWN_MASK on the digit.
+        if (event.keyCode == AwtKeyEvent.VK_WINDOWS) {
+            when (event.id) {
+                AwtKeyEvent.KEY_PRESSED -> systemKeys.add(event.keyLocation)
+                AwtKeyEvent.KEY_RELEASED -> systemKeys.remove(event.keyLocation)
+            }
+        }
         val press = handledPress ?: return false
         handledPress = null
         if (event.id != AwtKeyEvent.KEY_TYPED || event.component !== press.component ||
             event.keyChar != press.keyChar) return false
         event.consume()
         return true
+    }
+
+    override fun windowLostFocus(event: java.awt.event.WindowEvent) {
+        systemKeys.clear()
+        handledPress = null
     }
 }
 
