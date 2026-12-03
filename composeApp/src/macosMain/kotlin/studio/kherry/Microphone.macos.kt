@@ -6,8 +6,7 @@ import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.readBytes
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.AVFAudio.*
-import platform.AVFoundation.AVCaptureDevice
-import platform.AVFoundation.AVMediaTypeAudio
+import platform.AVFoundation.*
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
@@ -19,7 +18,7 @@ private var recordingPath: String? = null
 
 internal actual suspend fun startMicrophone() {
     discardMicrophone()
-    val granted = suspendCancellableCoroutine { continuation ->
+    val granted = suspendCancellableCoroutine<Boolean> { continuation ->
         AVCaptureDevice.requestAccessForMediaType(AVMediaTypeAudio) { continuation.resume(it) }
     }
     check(granted) { "请在系统设置中允许 Kherry Studio 使用麦克风。" }
