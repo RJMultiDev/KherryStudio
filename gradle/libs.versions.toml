@@ -26,7 +26,8 @@ android-activity-compose = { module = "androidx.activity:activity-compose", vers
 android-pdfbox = { module = "com.tom-roush:pdfbox-android", version.ref = "androidPdfbox" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 mermaid-renderer = { module = "io.github.swithun-liu:mermaid-compose", version.ref = "mermaid" }
-latex-renderer = { module = "ru.wertik.orcex:orcex-render-compose", version.ref = "orcex" }
+latex-layout = { module = "ru.wertik.orcex:orcex-layout", version.ref = "orcex" }
+latex-core = { module = "ru.wertik.orcex:orcex-core", version.ref = "orcex" }
 ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }

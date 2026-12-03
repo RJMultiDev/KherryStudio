@@ -21,8 +21,6 @@ import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import org.intellij.markdown.parser.CancellationToken
 import org.intellij.markdown.parser.MarkdownParser
-import ru.wertik.orcex.render.compose.OrcexMath
-import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
 
 internal data class InlineFormula(val source: String, val latex: String)
 internal data class InlineMathSource(val markdown: String, val formulas: Map<Char, InlineFormula>)

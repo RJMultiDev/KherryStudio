@@ -39,6 +39,13 @@ kotlin {
         compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
     }
 
+    macosArm64 {
+        binaries.executable {
+            baseName = "KherryStudio"
+            entryPoint = "studio.kherry.main"
+        }
+    }
+
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "KherryKit"
@@ -62,16 +69,20 @@ kotlin {
             implementation(libs.ksoup)
             implementation(libs.okio)
             implementation(libs.markdown.code)
-            implementation(libs.mermaid.renderer)
-            implementation(libs.latex.renderer)
+            implementation(libs.latex.core)
+            implementation(libs.latex.layout)
         }
         androidMain.dependencies {
+            implementation(libs.mermaid.renderer)
             implementation(libs.android.activity.compose)
             implementation(libs.android.pdfbox)
             implementation(libs.ktor.client.okhttp)
         }
-        iosMain.dependencies {
+        appleMain.dependencies {
             implementation(libs.ktor.client.darwin)
+        }
+        iosMain.dependencies {
+            implementation(libs.mermaid.renderer)
         }
         named("desktopTest") {
             resources.srcDir("schemas")
@@ -80,6 +91,7 @@ kotlin {
         named("desktopMain") {
             dependencies {
                 implementation(compose.desktop.currentOs)
+                implementation(libs.mermaid.renderer)
                 implementation(libs.jna.platform)
                 implementation(libs.coroutines.swing)
                 implementation(libs.ktor.client.java)
@@ -97,6 +109,7 @@ kotlin {
 dependencies {
     add("kspAndroid", libs.room.compiler)
     add("kspDesktop", libs.room.compiler)
+    add("kspMacosArm64", libs.room.compiler)
     add("kspIosArm64", libs.room.compiler)
     add("kspIosSimulatorArm64", libs.room.compiler)
 }

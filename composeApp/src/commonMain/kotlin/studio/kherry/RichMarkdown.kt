@@ -54,7 +54,6 @@ import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.rememberMarkdownState
-import com.swithun.cmpmermaid.compose.MermaidDiagram
 import dev.snipme.highlights.Highlights
 import dev.snipme.highlights.model.BoldHighlight
 import dev.snipme.highlights.model.ColorHighlight
@@ -73,8 +72,6 @@ import ru.wertik.orcex.core.LatexParser
 import ru.wertik.orcex.layout.MathLayoutEngine
 import ru.wertik.orcex.layout.MathFontMetrics
 import ru.wertik.orcex.layout.MathStyle
-import ru.wertik.orcex.render.compose.OrcexMath
-import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
 
 internal val LocalCodeWrapMode = compositionLocalOf { CodeWrapMode.AUTO }
 internal val LocalShowCodeLineNumbers = compositionLocalOf { false }
@@ -105,7 +102,7 @@ internal fun RichMarkdown(text: String, headingJump: MarkdownHeadingJump? = null
                     when {
                         code.length > 16_000 -> Text(code)
                         language == "mermaid" -> {
-                            MermaidDiagram(code, modifier = Modifier.fillMaxWidth().height(260.dp))
+                            StudioMermaidDiagram(code, Modifier.fillMaxWidth().height(260.dp))
                         }
                         else -> DisplayMath(code)
                     }
