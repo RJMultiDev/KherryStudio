@@ -193,6 +193,7 @@ internal actual fun DetachedWorkspaceWindow(
 
 @Composable
 private fun WithCodeFileDialogParent(window: java.awt.Window, content: @Composable () -> Unit) {
+    WindowsNativeTouch(window)
     val settings = remember(window) {
         FileKitDialogSettings(title = "保存代码", parent = FileKitDialogParent.awt(window))
     }

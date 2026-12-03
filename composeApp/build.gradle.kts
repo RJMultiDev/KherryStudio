@@ -80,6 +80,7 @@ kotlin {
         named("desktopMain") {
             dependencies {
                 implementation(compose.desktop.currentOs)
+                implementation(libs.jna.platform)
                 implementation(libs.coroutines.swing)
                 implementation(libs.ktor.client.java)
                 implementation(libs.pdfbox)

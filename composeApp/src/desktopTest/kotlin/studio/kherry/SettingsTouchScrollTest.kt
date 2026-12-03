@@ -22,6 +22,8 @@ import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -67,6 +69,56 @@ class SettingsTouchScrollTest {
             assertTrue(settings.dragging.isEmpty())
         } finally {
             settings.scene.close()
+        }
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test
+    fun nativeContactsCarryTouchTypeAndRetainOtherFingersAcrossRelease() {
+        val contacts = NativeTouchContacts()
+        assertNull(contacts.update(1, PointerEventType.Move, Offset.Zero))
+        val first = contacts.update(1, PointerEventType.Press, Offset(10f, 10f))!!.single()
+        assertEquals(PointerType.Touch, first.type)
+        assertTrue(first.pressed)
+        val second = contacts.update(2, PointerEventType.Press, Offset(20f, 30f))!!
+        assertEquals(listOf(1L, 2L), second.map { it.id.value })
+        val release = contacts.update(1, PointerEventType.Release, Offset(12f, 13f))!!
+        assertFalse(release[0].pressed)
+        assertTrue(release[1].pressed)
+        assertEquals(2L, contacts.update(2, PointerEventType.Move, Offset.Zero)!!.single().id.value)
+        assertTrue(contacts.clear())
+        assertFalse(contacts.clear())
+        assertNull(contacts.update(2, PointerEventType.Release, Offset.Zero))
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test
+    fun nativeFingerSwipeUsesComposeScrollingAndCancelsTheTap() {
+        val scroll = ScrollState(0)
+        var clicks = 0
+        val scene = ImageComposeScene(width = 180, height = 150) {
+            Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                repeat(10) { Box(Modifier.fillMaxWidth().height(50.dp).clickable { clicks++ }) }
+            }
+        }
+        val contacts = NativeTouchContacts()
+        var millis = 1L
+        fun send(type: PointerEventType, y: Float) {
+            val pointers = contacts.update(1, type, Offset(60f, y))!!
+            scene.sendPointerEvent(eventType = type, pointers = pointers, timeMillis = millis)
+            millis += 16
+            scene.render(millis * 1_000_000).close()
+        }
+        try {
+            scene.render().close()
+            send(PointerEventType.Press, 120f)
+            send(PointerEventType.Move, 80f)
+            send(PointerEventType.Move, 42f)
+            send(PointerEventType.Release, 42f)
+            assertTrue(scroll.value > 0)
+            assertEquals(0, clicks)
+        } finally {
+            scene.close()
         }
     }
 
