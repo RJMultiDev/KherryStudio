@@ -118,7 +118,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Deb)
             packageName = "KherryStudio"
-            packageVersion = "0.1.3"
+            packageVersion = "0.1.4"
             modules("java.net.http", "jdk.crypto.ec", "java.scripting", "jdk.jsobject", "jdk.xml.dom", "jdk.unsupported", "jdk.localedata")
             if ("linux" in desktopOs) {
                 // FileKit's XDG portal uses D-Bus over a local Unix socket.
