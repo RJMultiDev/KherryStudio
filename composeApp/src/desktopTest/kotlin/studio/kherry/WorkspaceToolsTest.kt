@@ -599,6 +599,28 @@ class WorkspaceToolsTest {
         assertEquals(listOf(0), selectedMessageIndices(modified, selected))
     }
 
+    @Test
+    fun inlineMathPreservesMarkdownOffsetsAndSkipsLiteralDollarSigns() {
+        val dollar = '$'
+        val formula = "${dollar}x^2 + \\frac{1}{2}$dollar"
+        val text = "A **$formula** and \\( y_1 \\). Cost ${dollar}5 and ${dollar}10. `$formula`\nEscaped \\${dollar}x^2$dollar.\n" +
+            "[link](https://example.test/${dollar}x$dollar)\n\n```text\n$formula\n```\n# Heading"
+        val prepared = prepareInlineMath(text)
+        assertEquals(listOf("x^2 + \\frac{1}{2}", " y_1 "), prepared.formulas.values.map { it.latex })
+        assertEquals(text.length, prepared.markdown.length)
+        assertEquals(text.indexOf("# Heading"), prepared.markdown.indexOf("# Heading"))
+        assertTrue(prepared.markdown.contains("`$formula`"))
+        assertEquals(listOf(MarkdownPart("\\frac{1}{2}", true)), splitDisplayMath("\\[\\frac{1}{2}\\]"))
+        assertEquals(listOf(MarkdownPart("a +\nb", true)),
+            splitDisplayMath("${dollar}${dollar}a +\nb${dollar}${dollar}"))
+        val tree = org.intellij.markdown.parser.MarkdownParser(org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor())
+            .buildMarkdownTreeFromString(prepared.markdown)
+        fun textTokens(node: org.intellij.markdown.ast.ASTNode): String =
+            if (node.type == org.intellij.markdown.MarkdownTokenTypes.TEXT) prepared.markdown.substring(node.startOffset, node.endOffset)
+            else node.children.joinToString("") { textTokens(it) }
+        assertTrue(prepared.formulas.keys.all { it in textTokens(tree) })
+    }
+
     private fun zip(vararg entries: Pair<String, String>): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->

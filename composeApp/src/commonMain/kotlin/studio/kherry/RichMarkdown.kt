@@ -71,6 +71,7 @@ import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 import ru.wertik.orcex.core.LatexParser
 import ru.wertik.orcex.layout.MathLayoutEngine
+import ru.wertik.orcex.layout.MathFontMetrics
 import ru.wertik.orcex.layout.MathStyle
 import ru.wertik.orcex.render.compose.OrcexMath
 import ru.wertik.orcex.render.compose.rememberComposeMathRenderer
@@ -132,12 +133,19 @@ internal fun RichMarkdown(text: String, headingJump: MarkdownHeadingJump? = null
                 if (block.formula) {
                     DisplayMath(block.text)
                 } else {
-                    val state = rememberMarkdownState(block.text, retainState = true)
+                    val inlineMath = remember(block.text) { prepareInlineMath(block.text) }
+                    val state = rememberMarkdownState(inlineMath.markdown, retainState = true)
                     val jump = headingJump?.takeIf { it.anchor.part == index }
                     val blockComponents = remember(jump, block.text) {
                         if (jump == null) components else components.withHeadingJump(block.text, jump)
                     }
-                    Markdown(state, typography = typography, components = blockComponents)
+                    if (inlineMath.formulas.isEmpty()) {
+                        Markdown(state, typography = typography, components = blockComponents)
+                    } else {
+                        val (annotator, inlineContent) = inlineMathRendering(inlineMath.formulas)
+                        Markdown(state, typography = typography, components = blockComponents,
+                            annotator = annotator, inlineContent = inlineContent)
+                    }
                 }
             }
         }
@@ -388,23 +396,37 @@ internal fun splitDisplayMath(text: String): List<MarkdownPart> {
         } else if (marker != null) {
             fence = marker
         } else {
-            val delimiter = "$$"
-            val closing = if (trimmed == delimiter) delimiter else if (trimmed == "\\[") "\\]" else null
-            if (closing != null) {
-                val end = (index + 1 until lines.size).firstOrNull {
-                    !isIndentedCode(lines[it]) && lines[it].trim() == closing
-                }
-                if (end != null) {
+            val delimiters = when {
+                trimmed.startsWith("$$") && !trimmed.startsWith("$$$") -> "$$" to "$$"
+                trimmed.startsWith("\\[") -> "\\[" to "\\]"
+                else -> null
+            }
+            if (delimiters != null) {
+                val (open, close) = delimiters
+                val initial = trimmed.removePrefix(open)
+                if (initial.endsWith(close) && initial.length > close.length) {
                     flush()
-                    parts.add(MarkdownPart(lines.subList(index + 1, end).joinToString("\n"), formula = true))
-                    index = end + 1
+                    parts.add(MarkdownPart(initial.removeSuffix(close).trim(), formula = true))
+                    index++
                     continue
                 }
-            } else if (trimmed.length > 4 && trimmed.startsWith(delimiter) && trimmed.endsWith(delimiter)) {
-                flush()
-                parts.add(MarkdownPart(trimmed.removeSurrounding(delimiter).trim(), formula = true))
-                index++
-                continue
+                val end = (index + 1 until lines.size).asSequence()
+                    .takeWhile { !lines[it].trimStart().startsWith("```") && !lines[it].trimStart().startsWith("~~~") }
+                    .firstOrNull { lines[it].trimEnd().endsWith(close) }
+                if (end != null) {
+                    val body = buildList {
+                        if (initial.isNotEmpty()) add(initial)
+                        addAll(lines.subList(index + 1, end))
+                        val final = lines[end].trimEnd().removeSuffix(close)
+                        if (final.isNotBlank()) add(final)
+                    }.joinToString("\n")
+                    if (body.isNotBlank()) {
+                        flush()
+                        parts.add(MarkdownPart(body, formula = true))
+                        index = end + 1
+                        continue
+                    }
+                }
             }
         }
         markdown.add(line)
@@ -414,15 +436,18 @@ internal fun splitDisplayMath(text: String): List<MarkdownPart> {
     return parts
 }
 
+internal fun layoutLatex(formula: String, renderer: MathFontMetrics, textSize: Float) =
+    if (formula.length > 2048 || formula.count { it == '{' } > 120) null
+    else runCatching {
+        MathLayoutEngine(renderer).layout(LatexParser().parse(formula), MathStyle(fontSize = textSize))
+    }.getOrNull()?.takeIf { it.width.isFinite() && it.width > 0 && it.height.isFinite() && it.height > 0 }
+
 @Composable
 private fun DisplayMath(formula: String) {
     val renderer = rememberComposeMathRenderer(FontFamily.Serif)
     val textSize = with(LocalDensity.current) { 18.sp.toPx() }
     val layout = remember(formula, renderer, textSize) {
-        if (formula.length > 2048 || formula.count { it == '{' } > 120) null
-        else runCatching {
-            MathLayoutEngine(renderer).layout(LatexParser().parse(formula), MathStyle(fontSize = textSize))
-        }.getOrNull()
+        layoutLatex(formula, renderer, textSize)
     }
     if (layout == null) {
         Text(formula)
