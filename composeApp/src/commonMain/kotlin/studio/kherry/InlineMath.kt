@@ -82,7 +82,7 @@ internal fun prepareInlineMath(source: String): InlineMathSource {
             val finish = end + close
             formulas[key] = InlineFormula(source.substring(index, finish), source.substring(index + open, end))
             // Preserve Markdown AST offsets used by heading navigation.
-            for (at in index until finish) output.setCharAt(at, key)
+            for (at in index until finish) output[at] = key
             index = finish
         } else {
             index++
