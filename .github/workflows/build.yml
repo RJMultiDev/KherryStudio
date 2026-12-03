@@ -162,3 +162,33 @@ jobs:
           name: KherryStudio-macOS-arm64-Native
           path: ${{ runner.temp }}/macos-native/KherryStudio-macOS-arm64.zip
           if-no-files-found: error
+
+  macos-native-smoke:
+    needs: macos-native
+    runs-on: macos-15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: KherryStudio-macOS-arm64-Native
+          path: ${{ runner.temp }}/macos-native
+      - name: Launch native app and verify Room startup
+        run: |
+          cd "$RUNNER_TEMP/macos-native"
+          [[ $(uname -m) == arm64 ]]
+          ditto -x -k KherryStudio-macOS-arm64.zip .
+          app="Kherry Studio.app"
+          codesign --verify --strict "$app"
+          "./$app/Contents/MacOS/KherryStudio" > app.log 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; cat app.log' EXIT
+          database="$HOME/Library/Application Support/KherryStudio/studio.db"
+          for attempt in {1..30}; do
+            kill -0 "$app_pid"
+            if [[ -f "$database" ]] &&
+               [[ $(sqlite3 -readonly "$database" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('conversations','messages');") == 2 ]]; then
+              [[ $(sqlite3 -readonly "$database" 'PRAGMA quick_check;') == ok ]]
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1

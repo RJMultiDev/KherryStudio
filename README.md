@@ -1,6 +1,6 @@
 # Kherry Studio
 
-Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，面向 Android、iOS、Windows 和 Linux。功能以 [Cherry Studio 社区版](https://github.com/CherryHQ/cherry-studio#-key-features) 为参考。
+Kherry Studio 是用 Kotlin 和 Compose Multiplatform 开发的 AI 工作区，面向 Android、iOS、Windows、Linux 和实验性的 macOS Native。功能以 [Cherry Studio 社区版](https://github.com/CherryHQ/cherry-studio#-key-features) 为参考。
 
 ## 已实现的工作区功能
 
@@ -35,7 +35,8 @@ Room KMP 使用打包的 SQLite 驱动，自动升级已有数据库或首次导
 
 使用 JDK 21 和 Gradle Wrapper 9.6.1。Gradle Wrapper 及用于本项目的 Kotlin、Compose、Material 3 和协程版本与 `Orbit-new` 一致。
 
-- 桌面运行：`./gradlew :composeApp:run`（Windows 可使用 `gradlew.bat`）。
+- Windows 和 Linux 桌面运行：`./gradlew :composeApp:run`（Windows 可使用 `gradlew.bat`）。
+- macOS（Apple Silicon，实验性）：`./gradlew :composeApp:runDebugExecutableMacosArm64`。macOS 使用 Kotlin/Native 和 AppKit 触控板滚动，运行时无需 JDK。当前 Mermaid 显示源码，网页通过系统浏览器打开，Node.js 请求、Codex OAuth 和独立对话窗口仍限 JVM 桌面版。
 - 桌面测试：`./gradlew :composeApp:desktopTest`。
 - Linux 安装包：在 Linux 上安装 `fakeroot` 后运行 `./gradlew :composeApp:packageDeb`。
 - Windows 安装包：在 Windows 上运行 `gradlew.bat :composeApp:packageMsi`，需要 WiX 3。
@@ -44,4 +45,4 @@ Room KMP 使用打包的 SQLite 驱动，自动升级已有数据库或首次导
 
 Android 的目标 API 为 37（Android 17）。连接局域网模型时，Android 17 可能会要求授予本地网络权限。
 
-GitHub Actions 上传 Android Debug APK、Windows MSI、Linux DEB 和 iOS ARM64 真机 Release IPA。CI 生成的 IPA 未签名，安装前需要为 `dev.rjmultidev.kherrystudio` 配置 Apple 签名和适用的描述文件。
+GitHub Actions 上传 Android Debug APK、Windows MSI、Linux DEB、iOS ARM64 真机 Release IPA 和 macOS Apple Silicon 原生应用 ZIP。CI 生成的 IPA 未签名，安装前需要为 `dev.rjmultidev.kherrystudio` 配置 Apple 签名和适用的描述文件。

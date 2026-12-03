@@ -122,6 +122,24 @@ class SettingsTouchScrollTest {
         }
     }
 
+    @Test
+    fun xinput2UsesThe64BitNativeTouchEventLayout() {
+        if (com.sun.jna.NativeLong.SIZE != 8 || com.sun.jna.Native.POINTER_SIZE != 8) return
+        com.sun.jna.Memory(104).use { memory ->
+            memory.clear()
+            memory.setInt(52, 17)
+            memory.setInt(56, 83)
+            memory.setDouble(88, 114.5)
+            memory.setDouble(96, 269.25)
+            val touch = LinuxTouchEvent(memory)
+            assertEquals(17, touch.source)
+            assertEquals(83, touch.detail)
+            assertEquals(114.5, touch.rootX)
+            assertEquals(269.25, touch.rootY)
+            assertEquals(16, LinuxInputMask().size())
+        }
+    }
+
     private class ScrollScene {
         val scroll = ScrollState(0)
         val dragging = mutableListOf<Boolean>()
