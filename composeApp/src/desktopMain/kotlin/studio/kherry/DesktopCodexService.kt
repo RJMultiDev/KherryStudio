@@ -260,7 +260,7 @@ internal class DesktopCodexService(
                     put("clientInfo", buildJsonObject {
                         put("name", "kherry_studio")
                         put("title", "Kherry Studio")
-                        put("version", "0.1.2")
+                        put("version", "0.1.3")
                     })
                     put("capabilities", buildJsonObject { put("experimentalApi", true) })
                 })
