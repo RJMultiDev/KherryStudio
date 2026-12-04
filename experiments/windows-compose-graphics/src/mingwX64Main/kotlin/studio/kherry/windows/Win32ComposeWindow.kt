@@ -3,6 +3,9 @@ package studio.kherry.windows
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.LocalSystemTheme
+import androidx.compose.ui.SystemTheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.asComposeCanvas
@@ -37,6 +40,17 @@ fun currentWin32Window(): HWND = LocalWin32Window.current
 /** Registers a file-drop destination for one Win32 scene. */
 fun registerWin32FileDropTarget(window: HWND, target: (Offset, List<String>) -> Boolean): AutoCloseable =
     checkNotNull(windowHosts[window]) { "A Win32 Compose window must be active" }.fileDrop.add(target)
+
+fun attachWin32Tray(window: HWND, title: String, onQuickAsk: () -> Unit, onExit: () -> Unit): AutoCloseable {
+    val host = checkNotNull(windowHosts[window])
+    check(host.tray == null) { "The Win32 window already owns a notification icon" }
+    val tray = Win32Tray(window, title, onQuickAsk, onExit)
+    host.tray = tray
+    return AutoCloseable {
+        if (host.tray === tray) host.tray = null
+        tray.close()
+    }
+}
 
 class Win32OwnedComposeWindow internal constructor(private val handle: HWND) : AutoCloseable {
     fun update(title: String, pinned: Boolean) {
@@ -200,7 +214,9 @@ private fun dispatchMessages(message: MSG): Boolean {
     repeat(128) {
         if (PeekMessageW(message.ptr, null, 0u, 0u, PM_REMOVE.toUInt()) == 0) return false
         if (message.message == WM_QUIT.toUInt()) return true
-        TranslateMessage(message.ptr)
+        if (message.message != WM_SYSKEYDOWN.toUInt() || message.wParam !in 0x31uL..0x39uL) {
+            TranslateMessage(message.ptr)
+        }
         DispatchMessageW(message.ptr)
     }
     return false
@@ -216,6 +232,7 @@ private class Win32WindowHost(
     private val touch = Win32Touch(window)
     val fileDrop = Win32FileDrop(window)
     private val context = Win32PlatformContext(window)
+    private val systemTheme = mutableStateOf(readSystemTheme())
     private val recomposer = FrameRecomposer(coroutineContext, ::invalidate)
     private val scene = CanvasLayersComposeScene(
         frameRecomposer = recomposer,
@@ -227,6 +244,7 @@ private class Win32WindowHost(
     private var mouseCaptured = false
     private var highSurrogate: Char? = null
     private var raster: Win32Raster? = null
+    var tray: Win32Tray? = null
     var failure: Throwable? = null
 
     private fun invalidate() {
@@ -234,16 +252,28 @@ private class Win32WindowHost(
     }
 
     fun setContent(content: @Composable () -> Unit) = scene.setContent {
-        CompositionLocalProvider(LocalWin32Window provides window, content = content)
+        CompositionLocalProvider(
+            LocalWin32Window provides window,
+            LocalSystemTheme provides systemTheme.value,
+            content = content,
+        )
     }
 
     fun dispatch(message: Int, wParam: WPARAM, lParam: LPARAM): LRESULT? {
+        tray?.takeIf { it.handles(message) }?.let {
+            it.receive(message, lParam)
+            return 0
+        }
         when (message) {
             WM_CLOSE -> return if (onCloseRequest?.invoke() == false) 0 else null
             WM_DESTROY -> if (window == mainWindow) PostQuitMessage(0)
             WM_ERASEBKGND -> return 1
             WM_PAINT -> paint()
             WM_SIZE, WM_TIMER -> invalidate()
+            WM_SETTINGCHANGE, WM_THEMECHANGED -> {
+                systemTheme.value = readSystemTheme()
+                return null
+            }
             WM_DPICHANGED -> resizeForDpi(lParam)
             WM_SETFOCUS -> context.windowInfo.isWindowFocused = true
             WM_KILLFOCUS -> {
@@ -443,6 +473,8 @@ private class Win32WindowHost(
         GetMessageExtraInfo().toLong() and 0xffffff80L == 0xff515780L
 
     override fun close() {
+        tray?.close()
+        tray = null
         fileDrop.close()
         touch.close()
         scene.close()
@@ -518,3 +550,16 @@ private val getDpiForWindow by lazy {
 
 private fun windowDensity(window: HWND): Density =
     Density((getDpiForWindow?.invoke(window)?.takeIf { it != 0u } ?: 96u).toFloat() / 96f)
+
+
+private fun readSystemTheme(): SystemTheme = memScoped {
+    val data = alloc<DWORDVar>()
+    val size = alloc<DWORDVar>().apply { value = sizeOf<DWORDVar>().toUInt() }
+    val status = RegGetValueW(
+        HKEY_CURRENT_USER,
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        "AppsUseLightTheme",
+        RRF_RT_REG_DWORD.toUInt(), null, data.ptr, size.ptr,
+    )
+    if (status == ERROR_SUCCESS && data.value == 0u) SystemTheme.Dark else SystemTheme.Light
+}

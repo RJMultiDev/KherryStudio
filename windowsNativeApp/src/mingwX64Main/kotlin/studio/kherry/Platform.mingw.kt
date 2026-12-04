@@ -1,6 +1,17 @@
 package studio.kherry
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.Win32Clipboard
 import androidx.room.Room
 import io.github.vinceglb.filekit.FileKit
@@ -16,7 +27,9 @@ import kotlinx.coroutines.runBlocking
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import platform.windows.*
+import studio.kherry.windows.attachWin32Tray
 import studio.kherry.windows.closeWin32ComposeApplication
+import studio.kherry.windows.currentWin32Window
 import studio.kherry.windows.win32ComposeApplication
 
 fun main(args: Array<String>) {
@@ -32,6 +45,7 @@ fun main(args: Array<String>) {
         "--verify-mermaid-smoke" -> return verifyWindowsMermaid()
     }
     val closeRequested = mutableStateOf(false)
+    val quickRequests = mutableIntStateOf(0)
     val apartment = CoInitializeEx(null, COINIT_APARTMENTTHREADED.toUInt())
     try {
         win32ComposeApplication(
@@ -43,7 +57,20 @@ fun main(args: Array<String>) {
                 false
             },
         ) {
-            Studio(closeRequested = closeRequested.value) { saved ->
+            val window = currentWin32Window()
+            DisposableEffect(window) {
+                val tray = attachWin32Tray(
+                    window, "Kherry Studio",
+                    onQuickAsk = { quickRequests.intValue++ },
+                    onExit = { closeRequested.value = true },
+                )
+                onDispose { tray.close() }
+            }
+            Studio(
+                closeRequested = closeRequested.value,
+                quickRequests = quickRequests.intValue,
+                numberedTabShortcut = ::handleNumberedTab,
+            ) { saved ->
                 if (saved) closeWin32ComposeApplication() else closeRequested.value = false
             }
         }
@@ -98,4 +125,13 @@ private suspend fun seedStorageSmoke() {
 private suspend fun verifyStorageSmoke() {
     check(loadStudio().conversations.single().messages.single().content == storageSmokeMessage)
     println("KherryStudio Windows Native reopened a persisted chat")
+}
+
+
+private fun handleNumberedTab(event: KeyEvent, select: (Int) -> Boolean): Boolean {
+    if (event.type != KeyEventType.KeyDown || !event.isAltPressed ||
+        event.isCtrlPressed || event.isShiftPressed || event.isMetaPressed
+    ) return false
+    val code = event.key.keyCode
+    return code in Key.One.keyCode..Key.Nine.keyCode && select((code - Key.One.keyCode).toInt())
 }

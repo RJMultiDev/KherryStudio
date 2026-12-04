@@ -49,7 +49,7 @@ The `:windowsComposeMaterial3` module compiles Material3 1.13.0-rc01. Its Window
 
 The `:windowsPersistence` module compiles the AndroidX Room 2.8.5 and SQLite 2.7.1 Maven source bundles. It links the SQLite 3.50.1 amalgamation through the Windows C ABI, using the same SQLite release embedded by AndroidX SQLite 2.7.1. The Room smoke generates a database implementation with the Room compiler and checks that Unicode data persists after reopening the file. The Skiko build also vendors the Unicode ICU 74.2 internationalization headers matching its Skia archive.
 
-The `:windowsNativeApp` target builds the existing KherryStudio shared UI and storage models against the vendored Windows libraries. Its Actions check packages the EXE with Skiko, bundled SQLite and ICU data, reopens a saved chat in a separate process, checks Node.js against a loopback HTTP server, replays the Codex OAuth and streaming fixture, extracts a test PDF using pinned PDFium binaries, starts the Win32 window and tests the close-and-save path. This build is experimental while embedded previews and detached windows are ported.
+The `:windowsNativeApp` target builds the existing KherryStudio shared UI and storage models against the vendored Windows libraries. Its Actions check packages the EXE with Skiko, bundled SQLite and ICU data, reopens a saved chat in a separate process, checks SSE streaming through Ktor and Node.js against a loopback server, replays the Codex OAuth and streaming fixture, extracts a test PDF using pinned PDFium binaries, starts the Win32 window and tests the close-and-save path. This build is experimental while embedded previews and detached windows are ported.
 
 ## Port milestones
 
