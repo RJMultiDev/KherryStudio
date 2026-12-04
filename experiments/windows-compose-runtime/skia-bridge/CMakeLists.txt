@@ -67,3 +67,9 @@ target_link_libraries(KherrySkikoNative PRIVATE
     zlib expat wuffs d3d12allocator
     advapi32 dwrite dwmapi dxgi d3d12 gdi32 ole32 opengl32 propsys shcore shlwapi user32 usp10
 )
+# These ICU calls are imported directly by the vendored Kotlin locale helper.
+# CMake's object export scan does not include symbols defined in ICU's archive.
+target_link_options(KherrySkikoNative PRIVATE
+    /EXPORT:uloc_getDefault_skiko
+    /EXPORT:uloc_toLanguageTag_skiko
+)
