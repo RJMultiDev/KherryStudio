@@ -39,6 +39,10 @@ private fun windowProc(window: HWND?, message: UINT, wParam: WPARAM, lParam: LPA
     }
 
 fun main(args: Array<String>) = runBlocking {
+    if (args.firstOrNull() == "--skia-smoke") {
+        verifySkiaBridge(args.singleOrNull { it != "--skia-smoke" } ?: error("Supply the DLL path"))
+        return@runBlocking
+    }
     val smoke = "--smoke" in args
     memScoped {
         val instance = checkNotNull(GetModuleHandleW(null))

@@ -36,3 +36,26 @@ jobs:
         run: .\gradlew.bat :windowsComposeRuntime:linkDebugExecutableMingwX64
       - name: Verify Win32 window and Compose recomposition
         run: .\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --smoke
+      - name: Fetch pinned JetBrains Skia
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP skia.zip
+          $url = 'https://github.com/JetBrains/skia/releases/download/m150-a3f509bf52/Skia-m150-a3f509bf52-windows-Release-x64.zip'
+          curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'B7891ECC225D7D7E890E42E92B9C7F959529DB469F6A052FA95DEF5D92E2D5B6') {
+            throw 'Skia archive checksum mismatch'
+          }
+          Expand-Archive $archive (Join-Path $env:RUNNER_TEMP skia)
+      - name: Build Skia C ABI DLL
+        shell: pwsh
+        run: |
+          $bridge = Join-Path $env:RUNNER_TEMP skia-bridge
+          cmake -S experiments/windows-compose-runtime/skia-bridge -B $bridge -A x64 -T ClangCL "-DSKIA_ROOT=$env:RUNNER_TEMP/skia"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build $bridge --config Release --parallel
+      - name: Verify BGRA rendering from mingwX64
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/KherrySkiaBridge.dll
+          .\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skia-smoke $dll
