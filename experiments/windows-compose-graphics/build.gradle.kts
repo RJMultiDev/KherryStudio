@@ -18,6 +18,10 @@ val sources = mapOf(
 kotlin {
     mingwX64 {
         if (importLibrary.isPresent) {
+            compilations.getByName("main").cinterops.create("touchSmoke") {
+                definitionFile.set(project.file("src/nativeInterop/cinterop/touchSmoke.def"))
+                includeDirs(project.file("src/nativeInterop/cinterop"))
+            }
             binaries.executable {
                 baseName = "KherryComposeGraphicsSmoke"
                 entryPoint = "studio.kherry.experiment.graphicsSmokeMain"

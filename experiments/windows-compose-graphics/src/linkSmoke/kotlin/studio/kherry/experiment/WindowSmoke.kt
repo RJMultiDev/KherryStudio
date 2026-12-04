@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.Win32Clipboard
@@ -15,10 +16,13 @@ import kotlin.time.TimeSource
 internal fun verifyComposeWindow() {
     val initialColor = 0xff193753u
     val pressedColor = 0xff239747u
+    val touchColor = 0xff801922u
     val color = mutableStateOf(initialColor)
     var ticking = false
     var sentClick = false
     var renderedClick = false
+    var injectedTouch = false
+    var renderedTouch = false
     val started = TimeSource.Monotonic.markNow()
     runWin32ComposeApplication(
         title = "Kherry Windows Compose scene smoke",
@@ -32,7 +36,9 @@ internal fun verifyComposeWindow() {
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent()
-                                if (event.type == PointerEventType.Press) color.value = pressedColor
+                                if (event.type == PointerEventType.Press) {
+                                    color.value = if (event.changes.any { it.type == PointerType.Touch }) touchColor else pressedColor
+                                }
                             }
                         }
                     },
@@ -59,13 +65,23 @@ internal fun verifyComposeWindow() {
                 val position = (20L shl 16) or 20L
                 check(PostMessageW(window, WM_LBUTTONDOWN.toUInt(), MK_LBUTTON.toULong(), position) != 0)
                 check(PostMessageW(window, WM_LBUTTONUP.toUInt(), 0u, position) != 0)
-            } else if (sentClick && pixel == pressedColor) {
+            } else if (sentClick && !renderedClick && pixel == pressedColor) {
                 renderedClick = true
+                injectedTouch = injectSmokeTouch(window)
+                if (!injectedTouch) {
+                    println("Windows session did not permit digitizer injection")
+                    KillTimer(window, 1u)
+                    check(PostMessageW(window, WM_CLOSE.toUInt(), 0u, 0) != 0)
+                }
+            } else if (injectedTouch && pixel == touchColor) {
+                renderedTouch = true
                 KillTimer(window, 1u)
                 check(PostMessageW(window, WM_CLOSE.toUInt(), 0u, 0) != 0)
             }
         },
     )
     check(renderedClick)
+    check(!injectedTouch || renderedTouch) { "Win32 touch input did not reach Compose" }
+    if (renderedTouch) println("Win32 Compose handled injected native touchscreen input")
     println("Win32 Compose scene handled native mouse messages and redrew the window")
 }

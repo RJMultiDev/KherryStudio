@@ -9,7 +9,7 @@ The upstream snapshots below are normal tracked files. Keep upstream imports sep
 | [compose-material3](compose-material3/) | [v1.13.0-rc01](https://github.com/JetBrains/compose-multiplatform-core/tree/f39822e6a77eea5d194e4f9bb56cb6961321b849) | Material3, ripple modules and graphics shapes |
 | [skiko](skiko/) | [v0.150.2](https://github.com/JetBrains/skiko/tree/caed3841b8725429bb9b9805ff162a40eb7bce47) | Full source archive, matching the Compose Core version catalog |
 
-Core is a partial source snapshot. Its AndroidX root build and related modules can be imported as needed for the port. The app currently resolves the upstream published libraries through Gradle.
+Core is a partial source snapshot. The Windows Native build compiles its Compose UI, Foundation and Animation sources and resolves published upstream artifacts for libraries that already provide mingwX64 variants.
 
 ## Windows x64 Runtime check
 
@@ -41,7 +41,7 @@ The `:windowsComposeGraphics` module compiles the vendored Compose UI geometry, 
 
 The `:windowsComposePrerequisites` module compiles Runtime Retain, Lifecycle ViewModel Compose and NavigationEvent from the same source snapshot. Lifecycle ViewModel SavedState resolves at 2.11.0 to match that snapshot.
 
-The Windows build also compiles `compose-ui` and `ui-backhandler`. The Win32 host drives a `CanvasLayersComposeScene` from its message loop, presents Skiko BGRA buffers with GDI, and forwards keyboard, mouse, wheel and touch messages. The window smoke check sends Win32 mouse messages to a Compose node and verifies that the node repaints. It also round-trips Unicode clipboard text.
+The Windows build also compiles `compose-ui` and `ui-backhandler`. The Win32 host drives a `CanvasLayersComposeScene` from its message loop, presents Skiko BGRA buffers with GDI, and forwards keyboard, mouse, wheel and touch messages. The window smoke check verifies repainting after a Win32 mouse click and native touchscreen injection when available in the runner session. It also round-trips Unicode clipboard text.
 
 The `:windowsComposeFoundation` module compiles Foundation, Foundation Layout, Animation and Animation Core for mingwX64. It uses Windows wheel preferences, Windows keyboard shortcuts and the Win32 Unicode clipboard implementation.
 
@@ -49,10 +49,4 @@ The `:windowsComposeMaterial3` module compiles Material3 1.13.0-rc01. Its Window
 
 The `:windowsPersistence` module compiles the AndroidX Room 2.8.5 and SQLite 2.7.1 Maven source bundles. It links the SQLite 3.50.1 amalgamation through the Windows C ABI, using the same SQLite release embedded by AndroidX SQLite 2.7.1. The Room smoke generates a database implementation with the Room compiler and checks that Unicode data persists after reopening the file. The Skiko build also vendors the Unicode ICU 74.2 internationalization headers matching its Skia archive.
 
-The `:windowsNativeApp` target builds the existing KherryStudio shared UI and storage models against the vendored Windows libraries. Its Actions check packages the EXE with Skiko, bundled SQLite and ICU data, reopens a saved chat in a separate process, checks SSE streaming through Ktor and Node.js against a loopback server, replays the Codex OAuth and streaming fixture, extracts a test PDF using pinned PDFium binaries, starts the Win32 window and tests the close-and-save path. This build is experimental while embedded previews and detached windows are ported.
-
-## Port milestones
-
-1. Finish validating the vendored Skiko Native bridge and install its DLL and import library together with the Kotlin bindings for the Compose build.
-2. Verify the Win32 Compose host and extend platform integration for IME, pen, drag and drop, native child windows, and multi-window use.
-3. Validate a Foundation sample with text, clickable and scrollable composables. Extend the port to shared app dependencies before adding a Windows Native app build.
+The `:windowsNativeApp` target builds the existing KherryStudio shared UI and storage models against the vendored Windows libraries. The experimental ZIP includes the native EXE, Skiko, SQLite, ICU data, PDFium, the WebView2 bridge and Mermaid. The Windows Actions job checks persistence across processes, Ktor and Node.js SSE, the Codex protocol fixture, a PDF text extraction, bitmap clipboard import, detached windows, embedded previews and Mermaid rendering. It then starts and closes the packaged application with its JDK environment removed.

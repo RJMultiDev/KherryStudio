@@ -189,6 +189,14 @@ jobs:
           Copy-Item "$pdfium/LICENSE" (Join-Path $package PDFium-LICENSE.txt)
           Copy-Item "$env:RUNNER_TEMP/kherry-webview/Release/KherryWebView.dll","$mermaid/package/dist/mermaid.min.js" $package
           Copy-Item "$mermaid/package/LICENSE" (Join-Path $package Mermaid-LICENSE.txt)
+          $licenses = Join-Path $package licenses
+          New-Item -ItemType Directory $licenses | Out-Null
+          Copy-Item 'vendor/compose-multiplatform-core/LICENSE.txt' (Join-Path $licenses Compose-LICENSE.txt)
+          Copy-Item 'vendor/skiko/LICENSE' (Join-Path $licenses Skiko-LICENSE.txt)
+          Copy-Item 'vendor/skiko/NOTICE' (Join-Path $licenses Skiko-NOTICE.txt)
+          Copy-Item 'vendor/androidx-persistence/room-runtime/META-INF/androidx/room/room-runtime/LICENSE.txt' (Join-Path $licenses Room-LICENSE.txt)
+          Copy-Item 'vendor/filekit/LICENSE' (Join-Path $licenses FileKit-LICENSE.txt)
+          Copy-Item 'vendor/markdown-renderer/LICENSE' (Join-Path $licenses Markdown-LICENSE.txt)
 
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native-Smoke
           New-Item -ItemType Directory $env:LOCALAPPDATA | Out-Null
@@ -206,6 +214,8 @@ jobs:
           Remove-Item Env:KHERRY_CODEX_FIXTURE
           & $exe --verify-pdf-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe --verify-image-clipboard-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $exe --verify-detached-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $exe --verify-webview-smoke
@@ -214,6 +224,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:KHERRY_WINDOWS_STORAGE_SMOKE
 
+          [Environment]::SetEnvironmentVariable('JAVA_HOME', $null)
+          [Environment]::SetEnvironmentVariable('JDK_HOME', $null)
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $process = Start-Process -FilePath $exe -PassThru
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(45)

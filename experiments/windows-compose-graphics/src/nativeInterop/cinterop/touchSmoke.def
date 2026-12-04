@@ -1,0 +1,4 @@
+package = studio.kherry.touchsmoke
+headers = touch_smoke.h
+headerFilter = touch_smoke.h
+compilerOpts = -D_WIN32_WINNT=0x0602 -DWINVER=0x0602

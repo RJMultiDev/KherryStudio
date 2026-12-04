@@ -40,6 +40,7 @@ fun main(args: Array<String>) {
         "--verify-node-smoke" -> return runBlocking { verifyWindowsNodeRequests() }
         "--verify-codex-smoke" -> return runBlocking { verifyWindowsCodexTransport() }
         "--verify-pdf-smoke" -> return verifyWindowsPdfExtraction()
+        "--verify-image-clipboard-smoke" -> return verifyWindowsImageClipboard()
         "--verify-detached-smoke" -> return verifyWindowsDetachedWindow()
         "--verify-webview-smoke" -> return verifyWindowsWebView()
         "--verify-mermaid-smoke" -> return verifyWindowsMermaid()
