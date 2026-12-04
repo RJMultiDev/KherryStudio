@@ -158,7 +158,9 @@ internal suspend fun streamReply(
                 (data?.get("content") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                     .filter { it.text("type") == "text" }.mapNotNull { it.text("text") }.joinToString("")
             } else (choice?.get("message") as? JsonObject)?.text("content")
-            emit(text?.takeIf { it.isNotBlank() } ?: error("服务未返回文本回复。"))
+            if (!text.isNullOrBlank()) emit(text)
+            checkReplyTermination(if (anthropic) data?.text("stop_reason") else choice?.text("finish_reason"))
+            check(!text.isNullOrBlank()) { "服务未返回文本回复。" }
             return@execute
         }
 
@@ -173,19 +175,31 @@ internal suspend fun streamReply(
             val data = parseObject(event) ?: error("服务返回了无法解析的流式数据。")
             data.errorMessage()?.let { error(it) }
             val choice = data.firstChoice()
-            finished = if (anthropic) data.text("type") == "message_stop" else choice?.text("finish_reason") != null
+            val delta = data["delta"] as? JsonObject
+            val reason = if (anthropic) {
+                delta?.takeIf { data.text("type") == "message_delta" }?.text("stop_reason")
+            } else choice?.text("finish_reason")
+            finished = if (anthropic) data.text("type") == "message_stop" else reason != null
             val text = if (anthropic) {
-                val delta = data["delta"] as? JsonObject
                 if (delta?.text("type") == "text_delta") delta.text("text") else null
             } else (choice?.get("delta") as? JsonObject)?.text("content")
             if (!text.isNullOrEmpty()) {
                 if (text.isNotBlank()) receivedText = true
                 emit(text)
             }
+            checkReplyTermination(reason)
             !finished
         }
         check(finished) { "回复连接提前断开。" }
         check(receivedText) { "服务未返回文本回复。" }
+    }
+}
+
+private fun checkReplyTermination(reason: String?) {
+    when (reason) {
+        "length", "max_tokens" -> error("已达到模型的输出长度上限，回复未完成。")
+        "model_context_window_exceeded" -> error("已达到模型的上下文窗口上限，回复未完成。")
+        "content_filter", "refusal" -> error("供应商因内容限制提前停止了回复。")
     }
 }
 

@@ -456,6 +456,60 @@ class ChatClientTest {
     }
 
     @Test
+    fun providerTruncationRetainsPartialTextAndReportsTheStopReason() = runBlocking {
+        val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
+            routing {
+                post("/chat/completions") {
+                    call.respondText(
+                        "data: " + """{"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}""" + "\n\n",
+                        ContentType.Text.EventStream,
+                    )
+                }
+                post("/messages") {
+                    call.respondText(
+                        "data: " + """{"delta":{"type":"text_delta","text":"partial"}}""" + "\n\n" +
+                            "data: " + """{"type":"message_delta","delta":{"stop_reason":"model_context_window_exceeded"}}""" + "\n\n" +
+                            "data: " + """{"type":"message_stop"}""" + "\n\n",
+                        ContentType.Text.EventStream,
+                    )
+                }
+                post("/json/chat/completions") {
+                    call.respondText(
+                        """{"choices":[{"message":{"content":"partial"},"finish_reason":"content_filter"}]}""",
+                        ContentType.Application.Json,
+                    )
+                }
+            }
+        }.startSuspend(wait = false)
+        try {
+            val port = server.engine.resolvedConnectors().first().port
+            val base = ProviderProfile(0, "fixture", "http://127.0.0.1:$port", "test")
+            val fixtures = listOf(
+                base to "输出长度上限",
+                base.copy(protocol = ProviderProtocol.ANTHROPIC) to "上下文窗口上限",
+                base.copy(endpoint = base.endpoint + "/json") to "内容限制",
+            )
+            for ((provider, reason) in fixtures) {
+                val question = Message("user", "hi")
+                val chat = Conversation(SavedConversation(0, messages = listOf(question)))
+                val failure = assertFailsWith<IllegalStateException> {
+                    withTimeout(5_000) {
+                        chat.receiveReply("fixture", replaceLast = false) { receive ->
+                            streamReply(provider, "", listOf(question)) { receive(it) }
+                        }
+                    }
+                }
+                assertTrue(reason in failure.message.orEmpty(), failure.message)
+                assertEquals(Message("assistant", "partial", incomplete = true, modelLabel = "fixture"),
+                    chat.snapshot().messages.last())
+                assertEquals(listOf(question), requestHistory(chat.messages, "", "", null))
+            }
+        } finally {
+            server.stopSuspend(0, 500)
+        }
+    }
+
+    @Test
     fun chatFallbackAndModelCatalogRejectOversizedJson() = runBlocking {
         val large = "x".repeat(4_000_000)
         val server = embeddedServer(CIO, host = "127.0.0.1", port = 0) {
