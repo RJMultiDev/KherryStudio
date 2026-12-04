@@ -23,8 +23,21 @@ Omit `--smoke` to interact with the window. The experiment uses the published Co
 
 Skiko 0.150.2 pins Skia `m150-a3f509bf52`. The upstream Windows x64 Release archive exports `?Init@SkGraphics@@SAXXZ` from `skia.lib`. Compiling a call to `SkGraphics::Init()` with Clang targeting `x86_64-w64-windows-gnu` instead produces an undefined reference to `_ZN10SkGraphics4InitEv`. A direct static link against the published archive cannot resolve that call. The port needs either a MinGW-compatible Skia build or an MSVC-built bridge DLL with a C ABI at the Kotlin/Native boundary.
 
+## Windows Skia raster bridge
+
+The Windows workflow builds [KherrySkiaBridge](../experiments/windows-compose-runtime/skia-bridge/) with ClangCL and the pinned Skia archive. The interface in `raster.h` uses opaque handles, fixed-width scalars and caller-owned pixel buffers. Skia object creation, drawing and deallocation stay inside the DLL.
+
+To run the Kotlin/Native pixel check on Windows after building the DLL:
+
+```pwsh
+$dll = (Resolve-Path <path-to-KherrySkiaBridge.dll>).Path
+.\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skia-smoke $dll
+```
+
+The check covers ABI version, bounds rejection, clear and rectangle rendering, BGRA channel order and row padding. The raster bridge does not yet supply the Skiko bindings used by Compose UI.
+
 ## Port milestones
 
-1. Choose and implement the Skia bridge boundary. Validate it with an offscreen raster image rendered by a Kotlin/Native executable.
+1. Extend the MSVC DLL to build and export the vendored Skiko Native C entry points. Link the mingwX64 Skiko bindings to those exports and validate a raster `org.jetbrains.skia.Surface` from Kotlin/Native.
 2. Add mingwX64 support to the required Compose UI modules and their dependencies. Host the shared Skiko-backed scene in a Win32 window. Verify draw scheduling, resizing and DPI before routing mouse, wheel, pen and touchscreen messages to the scene.
 3. Validate a Foundation sample with text, clickable and scrollable composables. Extend the port to shared app dependencies before adding a Windows Native app build.

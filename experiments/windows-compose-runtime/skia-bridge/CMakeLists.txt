@@ -18,6 +18,52 @@ target_compile_definitions(KherrySkiaBridge PRIVATE NDEBUG WIN32_LEAN_AND_MEAN N
 target_include_directories(KherrySkiaBridge PRIVATE "${SKIA_ROOT}")
 target_link_directories(KherrySkiaBridge PRIVATE "${SKIA_LIB_DIR}")
 target_link_libraries(KherrySkiaBridge PRIVATE
-    skia skcms libpng libjpeg libwebp libwebp_sse41 zlib wuffs
+    skia skia_ganesh_ext skcms libpng libjpeg libwebp libwebp_sse41 zlib wuffs
     dwrite gdi32 ole32 user32 usp10
+)
+
+# The Kotlin/Native Skiko sources use undecorated SymbolName imports. Export
+# the bridge objects' symbols and keep the linked C++ Skia archives private.
+set(SKIKO_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/skiko/skiko/src")
+set(SKIKO_CPP "${SKIKO_SOURCE}/commonMain/cpp/common")
+set(SKIKO_NATIVE_CPP "${SKIKO_SOURCE}/nativeJsMain/cpp")
+
+file(GLOB_RECURSE SKIKO_BRIDGE_SOURCES CONFIGURE_DEPENDS
+    "${SKIKO_CPP}/*.cc" "${SKIKO_CPP}/*.cpp"
+    "${SKIKO_NATIVE_CPP}/*.cc" "${SKIKO_NATIVE_CPP}/*.cpp"
+)
+
+add_library(KherrySkikoNative SHARED EXCLUDE_FROM_ALL ${SKIKO_BRIDGE_SOURCES})
+set_target_properties(KherrySkikoNative PROPERTIES
+    MSVC_RUNTIME_LIBRARY MultiThreaded
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
+target_compile_features(KherrySkikoNative PRIVATE cxx_std_20)
+target_compile_definitions(KherrySkikoNative PRIVATE
+    NDEBUG WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
+    SK_BUILD_FOR_WIN SK_ALLOW_STATIC_GLOBAL_INITIALIZERS=1
+    SK_FORCE_DISTANCE_FIELD_TEXT=0 SK_GAMMA_APPLY_TO_A8 SK_GAMMA_SRGB
+    SK_SCALAR_TO_FLOAT_EXCLUDED SK_SUPPORT_GPU=1 SK_GANESH SK_GL
+    SK_SHAPER_HARFBUZZ_AVAILABLE SK_UNICODE_AVAILABLE SK_SHAPER_UNICODE_AVAILABLE
+    SK_SUPPORT_OPENCL=0 SK_USING_THIRD_PARTY_ICU
+    U_DISABLE_RENAMING=0 U_DISABLE_VERSION_SUFFIX=1 U_HAVE_LIB_SUFFIX=1 U_LIB_SUFFIX_C_NAME=_skiko
+)
+target_include_directories(KherrySkikoNative PRIVATE
+    "${SKIKO_CPP}/include" "${SKIKO_NATIVE_CPP}"
+    "${SKIA_ROOT}" "${SKIA_ROOT}/include"
+    "${SKIA_ROOT}/include/core" "${SKIA_ROOT}/include/gpu"
+    "${SKIA_ROOT}/include/effects" "${SKIA_ROOT}/include/pathops"
+    "${SKIA_ROOT}/include/utils" "${SKIA_ROOT}/include/codec" "${SKIA_ROOT}/include/svg"
+    "${SKIA_ROOT}/modules/jsonreader" "${SKIA_ROOT}/modules/skottie/include"
+    "${SKIA_ROOT}/modules/skparagraph/include" "${SKIA_ROOT}/modules/skshaper/include"
+    "${SKIA_ROOT}/modules/skunicode/include" "${SKIA_ROOT}/modules/sksg/include"
+    "${SKIA_ROOT}/modules/svg/include" "${SKIA_ROOT}/third_party/externals/harfbuzz/src"
+    "${SKIA_ROOT}/third_party/icu" "${SKIA_ROOT}/third_party/externals/icu/source/common"
+)
+target_link_directories(KherrySkikoNative PRIVATE "${SKIA_LIB_DIR}")
+target_link_libraries(KherrySkikoNative PRIVATE
+    skia skia_ganesh_ext skcms svg skparagraph skshaper skunicode_core skunicode_icu
+    icu harfbuzz skresources skottie sksg jsonreader libpng libjpeg libwebp libwebp_sse41
+    zlib expat wuffs d3d12allocator
+    advapi32 dwrite dwmapi dxgi d3d12 gdi32 ole32 opengl32 propsys shcore shlwapi user32 usp10
 )

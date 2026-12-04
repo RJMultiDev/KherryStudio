@@ -39,9 +39,9 @@ private fun windowProc(window: HWND?, message: UINT, wParam: WPARAM, lParam: LPA
     }
 
 fun main(args: Array<String>) = runBlocking {
-    if (args.firstOrNull() == "--skia-smoke") {
-        verifySkiaBridge(args.singleOrNull { it != "--skia-smoke" } ?: error("Supply the DLL path"))
-        return@runBlocking
+    when (args.firstOrNull()) {
+        "--skia-smoke" -> return@runBlocking verifySkiaBridge(args.getOrNull(1) ?: error("Supply the DLL path"))
+        "--skiko-smoke" -> return@runBlocking verifySkikoExports(args.getOrNull(1) ?: error("Supply the DLL path"))
     }
     val smoke = "--smoke" in args
     memScoped {

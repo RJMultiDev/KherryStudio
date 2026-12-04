@@ -59,3 +59,12 @@ jobs:
         run: |
           $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/KherrySkiaBridge.dll
           .\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skia-smoke $dll
+      - name: Build vendored Skiko Native bridge
+        shell: pwsh
+        run: |
+          cmake --build (Join-Path $env:RUNNER_TEMP skia-bridge) --config Release --target KherrySkikoNative --parallel 2
+      - name: Verify vendored Skiko Native C exports
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/KherrySkikoNative.dll
+          .\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skiko-smoke $dll
