@@ -60,9 +60,11 @@ ksp {
 
 val desktopBuild = rootProject.layout.projectDirectory.file("composeApp/build.gradle.kts")
 val packageVersion = providers.fileContents(desktopBuild).asText.map { build ->
-    requireNotNull(Regex("""(?m)^\s*packageVersion\s*=\s*"(\d+\.\d+\.\d+)""""").find(build)) {
+    val property = Regex("""packageVersion\s*=\s*"(\d+\.\d+\.\d+)"\s*""")
+    val version = build.lineSequence().mapNotNull { property.matchEntire(it.trim())?.groupValues?.get(1) }.singleOrNull()
+    requireNotNull(version) {
         "Set the desktop packageVersion to three numeric version fields"
-    }.groupValues[1]
+    }
 }
 val nativePayload = layout.dir(providers.gradleProperty("windowsNativePackageDir").map(::file))
     .orElse(layout.buildDirectory.dir("nativePackage"))

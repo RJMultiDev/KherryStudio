@@ -34,16 +34,6 @@ try {
         }
     }
 
-    $binary = [IO.File]::ReadAllBytes($exe)
-    $pe = [BitConverter]::ToInt32($binary, 0x3c)
-    $optional = $pe + 24
-    if ([BitConverter]::ToUInt32($binary, $pe) -ne 0x4550 -or
-        [BitConverter]::ToUInt16($binary, $pe + 4) -ne 0x8664 -or
-        [BitConverter]::ToUInt16($binary, $optional) -ne 0x20b -or
-        [BitConverter]::ToUInt16($binary, $optional + 68) -ne 2) {
-        throw 'The installed executable is not a Windows x64 GUI PE'
-    }
-
     $env:LOCALAPPDATA = $data
     [Environment]::SetEnvironmentVariable('JAVA_HOME', $null)
     [Environment]::SetEnvironmentVariable('JDK_HOME', $null)

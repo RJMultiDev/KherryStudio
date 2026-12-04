@@ -7,6 +7,17 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+$exe = Join-Path $Payload KherryStudio.exe
+$binary = [IO.File]::ReadAllBytes($exe)
+$pe = [BitConverter]::ToInt32($binary, 0x3c)
+$optional = $pe + 24
+if ([BitConverter]::ToUInt32($binary, $pe) -ne 0x4550 -or
+    [BitConverter]::ToUInt16($binary, $pe + 4) -ne 0x8664 -or
+    [BitConverter]::ToUInt16($binary, $optional) -ne 0x20b -or
+    [BitConverter]::ToUInt16($binary, $optional + 68) -ne 2) {
+    throw 'The package requires a Windows x64 GUI release executable'
+}
+
 function Get-WixTool([string]$Name) {
     if ($env:WIX) {
         $tool = Join-Path $env:WIX "bin/$Name.exe"
