@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -243,11 +242,13 @@ internal fun ChatModelPicker(
     provider: ProviderProfile,
     profiles: List<ProviderProfile>,
     pick: (Int, String) -> Unit,
+    togglePin: (Int, String) -> Unit,
     manage: () -> Unit,
     close: () -> Unit,
     openPreset: (() -> Unit)?,
 ) {
     var query by remember { mutableStateOf("") }
+    var pinnedOnly by remember { mutableStateOf(false) }
     val modelList = rememberLazyListState()
     val filterModels: (String) -> Unit = {
         query = it
@@ -273,16 +274,26 @@ internal fun ChatModelPicker(
                             { IconButton(onClick = { filterModels("") }) { StudioGlyph(StudioIcon.CLOSE, "清除搜索") } }
                         } else null,
                     )
+                    if (pinnedOnly || profiles.any { it.pinnedModels.isNotEmpty() }) {
+                        FilterChip(
+                            selected = pinnedOnly,
+                            onClick = {
+                                pinnedOnly = !pinnedOnly
+                                modelList.requestScrollToItem(0)
+                            },
+                            label = { Text("只看置顶") },
+                        )
+                    }
                     val search = query.trim()
                     val groups = profiles.sortedByDescending { it.id == provider.id }.mapNotNull { profile ->
-                        val models = profile.modelIds().filter {
+                        val models = profile.modelPickerIds(pinnedOnly).filter {
                             profile.name.contains(search, true) || it.contains(search, true)
                         }
                         models.takeIf { it.isNotEmpty() }?.let { profile to it }
                     }
                     LazyColumn(Modifier.fillMaxWidth().height(296.dp), state = modelList) {
                         if (groups.isEmpty()) item {
-                            Text("没有匹配的模型", Modifier.padding(12.dp))
+                            Text(if (pinnedOnly) "没有匹配的置顶模型" else "没有匹配的模型", Modifier.padding(12.dp))
                         }
                         groups.forEach { (profile, models) ->
                             item(key = "provider:${profile.id}") {
@@ -295,14 +306,9 @@ internal fun ChatModelPicker(
                             }
                             items(models, key = { "${profile.id}:$it" }) { model ->
                                 val checked = profile.id == provider.id && model == provider.model
-                                DropdownMenuItem(
-                                    modifier = Modifier.semantics { selected = checked },
-                                    text = { Text(model) },
-                                    trailingIcon = if (checked) {
-                                        { StudioGlyph(StudioIcon.CHECK, "当前模型", Modifier.size(18.dp)) }
-                                    } else null,
-                                    onClick = { pick(profile.id, model) },
-                                )
+                                ModelPickerItem(model, checked, model in profile.pinnedModels, { togglePin(profile.id, model) }) {
+                                    pick(profile.id, model)
+                                }
                             }
                         }
                     }

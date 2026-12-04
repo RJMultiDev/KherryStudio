@@ -37,13 +37,14 @@ internal fun ProviderSettings(
     profiles: List<ProviderProfile>,
     selectedId: Int,
     pickModel: (Int, String) -> Unit,
+    toggleModelPin: (Int, String) -> Unit,
     select: (Int) -> Unit,
     edit: (ProviderProfile) -> Unit,
     delete: (Int) -> Unit,
 ) {
     var createMenu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ProviderProfile?>(null) }
-    var modelProvider by remember { mutableStateOf<ProviderProfile?>(null) }
+    var modelProviderId by remember { mutableStateOf<Int?>(null) }
     var query by remember { mutableStateOf("") }
     val removal = deleting
     val colors = MaterialTheme.colorScheme
@@ -128,7 +129,7 @@ internal fun ProviderSettings(
                                     contentDescription = "选择${profile.name}的模型"
                                     stateDescription = profile.model
                                 },
-                                onClick = { modelProvider = profile },
+                                onClick = { modelProviderId = profile.id },
                                 enabled = supported && profile.modelIds().isNotEmpty(),
                                 contentPadding = PaddingValues(horizontal = 0.dp),
                             ) {
@@ -167,9 +168,14 @@ internal fun ProviderSettings(
             }
         }
     }
-    modelProvider?.let { profile ->
-        ProviderModelPicker("选择${profile.name}的模型", profile.modelIds(), profile.model, close = { modelProvider = null }) { model ->
-            modelProvider = null
+    profiles.firstOrNull { it.id == modelProviderId }?.let { profile ->
+        ProviderModelPicker(
+            "选择${profile.name}的模型", profile.modelPickerIds(), profile.model,
+            pins = profile.pinnedModels,
+            togglePin = { toggleModelPin(profile.id, it) },
+            close = { modelProviderId = null },
+        ) { model ->
+            modelProviderId = null
             pickModel(profile.id, model)
         }
     }
@@ -211,6 +217,8 @@ private fun ProviderModelPicker(
     title: String,
     candidates: List<String>,
     currentModel: String,
+    pins: Set<String> = emptySet(),
+    togglePin: ((String) -> Unit)? = null,
     close: () -> Unit,
     pick: (String) -> Unit,
 ) {
@@ -231,20 +239,41 @@ private fun ProviderModelPicker(
                         Text("没有匹配的模型。", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     items(models, key = { it }) { model ->
-                        val current = currentModel == model
-                        DropdownMenuItem(
-                            modifier = Modifier.semantics { selected = current },
-                            text = { Text(model) },
-                            trailingIcon = if (current) {
-                                { StudioGlyph(StudioIcon.CHECK, modifier = Modifier.size(16.dp)) }
-                            } else null,
-                            onClick = { pick(model) },
-                        )
+                        ModelPickerItem(model, currentModel == model, model in pins,
+                            togglePin?.let { toggle -> { toggle(model) } }) { pick(model) }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = close) { Text("关闭") } },
+    )
+}
+
+@Composable
+internal fun ModelPickerItem(model: String, current: Boolean, pinned: Boolean, togglePin: (() -> Unit)?, pick: () -> Unit) {
+    DropdownMenuItem(
+        modifier = Modifier.semantics { selected = current },
+        text = { Text(model) },
+        trailingIcon = if (current || togglePin != null) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (current) StudioGlyph(StudioIcon.CHECK, "当前模型", Modifier.size(16.dp))
+                    if (togglePin != null) {
+                        IconToggleButton(
+                            checked = pinned,
+                            onCheckedChange = { togglePin() },
+                            colors = IconButtonDefaults.iconToggleButtonColors(
+                                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ),
+                        ) {
+                            StudioGlyph(StudioIcon.PIN, if (pinned) "取消置顶 $model" else "置顶 $model", Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        } else null,
+        onClick = pick,
     )
 }
 
@@ -432,7 +461,7 @@ internal fun ProviderEditor(
                         endpoint = draft.endpoint.trim(),
                         model = draft.model.trim(),
                         models = (listOf(draft.model.trim()) + registeredModels).distinct(),
-                    ),
+                    ).withValidModelPins(),
                     key.trim(),
                     rememberKey,
                 )
@@ -903,7 +932,7 @@ internal fun CodexProviderEditor(
         Button(
             modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
             enabled = !checkingAccount && account != null && model.isNotBlank() && model in models && job == null,
-            onClick = { save(profile.copy(model = model, models = models)) },
+            onClick = { save(profile.copy(model = model, models = models).withValidModelPins()) },
         ) { Text("保存并使用") }
     }
 }

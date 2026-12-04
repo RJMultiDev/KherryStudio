@@ -236,7 +236,9 @@ class StudioStorageTest {
                             createdAt = 120, lastActivityAt = 124, archivedAt = 125,
                         ),
                     ),
-                    providers = listOf(imported.providers.single().copy(models = listOf("test-chat", "test-vision"))),
+                    providers = listOf(imported.providers.single().copy(
+                        models = listOf("test-chat", "test-vision"), pinnedModels = setOf("test-vision"),
+                    )),
                     savedKeys = mapOf(7 to "local-test-key"),
                     preferences = ChatPreferences(
                         theme = StudioTheme.DARK, systemPrompt = "使用简体中文回答。", accent = StudioAccent.OCEAN,
@@ -257,9 +259,10 @@ class StudioStorageTest {
                 val restored = decodeBackup(encodeBackup(updated))
                 assertEquals(updated.preferences, restored.preferences)
                 assertEquals(updated.conversations, restored.conversations)
+                assertEquals(updated.providers, restored.providers)
                 val trimmed = updated.copy(
                     conversations = listOf(updated.conversations.single().copy(messages = emptyList(), draftImages = emptyList())),
-                    providers = listOf(updated.providers.single().copy(models = listOf("test-chat"))),
+                    providers = listOf(updated.providers.single().copy(models = listOf("test-chat")).withValidModelPins()),
                     savedKeys = emptyMap(),
                 )
                 storage.save(trimmed)
@@ -313,13 +316,14 @@ class WorkspaceMigrationTest {
             }
 
             Room.databaseBuilder<StudioDatabase>(file.toString()).setDriver(driver)
-                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17, studioMigration17To18).build().use { upgraded ->
+                .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17, studioMigration17To18, studioMigration18To19).build().use { upgraded ->
                     val storage = StudioStorage(upgraded.studioDao()) { error("Re-imported old history") }
                     val loaded = storage.load()
                     assertEquals("hello", loaded.conversations.single().messages.single().content)
                     assertEquals(false, loaded.conversations.single().pinned)
                     assertEquals(ProviderProtocol.OPENAI, loaded.providers.first { it.id == 6 }.protocol)
                     assertEquals("test", loaded.providers.first { it.id == 6 }.model)
+                    assertTrue(loaded.providers.all { it.pinnedModels.isEmpty() })
                     assertEquals(listOf(DEFAULT_OPENAI_MODEL), loaded.providers.first { it.id == 0 }.models)
                     assertEquals(DEFAULT_OPENAI_MODEL, loaded.providers.first { it.id == 0 }.model)
                     assertEquals(false, loaded.preferences.renderUserMarkdown)

@@ -12,6 +12,7 @@ internal data class ProviderProfile(
     val model: String,
     val models: List<String> = listOf(model),
     val protocol: ProviderProtocol = ProviderProtocol.OPENAI,
+    val pinnedModels: Set<String> = emptySet(),
 )
 
 @Serializable
@@ -33,6 +34,20 @@ internal fun defaultProviderForPlatform(
 
 internal fun ProviderProfile.modelIds(): List<String> =
     (listOf(model) + models).filter { it.isNotBlank() }.distinct()
+
+internal fun ProviderProfile.modelPickerIds(pinnedOnly: Boolean = false): List<String> {
+    if (pinnedModels.isEmpty()) return if (pinnedOnly) emptyList() else modelIds()
+    val (pinned, other) = modelIds().partition { it in pinnedModels }
+    return if (pinnedOnly) pinned else pinned + other
+}
+
+internal fun ProviderProfile.toggleModelPin(id: String): ProviderProfile = when {
+    id in pinnedModels -> copy(pinnedModels = pinnedModels - id)
+    id !in modelIds() -> this
+    else -> copy(models = if (id in models) models else models + id, pinnedModels = pinnedModels + id)
+}
+
+internal fun ProviderProfile.withValidModelPins(): ProviderProfile = copy(pinnedModels = pinnedModels.intersect(modelIds().toSet()))
 
 internal enum class ProviderPreset(
     val title: String,

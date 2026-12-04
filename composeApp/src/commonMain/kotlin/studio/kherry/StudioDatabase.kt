@@ -55,6 +55,7 @@ internal data class ProviderRow(
     val model: String,
     val savedKey: String?,
     @ColumnInfo(defaultValue = "'OPENAI'") val protocol: String,
+    val pinnedModelsJson: String?,
 )
 
 @Entity(
@@ -209,6 +210,7 @@ internal abstract class StudioDao {
                     provider.model,
                     allModels[provider.id].orEmpty().map { it.model },
                     ProviderProtocol.entries.firstOrNull { it.name == provider.protocol } ?: ProviderProtocol.OPENAI,
+                    provider.pinnedModelsJson?.let { Json.decodeFromString<Set<String>>(it) }.orEmpty(),
                 )
             },
             providerId = settings.providerId,
@@ -283,7 +285,10 @@ internal abstract class StudioDao {
             val old = providersById[provider.id]
             val savedKey = studio.savedKeys[provider.id]
             if (old?.value != provider || old.index != index || savedKey != previous?.savedKeys?.get(provider.id)) {
-                putProvider(ProviderRow(provider.id, index, provider.name, provider.endpoint, provider.model, savedKey, provider.protocol.name))
+                putProvider(ProviderRow(
+                    provider.id, index, provider.name, provider.endpoint, provider.model, savedKey, provider.protocol.name,
+                    provider.pinnedModels.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it.sorted()) },
+                ))
             }
             val previousModels = old?.value?.models.orEmpty()
             if (previousModels.size > provider.models.size) trimModels(provider.id, provider.models.size)
@@ -339,7 +344,7 @@ internal abstract class StudioDao {
 
 @Database(
     entities = [ConversationRow::class, MessageRow::class, ProviderRow::class, ProviderModelRow::class, StudioSettingsRow::class, LibraryRow::class, TranslationRecord::class],
-    version = 18,
+    version = 19,
 )
 @ConstructedBy(StudioDatabaseConstructor::class)
 internal abstract class StudioDatabase : RoomDatabase() {
@@ -485,6 +490,12 @@ internal val studioMigration17To18 = object : Migration(17, 18) {
     }
 }
 
+internal val studioMigration18To19 = object : Migration(18, 19) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE providers ADD COLUMN pinnedModelsJson TEXT")
+    }
+}
+
 private val chatImageJson = Json { ignoreUnknownKeys = true }
 
 private fun encodeChatImages(images: List<ChatImage>): String? =
@@ -493,7 +504,7 @@ private fun encodeChatImages(images: List<ChatImage>): String? =
 private fun decodeChatImages(contents: String): List<ChatImage> = chatImageJson.decodeFromString(ChatImageListSerializer, contents)
 
 internal fun openStudioDatabase() = studioDatabaseBuilder()
-    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17, studioMigration17To18)
+    .addMigrations(studioMigration1To2, studioMigration2To3, studioMigration3To4, studioMigration4To5, studioMigration5To6, studioMigration6To7, studioMigration7To8, studioMigration8To9, studioMigration9To10, studioMigration10To11, studioMigration11To12, studioMigration12To13, studioMigration13To14, studioMigration14To15, studioMigration15To16, studioMigration16To17, studioMigration17To18, studioMigration18To19)
     .setDriver(BundledSQLiteDriver())
     .setQueryCoroutineContext(Dispatchers.IO)
     .build()

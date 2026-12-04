@@ -24,6 +24,18 @@ import kotlin.test.assertTrue
 
 class ChatClientTest {
     @Test
+    fun modelPinsSortThePickerAndKeepAPreviouslySelectedCustomModelAvailable() {
+        val provider = ProviderPreset.OPENAI.profile(1).copy(model = "custom", models = listOf("listed", "vision"))
+        val pinned = provider.toggleModelPin("custom").toggleModelPin("vision").copy(model = "listed")
+
+        assertEquals(listOf("vision", "custom", "listed"), pinned.modelPickerIds())
+        assertEquals(listOf("vision", "custom"), pinned.modelPickerIds(pinnedOnly = true))
+        assertEquals(pinned, pinned.toggleModelPin("missing"))
+        assertEquals(listOf("custom"), pinned.toggleModelPin("vision").modelPickerIds(pinnedOnly = true))
+        assertEquals(setOf("vision"), pinned.copy(models = listOf("vision")).withValidModelPins().pinnedModels)
+    }
+
+    @Test
     fun conversationActivityUpdatesOnceTheStreamCompletes() = runBlocking {
         val chat = Conversation(SavedConversation(
             1, messages = listOf(Message("user", "hello")), createdAt = 100, lastActivityAt = 200,

@@ -913,6 +913,11 @@ private fun ChatStudio(
         }
     }
 
+    fun toggleProviderModelPin(id: Int, model: String) {
+        val index = providers.indexOfFirst { it.id == id }
+        if (index >= 0) providers[index] = providers[index].toggleModelPin(model)
+    }
+
     val useDark = preferences.theme == StudioTheme.DARK ||
         (preferences.theme == StudioTheme.SYSTEM && isSystemInDarkTheme())
     StudioMaterial(useDark, preferences.accent, preferences.desktopScale, preferences.codeWrapMode,
@@ -1053,6 +1058,7 @@ private fun ChatStudio(
                                             pickModel(id, model)
                                             modelMenu = false
                                         },
+                                        togglePin = ::toggleProviderModelPin,
                                         manage = {
                                             modelMenu = false
                                             openSettings(SettingsSection.PROVIDERS)
@@ -1781,6 +1787,7 @@ private fun ChatStudio(
                                 profiles = providers,
                                 selectedId = defaultProvider.id,
                                 pickModel = ::pickModel,
+                                toggleModelPin = ::toggleProviderModelPin,
                                 select = { providerId = it },
                                 edit = { providerEditor = it },
                                 delete = { id ->
