@@ -7,6 +7,7 @@ on:
       - 'experiments/windows-compose-graphics/**'
       - 'experiments/windows-compose-foundation/**'
       - 'experiments/windows-compose-material3/**'
+      - 'experiments/windows-persistence/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -20,6 +21,7 @@ on:
       - 'experiments/windows-compose-graphics/**'
       - 'experiments/windows-compose-foundation/**'
       - 'experiments/windows-compose-material3/**'
+      - 'experiments/windows-persistence/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -109,3 +111,16 @@ jobs:
           $bin = 'experiments/windows-compose-material3/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
           & "$bin/KherryMaterial3Smoke.exe"
+      - name: Build Windows SQLite and verify Jetpack Room persistence
+        shell: pwsh
+        run: |
+          $build = Join-Path $env:RUNNER_TEMP skia-bridge
+          cmake --build $build --config Release --target KherrySQLite --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bridge = Join-Path $build Release
+          .\gradlew.bat :windowsPersistence:linkDebugExecutableMingwX64 "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = 'experiments/windows-persistence/build/bin/mingwX64/debugExecutable'
+          $database = Join-Path $env:RUNNER_TEMP "kherry-room-$([guid]::NewGuid()).db"
+          Copy-Item "$bridge/KherrySQLite.dll" $bin
+          & "$bin/KherryRoomSmoke.exe" $database

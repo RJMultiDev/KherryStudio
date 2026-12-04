@@ -59,6 +59,7 @@ target_include_directories(KherrySkikoNative PRIVATE
     "${SKIA_ROOT}/modules/skunicode/include" "${SKIA_ROOT}/modules/sksg/include"
     "${SKIA_ROOT}/modules/svg/include" "${SKIA_ROOT}/third_party/externals/harfbuzz/src"
     "${SKIA_ROOT}/third_party/icu" "${SKIA_ROOT}/third_party/externals/icu/source/common"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../vendor/icu/source/i18n"
 )
 target_link_directories(KherrySkikoNative PRIVATE "${SKIA_LIB_DIR}")
 target_link_libraries(KherrySkikoNative PRIVATE
@@ -77,4 +78,15 @@ target_sources(KherrySkikoNative PRIVATE windows_icu.cpp windows_dates.cpp)
 add_custom_command(TARGET KherrySkikoNative POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${SKIA_LIB_DIR}/icudtl.dat" "$<TARGET_FILE_DIR:KherrySkikoNative>/icudtl.dat"
+)
+
+enable_language(C)
+add_library(KherrySQLite SHARED EXCLUDE_FROM_ALL "../../../vendor/sqlite/sqlite3.c")
+set_property(TARGET KherrySQLite PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+target_compile_definitions(KherrySQLite PRIVATE
+    NDEBUG _CRT_SECURE_NO_WARNINGS "SQLITE_API=__declspec(dllexport)"
+    SQLITE_THREADSAFE=2 SQLITE_ENABLE_COLUMN_METADATA SQLITE_ENABLE_FTS3
+    SQLITE_ENABLE_FTS3_PARENTHESIS SQLITE_ENABLE_FTS4 SQLITE_ENABLE_FTS5
+    SQLITE_ENABLE_MATH_FUNCTIONS SQLITE_ENABLE_NORMALIZE SQLITE_ENABLE_RTREE SQLITE_ENABLE_STAT4
+    SQLITE_OMIT_DEPRECATED SQLITE_OMIT_PROGRESS_CALLBACK SQLITE_OMIT_SHARED_CACHE
 )

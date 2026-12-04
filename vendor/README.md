@@ -47,6 +47,8 @@ The `:windowsComposeFoundation` module compiles Foundation, Foundation Layout, A
 
 The `:windowsComposeMaterial3` module compiles Material3 1.13.0-rc01. Its Windows check round-trips dates through the ICU bridge and clicks a Material3 button using Win32 mouse messages.
 
+The `:windowsPersistence` module compiles the AndroidX Room 2.8.5 and SQLite 2.7.1 Maven source bundles. It links the SQLite 3.50.1 amalgamation through the Windows C ABI, using the same SQLite release embedded by AndroidX SQLite 2.7.1. The Room smoke generates a database implementation with the Room compiler and checks that Unicode data persists after reopening the file. The Skiko build also vendors the Unicode ICU 74.2 internationalization headers matching its Skia archive.
+
 ## Port milestones
 
 1. Finish validating the vendored Skiko Native bridge and install its DLL and import library together with the Kotlin bindings for the Compose build.

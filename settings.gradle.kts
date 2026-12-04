@@ -33,3 +33,6 @@ project(":windowsComposeFoundation").projectDir = file("experiments/windows-comp
 
 include(":windowsComposeMaterial3")
 project(":windowsComposeMaterial3").projectDir = file("experiments/windows-compose-material3")
+
+include(":windowsPersistence")
+project(":windowsPersistence").projectDir = file("experiments/windows-persistence")
