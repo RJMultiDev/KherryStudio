@@ -32,7 +32,7 @@ internal fun ArchivedConversations(
     var notice by remember { mutableStateOf<String?>(null) }
     val list = rememberLazyListState()
     val colors = MaterialTheme.colorScheme
-    val matching = conversations.mapNotNull { chat -> chat.searchExcerpt(query)?.let { chat to it } }
+    val matching = conversations.mapNotNull { chat -> chat.searchMatch(query)?.let { chat to it.excerpt } }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (conversations.isNotEmpty() || query.isNotEmpty()) {

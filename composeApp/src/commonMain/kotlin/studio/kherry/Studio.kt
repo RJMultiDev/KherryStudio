@@ -250,15 +250,12 @@ internal class Conversation(saved: SavedConversation) {
         draftImages = emptyList()
     }
 
-    // An empty excerpt means the title itself matched.
-    fun searchExcerpt(query: String): String? {
+    fun searchMatch(query: String): ConversationSearchMatch? {
         val term = query.trim()
-        if (term.isEmpty() || title.contains(term, ignoreCase = true)) return ""
-        val fields = sequenceOf(draft) + draftImages.asSequence().map { it.name } + messages.asReversed().asSequence()
-            .flatMap { sequenceOf(it.content) + it.images.asSequence().map { image -> image.name } }
-        for (field in fields) {
+        if (term.isEmpty() || title.contains(term, ignoreCase = true)) return ConversationSearchMatch("")
+        fun excerpt(field: String): String? {
             val match = field.indexOf(term, ignoreCase = true)
-            if (match < 0) continue
+            if (match < 0) return null
             val start = (match - 14).coerceAtLeast(0)
             val end = (match + term.length + 40).coerceAtMost(field.length)
             return buildString {
@@ -266,6 +263,15 @@ internal class Conversation(saved: SavedConversation) {
                 append(field.substring(start, end).replace('\n', ' '))
                 if (end < field.length) append('…')
             }
+        }
+        (sequenceOf(draft) + draftImages.asSequence().map { it.name }).firstNotNullOfOrNull(::excerpt)?.let {
+            return ConversationSearchMatch(it)
+        }
+        for (index in messages.indices.reversed()) {
+            val message = messages[index]
+            val snippet = (sequenceOf(message.content) + message.images.asSequence().map { it.name })
+                .firstNotNullOfOrNull(::excerpt)
+            if (snippet != null) return ConversationSearchMatch(snippet, index)
         }
         return null
     }
@@ -305,10 +311,22 @@ internal class Conversation(saved: SavedConversation) {
     }
 }
 
+internal data class ConversationSearchMatch(val excerpt: String, val messageIndex: Int? = null)
+
 internal class ChatReadingPosition {
     val list = LazyListState()
     var following by mutableStateOf(true)
     var selectedQuestion by mutableStateOf<QuestionAnchor?>(null)
+    var searchMatchIndex by mutableStateOf<Int?>(null)
+        private set
+
+    fun locateSearchMatch(index: Int?) {
+        searchMatchIndex = index
+        if (index == null) return
+        selectedQuestion = null
+        following = false
+        list.requestScrollToItem(index)
+    }
 
     fun followLatest() {
         selectedQuestion = null
@@ -425,7 +443,6 @@ private fun ChatStudio(
     var searchApiKey by remember { mutableStateOf("") }
     var findOpen by remember(active) { mutableStateOf(false) }
     var questionNavigationOpen by remember(active) { mutableStateOf(false) }
-    var foundMessage by remember(active) { mutableStateOf<Int?>(null) }
     var workspaceMenu by remember { mutableStateOf(false) }
     var messageToolSource by remember { mutableStateOf<Pair<WorkspacePanel, String>?>(null) }
     var dialog by remember { mutableStateOf<WorkspacePanel?>(null) }
@@ -556,13 +573,25 @@ private fun ChatStudio(
 
     fun selectConversation(chat: Conversation) {
         if (chat.archivedAt != null || chat !in conversations) return
-        if (active !== chat) active.restoreInputDraft()
-        if (active !== chat && active.draftField.composition != null) {
-            active.draftField = active.draftField.copy(composition = null)
+        if (active !== chat) {
+            active.restoreInputDraft()
+            active.readingPosition.locateSearchMatch(null)
+            if (active.draftField.composition != null) {
+                active.draftField = active.draftField.copy(composition = null)
+            }
         }
         active = chat
         if (chat.id !in tabs) tabs.add(chat.id)
         showConversations = false
+    }
+
+    fun selectSearchMatch(chat: Conversation, index: Int?) {
+        selectConversation(chat)
+        if (active === chat && index != null) {
+            findOpen = false
+            questionNavigationOpen = false
+            chat.readingPosition.locateSearchMatch(index)
+        }
     }
 
     fun cycleTab(backward: Boolean): Boolean {
@@ -848,7 +877,7 @@ private fun ChatStudio(
         val chat = active
         if (sendDraft(chat, knowledgeSelection) && preferences.scrollToLatestOnSend) {
             findOpen = false
-            foundMessage = null
+            chat.readingPosition.locateSearchMatch(null)
             chat.readingPosition.followLatest()
         }
     }
@@ -917,7 +946,7 @@ private fun ChatStudio(
                                 Text("Kherry Studio", style = MaterialTheme.typography.titleLarge)
                             }
                             ConversationList(
-                                liveConversations, active, ::selectConversation, ::newConversation, Modifier.weight(1f),
+                                liveConversations, active, ::selectSearchMatch, ::newConversation, Modifier.weight(1f),
                                 preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
                                 ::archiveConversations,
                             )
@@ -1155,16 +1184,10 @@ private fun ChatStudio(
                             TextButton(onClick = { saveAttempt++ }) { Text("保存对话失败，点此重试") }
                         }
                         key(active) {
-                            if (findOpen) ConversationFindBar(active, locate = { index ->
-                                foundMessage = index
-                                if (index != null) {
-                                    active.readingPosition.selectedQuestion = null
-                                    active.readingPosition.following = false
-                                    active.readingPosition.list.requestScrollToItem(index)
-                                }
-                            }, close = {
+                            val position = active.readingPosition
+                            if (findOpen) ConversationFindBar(active, locate = position::locateSearchMatch, close = {
                                 findOpen = false
-                                foundMessage = null
+                                position.locateSearchMatch(null)
                             })
                             if (active.messages.isEmpty()) {
                                 if (centerComposer) {
@@ -1195,14 +1218,14 @@ private fun ChatStudio(
                                         openSettings(SettingsSection.LIBRARY)
                                         libraryEditor = reply.replyLibraryDraft(Uuid.random().toString(), active.title, kind, knowledgeSelection.orEmpty())
                                     },
-                                    foundMessage = foundMessage,
+                                    foundMessage = position.searchMatchIndex,
                                     questionNavigationOpen = questionNavigationOpen,
                                     closeQuestionNavigation = { questionNavigationOpen = false },
                                     retry = ::retry,
                                     delete = { index, expected ->
                                         if (active.deleteMessage(index, expected)) {
                                             findOpen = false
-                                            foundMessage = null
+                                            position.locateSearchMatch(null)
                                         }
                                     },
                                     modifier = Modifier.widthIn(max = 860.dp).fillMaxSize(),
@@ -1549,7 +1572,7 @@ private fun ChatStudio(
                 }
                 if (showConversations && !sidebar) {
                     ConversationPicker(
-                        liveConversations, active, ::selectConversation, ::newConversation,
+                        liveConversations, active, ::selectSearchMatch, ::newConversation,
                         preferences.conversationSort, ::changeConversationSort, ::moveActiveConversation,
                         ::archiveConversations,
                         close = { showConversations = false },
@@ -2031,7 +2054,7 @@ private fun WorkspaceToolSections(open: (WorkspacePanel) -> Unit) {
 private fun ConversationPicker(
     conversations: List<Conversation>,
     active: Conversation,
-    select: (Conversation) -> Unit,
+    select: (Conversation, Int?) -> Unit,
     create: () -> Unit,
     sort: ConversationSort,
     changeSort: (ConversationSort) -> Unit,
@@ -2077,7 +2100,7 @@ private fun ConversationPicker(
 private fun ConversationList(
     conversations: List<Conversation>,
     active: Conversation,
-    select: (Conversation) -> Unit,
+    select: (Conversation, Int?) -> Unit,
     create: (() -> Unit)?,
     modifier: Modifier,
     sort: ConversationSort,
@@ -2100,13 +2123,13 @@ private fun ConversationList(
     val listState = rememberLazyListState()
     fun filter(value: String) {
         query = value
-        if (selecting) selectedChats = selectedChats.filterTo(mutableSetOf()) { it.searchExcerpt(value) != null }
+        if (selecting) selectedChats = selectedChats.filterTo(mutableSetOf()) { it.searchMatch(value) != null }
         archiveError = null
         listState.requestScrollToItem(0)
     }
     val ordered by remember(conversations, sort) { derivedStateOf { conversations.sortedConversations(sort) } }
     val matching = ordered.mapNotNull { chat ->
-        chat.searchExcerpt(query)?.let { excerpt -> chat to excerpt }
+        chat.searchMatch(query)?.let { chat to it.excerpt }
     }
     val visibleSelected = if (selecting) matching.mapNotNull { (chat, _) -> chat.takeIf { it in selectedChats } } else emptyList()
     val eligible = if (selecting) matching.mapNotNull { (chat, _) -> chat.takeIf { it.canArchive } } else emptyList()
@@ -2173,7 +2196,7 @@ private fun ConversationList(
                 Button(
                     enabled = !archivingSelection && visibleSelected.isNotEmpty() && visibleSelected.all { it.canArchive },
                     onClick = {
-                        if (visibleSelected.any { it !in conversations || it.searchExcerpt(query) == null }) {
+                        if (visibleSelected.any { it !in conversations || it.searchMatch(query) == null }) {
                             archiveError = "筛选结果已变化，请调整选择后重试。"
                         } else {
                             archivingSelection = true
@@ -2215,7 +2238,7 @@ private fun ConversationList(
                         archiveError = null
                     }
                 } else {
-                    Modifier.selectable(selected, role = Role.Button, onClick = { select(chat) })
+                    Modifier.selectable(selected, role = Role.Button, onClick = { select(chat, chat.searchMatch(query)?.messageIndex) })
                 }
                 Surface(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape).then(interaction),

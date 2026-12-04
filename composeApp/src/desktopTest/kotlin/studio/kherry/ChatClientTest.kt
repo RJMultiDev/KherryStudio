@@ -224,15 +224,37 @@ class ChatClientTest {
     @Test
     fun searchFindsDraftAttachmentAndLatestMatchingMessage() {
         val image = ChatImage("设计图.png", "image/png", "")
-        val chat = Conversation(SavedConversation(1, title = "接口", draft = "本周草稿", messages = listOf(
+        val draftImage = ChatImage("草稿附件.png", "image/png", "")
+        val chat = Conversation(SavedConversation(1, title = "接口", draft = "本周草稿", draftImages = listOf(draftImage), messages = listOf(
             Message("user", "first ANSWER", images = listOf(image)),
             Message("assistant", "latest answer"),
         )))
-        assertEquals("", chat.searchExcerpt(" 接口 "))
-        assertEquals("本周草稿", chat.searchExcerpt("本周"))
-        assertEquals("设计图.png", chat.searchExcerpt("计图"))
-        assertEquals("latest answer", chat.searchExcerpt(" ANSWER "))
-        assertEquals(null, chat.searchExcerpt("找不到"))
+        assertEquals(ConversationSearchMatch(""), chat.searchMatch(" 接口 "))
+        assertEquals(ConversationSearchMatch("本周草稿"), chat.searchMatch("本周"))
+        assertEquals(ConversationSearchMatch("草稿附件.png"), chat.searchMatch("附件"))
+        assertEquals(ConversationSearchMatch("设计图.png", 0), chat.searchMatch("计图"))
+        assertEquals(ConversationSearchMatch("latest answer", 1), chat.searchMatch(" ANSWER "))
+        assertEquals(null, chat.searchMatch("找不到"))
+    }
+
+    @Test
+    fun searchResultPositionsChatAtAnEarlierMessageAndStopsFollowingLatest() {
+        val chat = Conversation(SavedConversation(1, title = "主题", messages = listOf(
+            Message("user", "question"), Message("assistant", "target"),
+            Message("user", "later question"), Message("assistant", "later reply"),
+        )))
+        val position = chat.readingPosition
+        position.selectedQuestion = QuestionAnchor(2, chat.messages[2])
+        position.locateSearchMatch(requireNotNull(chat.searchMatch("target")).messageIndex)
+
+        assertEquals(1, position.list.firstVisibleItemIndex)
+        assertEquals(1, position.searchMatchIndex)
+        assertEquals(null, position.selectedQuestion)
+        assertTrue(!position.following)
+
+        position.locateSearchMatch(null)
+        assertEquals(null, position.searchMatchIndex)
+        assertEquals(1, position.list.firstVisibleItemIndex)
     }
 
     @Test
