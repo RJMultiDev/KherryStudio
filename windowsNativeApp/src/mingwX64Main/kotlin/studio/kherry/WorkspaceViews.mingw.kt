@@ -35,7 +35,8 @@ internal actual fun EmbeddedPage(url: String, modifier: Modifier, failed: (Strin
         }
     }
     val view = browser.value
-    SideEffect { view?.resize(bounds.value) }
+    val layoutBounds = bounds.value
+    SideEffect { view?.resize(layoutBounds) }
     LaunchedEffect(view) {
         if (view != null) {
             while (view.status == 0) delay(100)
