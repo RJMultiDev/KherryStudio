@@ -1,6 +1,8 @@
 package studio.kherry.windows
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.asComposeCanvas
@@ -22,12 +24,70 @@ import platform.windows.*
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.TimeSource
 
-/** Registers a file-drop destination for the current Win32 scene. */
-fun registerWin32FileDropTarget(target: (Offset, List<String>) -> Boolean): AutoCloseable =
-    checkNotNull(activeWindow) { "A Win32 Compose window must be active" }.fileDrop.add(target)
-
 private const val composeWindowClass = "KherryComposeNativeWindow"
-private var activeWindow: Win32WindowHost? = null
+private val windowHosts = mutableMapOf<HWND, Win32WindowHost>()
+private var mainWindow: HWND? = null
+private var windowDispatcher: CoroutineContext? = null
+private val LocalWin32Window = staticCompositionLocalOf<HWND> { error("No Win32 Compose window") }
+
+@Composable
+fun currentWin32Window(): HWND = LocalWin32Window.current
+
+/** Registers a file-drop destination for one Win32 scene. */
+fun registerWin32FileDropTarget(window: HWND, target: (Offset, List<String>) -> Boolean): AutoCloseable =
+    checkNotNull(windowHosts[window]) { "A Win32 Compose window must be active" }.fileDrop.add(target)
+
+class Win32OwnedComposeWindow internal constructor(private val handle: HWND) : AutoCloseable {
+    fun update(title: String, pinned: Boolean) {
+        if (IsWindow(handle) == 0) return
+        SetWindowTextW(handle, title)
+        SetWindowPos(
+            handle, (if (pinned) -1L else -2L).toCPointer<HWND__>(),
+            0, 0, 0, 0, (SWP_NOMOVE or SWP_NOSIZE or SWP_NOACTIVATE).toUInt(),
+        )
+    }
+
+    override fun close() = closeHost(handle)
+}
+
+fun openWin32OwnedComposeWindow(
+    owner: HWND,
+    title: String,
+    pinned: Boolean,
+    onCloseRequest: () -> Boolean,
+    content: @Composable () -> Unit,
+): Win32OwnedComposeWindow {
+    val dispatcher = checkNotNull(windowDispatcher) { "No Win32 Compose message loop" }
+    val instance = checkNotNull(GetModuleHandleW(null))
+    val window = checkNotNull(
+        CreateWindowExW(
+            0u, composeWindowClass, title, (WS_OVERLAPPEDWINDOW or WS_CLIPCHILDREN).toUInt(),
+            CW_USEDEFAULT, CW_USEDEFAULT, 940, 720, owner, null, instance, null,
+        ),
+    ) { "CreateWindowExW for owned window failed: ${GetLastError()}" }
+    try {
+        val host = Win32WindowHost(window, dispatcher, onFrame = null, onCloseRequest = onCloseRequest)
+        windowHosts[window] = host
+        host.setContent(content)
+        val owned = Win32OwnedComposeWindow(window)
+        owned.update(title, pinned)
+        ShowWindow(window, SW_SHOW)
+        InvalidateRect(window, null, 0)
+        return owned
+    } catch (failure: Throwable) {
+        closeHost(window)
+        throw failure
+    }
+}
+
+private fun closeHost(window: HWND) {
+    val host = windowHosts.remove(window)
+    try {
+        host?.close()
+    } finally {
+        if (IsWindow(window) != 0) DestroyWindow(window)
+    }
+}
 
 /** Runs a Windows window and its Compose scene on the caller's thread. */
 fun win32ComposeApplication(
@@ -40,8 +100,8 @@ fun win32ComposeApplication(
 
 /** Closes the window after its close-request handler has finished saving. */
 fun closeWin32ComposeApplication() {
-    val host = activeWindow ?: return
-    check(DestroyWindow(host.window) != 0) { "Could not close the Win32 window" }
+    val window = mainWindow ?: return
+    check(DestroyWindow(window) != 0) { "Could not close the Win32 window" }
 }
 
 internal fun runWin32ComposeApplication(
@@ -52,7 +112,7 @@ internal fun runWin32ComposeApplication(
     onFrame: ((HWND, Win32Raster) -> Unit)?,
     onCloseRequest: (() -> Boolean)? = null,
 ) = runBlocking {
-    check(activeWindow == null) { "A Win32 Compose window loop is already running" }
+    check(mainWindow == null) { "A Win32 Compose window loop is already running" }
     memScoped {
         val instance = checkNotNull(GetModuleHandleW(null))
         enablePerMonitorDpi()
@@ -72,7 +132,7 @@ internal fun runWin32ComposeApplication(
         try {
             val window = checkNotNull(
                 CreateWindowExW(
-                    0u, composeWindowClass, title, WS_OVERLAPPEDWINDOW.toUInt(),
+                    0u, composeWindowClass, title, (WS_OVERLAPPEDWINDOW or WS_CLIPCHILDREN).toUInt(),
                     CW_USEDEFAULT, CW_USEDEFAULT, width, height, null, null, instance, null,
                 ),
             ) { "CreateWindowExW failed: ${GetLastError()}" }
@@ -97,7 +157,9 @@ private suspend fun MemScope.runWindowHost(
     onCloseRequest: (() -> Boolean)?,
 ) {
     val host = Win32WindowHost(window, coroutineContext, onFrame, onCloseRequest)
-    activeWindow = host
+    windowHosts[window] = host
+    mainWindow = window
+    windowDispatcher = coroutineContext
     try {
         host.setContent(content)
         ShowWindow(window, SW_SHOW)
@@ -105,19 +167,24 @@ private suspend fun MemScope.runWindowHost(
         val message = alloc<MSG>()
         while (true) {
             val done = dispatchMessages(message)
-            host.failure?.let { throw it }
+            windowHosts.values.firstNotNullOfOrNull(Win32WindowHost::failure)?.let { throw it }
             if (done) break
             delay(4)
         }
     } finally {
-        activeWindow = null
-        host.close()
+        try {
+            closeHost(window)
+            windowHosts.keys.toList().forEach(::closeHost)
+        } finally {
+            mainWindow = null
+            windowDispatcher = null
+        }
     }
 }
 
 private fun composeWindowProc(window: HWND?, message: UINT, wParam: WPARAM, lParam: LPARAM): LRESULT {
-    val host = activeWindow
-    if (host == null || window != host.window) return DefWindowProcW(window, message, wParam, lParam)
+    val host = windowHosts[window]
+    if (host == null) return DefWindowProcW(window, message, wParam, lParam)
     return try {
         host.dispatch(message.toInt(), wParam, lParam) ?: DefWindowProcW(window, message, wParam, lParam)
     } catch (failure: Throwable) {
@@ -164,12 +231,14 @@ private class Win32WindowHost(
         InvalidateRect(window, null, 0)
     }
 
-    fun setContent(content: @Composable () -> Unit) = scene.setContent(content = content)
+    fun setContent(content: @Composable () -> Unit) = scene.setContent {
+        CompositionLocalProvider(LocalWin32Window provides window, content = content)
+    }
 
     fun dispatch(message: Int, wParam: WPARAM, lParam: LPARAM): LRESULT? {
         when (message) {
             WM_CLOSE -> return if (onCloseRequest?.invoke() == false) 0 else null
-            WM_DESTROY -> PostQuitMessage(0)
+            WM_DESTROY -> if (window == mainWindow) PostQuitMessage(0)
             WM_ERASEBKGND -> return 1
             WM_PAINT -> paint()
             WM_SIZE, WM_TIMER -> invalidate()

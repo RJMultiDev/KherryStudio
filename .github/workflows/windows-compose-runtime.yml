@@ -135,6 +135,22 @@ jobs:
           $database = Join-Path $env:RUNNER_TEMP "kherry-room-$([guid]::NewGuid()).db"
           Copy-Item "$bridge/KherrySQLite.dll" $bin
           & "$bin/KherryRoomSmoke.exe" $database
+      - name: Build the WebView2 native preview bridge
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP webview2-sdk
+          $archive = Join-Path $env:RUNNER_TEMP webview2-sdk.zip
+          $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg'
+          curl.exe --fail --location --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'EF128016DD1E51C59178C827ED5B8AA3322C57AFA8675D930F8109505542AD74') {
+            throw 'WebView2 SDK archive checksum mismatch'
+          }
+          Expand-Archive $archive $sdk
+          $build = Join-Path $env:RUNNER_TEMP kherry-webview
+          cmake -S windowsNativeApp/native/webview -B $build -A x64 -T ClangCL "-DWEBVIEW2_SDK=$sdk"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build $build --config Release
       - name: Package and start KherryStudio Windows Native
         shell: pwsh
         run: |
@@ -159,6 +175,7 @@ jobs:
           Copy-Item "$bin/KherryStudio.exe","$bridge/KherrySkikoNative.dll","$bridge/KherrySQLite.dll","$bridge/icudtl.dat" $package
           Copy-Item "composeApp/src/desktopMain/resources/studio/kherry/node-model-http.cjs","$pdfium/bin/pdfium.dll" $package
           Copy-Item "$pdfium/LICENSE" (Join-Path $package PDFium-LICENSE.txt)
+          Copy-Item "$env:RUNNER_TEMP/kherry-webview/Release/KherryWebView.dll" $package
 
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native-Smoke
           New-Item -ItemType Directory $env:LOCALAPPDATA | Out-Null
@@ -175,6 +192,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:KHERRY_CODEX_FIXTURE
           & $exe --verify-pdf-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe --verify-detached-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe --verify-webview-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:KHERRY_WINDOWS_STORAGE_SMOKE
 

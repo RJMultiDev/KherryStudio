@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import io.github.vinceglb.filekit.PlatformFile
+import studio.kherry.windows.currentWin32Window
 import studio.kherry.windows.registerWin32FileDropTarget
 
 @Composable
@@ -21,9 +22,10 @@ internal actual fun Modifier.chatImageDropTarget(
     val bounds = remember { mutableStateOf(Rect.Zero) }
     val receive = rememberUpdatedState(onFiles)
     val hint = rememberUpdatedState(onHint)
-    DisposableEffect(enabled) {
+    val window = currentWin32Window()
+    DisposableEffect(enabled, window) {
         if (!enabled) return@DisposableEffect onDispose {}
-        val registration = registerWin32FileDropTarget { position, paths ->
+        val registration = registerWin32FileDropTarget(window) { position, paths ->
             if (!bounds.value.contains(position)) {
                 false
             } else {

@@ -27,8 +27,11 @@ fun main(args: Array<String>) {
         "--verify-node-smoke" -> return runBlocking { verifyWindowsNodeRequests() }
         "--verify-codex-smoke" -> return runBlocking { verifyWindowsCodexTransport() }
         "--verify-pdf-smoke" -> return verifyWindowsPdfExtraction()
+        "--verify-detached-smoke" -> return verifyWindowsDetachedWindow()
+        "--verify-webview-smoke" -> return verifyWindowsWebView()
     }
     val closeRequested = mutableStateOf(false)
+    val apartment = CoInitializeEx(null, COINIT_APARTMENTTHREADED.toUInt())
     try {
         win32ComposeApplication(
             title = "Kherry Studio",
@@ -47,6 +50,7 @@ fun main(args: Array<String>) {
         closeCodexService()
         stopSpeech()
         discardMicrophone()
+        if (apartment >= 0) CoUninitialize()
     }
 }
 
