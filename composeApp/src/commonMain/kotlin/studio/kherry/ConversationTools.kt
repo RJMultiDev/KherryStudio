@@ -76,10 +76,22 @@ internal fun QuickPhrasePicker(library: List<LibraryItem>, close: () -> Unit, in
 
 internal data class ChatSearchHit(val index: Int, val excerpt: String)
 
-internal fun findChatMessages(messages: List<Message>, query: String, streaming: Boolean): List<ChatSearchHit> {
+internal enum class ChatSearchScope(val label: String, val role: String?) {
+    ALL("全部", null),
+    USER("我的消息", "user"),
+    ASSISTANT("助手回复", "assistant"),
+}
+
+internal fun findChatMessages(
+    messages: List<Message>,
+    query: String,
+    streaming: Boolean,
+    scope: ChatSearchScope = ChatSearchScope.ALL,
+): List<ChatSearchHit> {
     val term = query.trim()
     if (term.isEmpty()) return emptyList()
     return messages.mapIndexedNotNull { index, message ->
+        if (scope.role != null && message.role != scope.role) return@mapIndexedNotNull null
         if (streaming && index == messages.lastIndex && message.incomplete) return@mapIndexedNotNull null
         for (field in sequenceOf(message.content) + message.images.asSequence().map { it.name }) {
             val start = field.indexOf(term, ignoreCase = true)
@@ -98,11 +110,12 @@ internal fun findChatMessages(messages: List<Message>, query: String, streaming:
 @Composable
 internal fun ConversationFindBar(chat: Conversation, locate: (Int?) -> Unit, close: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    var cursor by remember(query) { mutableIntStateOf(0) }
-    val hits by remember(chat) { derivedStateOf { findChatMessages(chat.messages, query, chat.request != null) } }
+    var scope by remember { mutableStateOf(ChatSearchScope.ALL) }
+    var cursor by remember(query, scope) { mutableIntStateOf(0) }
+    val hits by remember(chat) { derivedStateOf { findChatMessages(chat.messages, query, chat.request != null, scope) } }
     val current = cursor.coerceIn(0, hits.lastIndex.coerceAtLeast(0))
     val hit = hits.getOrNull(current)
-    LaunchedEffect(query, hit?.index) { locate(hit?.index) }
+    LaunchedEffect(query, scope, hit?.index) { locate(hit?.index) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     fun move(step: Int) {
@@ -129,6 +142,11 @@ internal fun ConversationFindBar(chat: Conversation, locate: (Int?) -> Unit, clo
             IconButton(onClick = { move(-1) }, enabled = hits.isNotEmpty()) { StudioGlyph(StudioIcon.BACK, "上一条匹配消息") }
             IconButton(onClick = { move(1) }, enabled = hits.isNotEmpty()) { StudioGlyph(StudioIcon.NEXT, "下一条匹配消息") }
             IconButton(onClick = close) { StudioGlyph(StudioIcon.CLOSE, "关闭查找") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ChatSearchScope.entries.forEach { option ->
+                FilterChip(selected = scope == option, onClick = { scope = option }, label = { Text(option.label) })
+            }
         }
         if (query.isNotBlank()) Text(
             if (hit == null) "没有匹配的消息" else "第 ${current + 1} / ${hits.size} 条 · ${hit.excerpt}",

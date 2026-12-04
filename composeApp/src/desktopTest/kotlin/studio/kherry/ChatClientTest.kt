@@ -187,6 +187,21 @@ class ChatClientTest {
     }
 
     @Test
+    fun chatSearchFiltersByRoleWithoutChangingTimelineIndices() {
+        val messages = listOf(
+            Message("system", "match"),
+            Message("user", "", images = listOf(ChatImage("Match.png", "image/png", ""))),
+            Message("assistant", "match in reply"),
+            Message("assistant", "match in partial reply", incomplete = true),
+        )
+        assertEquals(listOf(0, 1, 2, 3), findChatMessages(messages, "match", false).map { it.index })
+        val userHit = findChatMessages(messages, " MATCH ", true, ChatSearchScope.USER).single()
+        assertEquals(ChatSearchHit(1, "Match.png"), userHit)
+        assertEquals(listOf(2), findChatMessages(messages, "match", true, ChatSearchScope.ASSISTANT).map { it.index })
+        assertEquals(listOf(2, 3), findChatMessages(messages, "match", false, ChatSearchScope.ASSISTANT).map { it.index })
+    }
+
+    @Test
     fun draftCommitKeepsFormattingAndExplicitTitles() {
         val text = "    val example = 1\n"
         val renamed = Conversation(SavedConversation(1, title = "代码", draft = text))
