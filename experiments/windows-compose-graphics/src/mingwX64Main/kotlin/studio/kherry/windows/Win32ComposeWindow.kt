@@ -242,6 +242,8 @@ private class Win32WindowHost(
         invalidateDraw = ::invalidate,
     )
     private var mouseCaptured = false
+    private var trackingMouseLeave = false
+    private var lastMousePosition = Offset.Zero
     private var highSurrogate: Char? = null
     private var raster: Win32Raster? = null
     var tray: Win32Tray? = null
@@ -313,6 +315,15 @@ private class Win32WindowHost(
                 1
             } else {
                 null
+            }
+            WM_MOUSELEAVE -> {
+                trackingMouseLeave = false
+                if (!mouseCaptured) {
+                    scene.sendPointerEvent(
+                        PointerEventType.Exit, lastMousePosition, buttons = PointerButtons(),
+                        keyboardModifiers = context.refreshModifiers(),
+                    )
+                }
             }
             WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
             WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL -> mouse(message, wParam, lParam)
@@ -391,6 +402,8 @@ private class Win32WindowHost(
             mouseCaptured = GetCapture() == window
         }
         val position = positionFromMessage(lParam, fromScreen = scrolling)
+        lastMousePosition = position
+        if (message == WM_MOUSEMOVE && !mouseCaptured) trackMouseLeave()
         val scroll = if (scrolling) {
             val steps = (wParam.toLong() shr 16).toShort().toFloat() / WHEEL_DELTA
             if (message == WM_MOUSEHWHEEL) Offset(steps, 0f) else Offset(0f, -steps)
@@ -407,6 +420,19 @@ private class Win32WindowHost(
         ) {
             mouseCaptured = false
             ReleaseCapture()
+            trackMouseLeave()
+        }
+    }
+
+    private fun trackMouseLeave() {
+        if (trackingMouseLeave) return
+        trackingMouseLeave = memScoped {
+            val tracker = alloc<TRACKMOUSEEVENT>()
+            tracker.cbSize = sizeOf<TRACKMOUSEEVENT>().toUInt()
+            tracker.dwFlags = TME_LEAVE.toUInt()
+            tracker.hwndTrack = window
+            tracker.dwHoverTime = 0u
+            TrackMouseEvent(tracker.ptr) != 0
         }
     }
 

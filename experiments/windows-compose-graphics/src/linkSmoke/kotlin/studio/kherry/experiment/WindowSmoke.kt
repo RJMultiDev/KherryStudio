@@ -23,6 +23,8 @@ internal fun verifyComposeWindow() {
     var renderedClick = false
     var injectedTouch = false
     var renderedTouch = false
+    var mouseEnters = 0
+    var mouseExits = 0
     val started = TimeSource.Monotonic.markNow()
     runWin32ComposeApplication(
         title = "Kherry Windows Compose scene smoke",
@@ -38,6 +40,10 @@ internal fun verifyComposeWindow() {
                                 val event = awaitPointerEvent()
                                 if (event.type == PointerEventType.Press) {
                                     color.value = if (event.changes.any { it.type == PointerType.Touch }) touchColor else pressedColor
+                                }
+                                if (event.changes.any { it.type == PointerType.Mouse }) {
+                                    if (event.type == PointerEventType.Enter) mouseEnters++
+                                    if (event.type == PointerEventType.Exit) mouseExits++
                                 }
                             }
                         }
@@ -63,6 +69,10 @@ internal fun verifyComposeWindow() {
                     clipboard.writeText(previous)
                 }
                 val position = (20L shl 16) or 20L
+                check(PostMessageW(window, WM_MOUSELEAVE.toUInt(), 0u, 0) != 0)
+                check(PostMessageW(window, WM_MOUSEMOVE.toUInt(), 0u, position) != 0)
+                check(PostMessageW(window, WM_MOUSELEAVE.toUInt(), 0u, 0) != 0)
+                check(PostMessageW(window, WM_MOUSEMOVE.toUInt(), 0u, position) != 0)
                 check(PostMessageW(window, WM_LBUTTONDOWN.toUInt(), MK_LBUTTON.toULong(), position) != 0)
                 check(PostMessageW(window, WM_LBUTTONUP.toUInt(), 0u, position) != 0)
             } else if (sentClick && !renderedClick && pixel == pressedColor) {
@@ -81,6 +91,7 @@ internal fun verifyComposeWindow() {
         },
     )
     check(renderedClick)
+    check(mouseEnters >= 2 && mouseExits > 0) { "Win32 mouse leave did not reset Compose hover state" }
     check(!injectedTouch || renderedTouch) { "Win32 touch input did not reach Compose" }
     if (renderedTouch) println("Win32 Compose handled injected native touchscreen input")
     println("Win32 Compose scene handled native mouse messages and redrew the window")
