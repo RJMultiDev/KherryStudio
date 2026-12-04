@@ -56,11 +56,12 @@ internal fun io.ktor.client.HttpClientConfig<*>.configureChatHttp() {
 
 internal val workspaceHttp by lazy { createHttpClient() }
 
+internal expect val nodeRequestsAvailable: Boolean
 internal expect fun nodeModelHttp(): HttpClient
 internal expect suspend fun nodeRuntimeVersion(): String
 
 internal fun ModelRequestMode.httpClient(): HttpClient =
-    if (this == ModelRequestMode.NODE_JS && canDetachWorkspaceWindow) nodeModelHttp() else workspaceHttp
+    if (this == ModelRequestMode.NODE_JS && nodeRequestsAvailable) nodeModelHttp() else workspaceHttp
 
 internal fun apiEndpoint(value: String): Url? {
     val text = value.trim().trimEnd('/')

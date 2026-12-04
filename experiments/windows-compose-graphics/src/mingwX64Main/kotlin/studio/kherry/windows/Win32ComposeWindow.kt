@@ -22,6 +22,10 @@ import platform.windows.*
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.TimeSource
 
+/** Registers a file-drop destination for the current Win32 scene. */
+fun registerWin32FileDropTarget(target: (Offset, List<String>) -> Boolean): AutoCloseable =
+    checkNotNull(activeWindow) { "A Win32 Compose window must be active" }.fileDrop.add(target)
+
 private const val composeWindowClass = "KherryComposeNativeWindow"
 private var activeWindow: Win32WindowHost? = null
 
@@ -142,6 +146,7 @@ private class Win32WindowHost(
 ) : AutoCloseable {
     private val clock = TimeSource.Monotonic.markNow()
     private val touch = Win32Touch(window)
+    val fileDrop = Win32FileDrop(window)
     private val context = Win32PlatformContext(window)
     private val recomposer = FrameRecomposer(coroutineContext, ::invalidate)
     private val scene = CanvasLayersComposeScene(
@@ -176,6 +181,7 @@ private class Win32WindowHost(
             }
             WM_CANCELMODE -> cancelPointers()
             WM_CAPTURECHANGED -> if (mouseCaptured) cancelPointers()
+            WM_DROPFILES -> wParam.toLong().toCPointer<HDROP__>()?.let(fileDrop::receive)
             WM_TOUCH -> {
                 if (!touch.registered) return null
                 val input: HTOUCHINPUT = lParam.toCPointer() ?: return 0
@@ -327,6 +333,7 @@ private class Win32WindowHost(
         GetMessageExtraInfo().toLong() and 0xffffff80L == 0xff515780L
 
     override fun close() {
+        fileDrop.close()
         touch.close()
         scene.close()
         recomposer.close()

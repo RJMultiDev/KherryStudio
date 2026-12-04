@@ -49,6 +49,8 @@ private val nodeScript by lazy {
 
 private val desktopNodeHttp by lazy { HttpClient(NodeHttpEngine()) { configureChatHttp() } }
 
+internal actual val nodeRequestsAvailable: Boolean = true
+
 internal actual fun nodeModelHttp(): HttpClient = desktopNodeHttp
 
 internal actual suspend fun nodeRuntimeVersion(): String = runInterruptible(Dispatchers.IO) {

@@ -24,6 +24,7 @@ fun main(args: Array<String>) {
     if (GetEnvironmentVariableW("KHERRY_WINDOWS_STORAGE_SMOKE", null, 0u) != 0u) when (args.singleOrNull()) {
         "--seed-storage-smoke" -> return runBlocking { seedStorageSmoke() }
         "--verify-storage-smoke" -> return runBlocking { verifyStorageSmoke() }
+        "--verify-node-smoke" -> return runBlocking { verifyWindowsNodeRequests() }
     }
     val closeRequested = mutableStateOf(false)
     win32ComposeApplication(

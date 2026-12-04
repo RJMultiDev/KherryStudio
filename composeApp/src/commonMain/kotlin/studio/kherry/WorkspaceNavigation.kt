@@ -34,6 +34,7 @@ internal expect fun DetachedWorkspaceWindow(
 )
 
 internal expect val canDetachWorkspaceWindow: Boolean
+internal expect val supportsDesktopScale: Boolean
 
 internal enum class CloseTabs { THIS, OTHERS, RIGHT }
 

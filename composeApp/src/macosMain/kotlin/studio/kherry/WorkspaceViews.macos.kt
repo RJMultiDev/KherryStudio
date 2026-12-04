@@ -27,6 +27,7 @@ internal actual fun EmbeddedPage(url: String, modifier: Modifier, failed: (Strin
 }
 
 internal actual val canDetachWorkspaceWindow: Boolean = false
+internal actual val supportsDesktopScale: Boolean = true
 
 @Composable
 internal actual fun DetachedWorkspaceWindow(

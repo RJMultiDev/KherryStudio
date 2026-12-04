@@ -28,6 +28,7 @@ kotlin {
                 implementation(project(":windowsFileKit"))
                 implementation(project(":windowsMarkdownRenderer"))
                 implementation(libs.coroutines.core)
+                implementation("org.jetbrains.kotlinx:atomicfu:0.28.0")
                 implementation(libs.serialization.json)
                 implementation(libs.ktor.client.core)
                 implementation(libs.ktor.server.cio)

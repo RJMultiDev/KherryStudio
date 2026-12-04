@@ -122,6 +122,7 @@ internal actual fun studioDatabaseBuilder(): RoomDatabase.Builder<StudioDatabase
     Room.databaseBuilder(androidAppContext, StudioDatabase::class.java, "studio.db")
 
 internal actual val canDetachWorkspaceWindow: Boolean = false
+internal actual val supportsDesktopScale: Boolean = false
 
 @Composable
 internal actual fun DetachedWorkspaceWindow(

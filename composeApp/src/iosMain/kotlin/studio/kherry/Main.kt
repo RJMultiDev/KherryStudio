@@ -57,6 +57,7 @@ internal actual fun stopSpeech() {
 }
 
 internal actual val canDetachWorkspaceWindow: Boolean = false
+internal actual val supportsDesktopScale: Boolean = false
 
 @androidx.compose.runtime.Composable
 internal actual fun DetachedWorkspaceWindow(

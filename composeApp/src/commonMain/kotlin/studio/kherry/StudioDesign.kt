@@ -86,7 +86,7 @@ internal fun StudioMaterial(
         typography = StudioTypography,
         content = {
             val native = LocalDensity.current
-            val density = if (canDetachWorkspaceWindow && desktopScale in 75..250) {
+            val density = if (supportsDesktopScale && desktopScale in 75..250) {
                 Density(desktopScale / 100f, native.fontScale)
             } else native
             CompositionLocalProvider(

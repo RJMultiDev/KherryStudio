@@ -488,7 +488,7 @@ internal fun StudioPreferences(
                     }
                 }
                 HorizontalDivider()
-                if (canDetachWorkspaceWindow) {
+                if (supportsDesktopScale) {
                     PreferenceGroup("桌面显示") {
                         SettingsChoiceField(
                             "HiDPI 缩放覆盖", desktopScaleLabel(draft.desktopScale), desktopScaleChoices, ::desktopScaleLabel,
@@ -629,7 +629,7 @@ internal fun ModelRequestSettings(
 ) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    if (!canDetachWorkspaceWindow) {
+    if (!nodeRequestsAvailable) {
         Column(
             Modifier.fillMaxWidth().settingsVerticalScroll(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
