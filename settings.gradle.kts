@@ -27,3 +27,6 @@ project(":windowsComposeGraphics").projectDir = file("experiments/windows-compos
 
 include(":windowsComposePrerequisites")
 project(":windowsComposePrerequisites").projectDir = file("experiments/windows-compose-prerequisites")
+
+include(":windowsComposeFoundation")
+project(":windowsComposeFoundation").projectDir = file("experiments/windows-compose-foundation")

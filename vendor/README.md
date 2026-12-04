@@ -42,6 +42,8 @@ The `:windowsComposePrerequisites` module compiles Runtime Retain, Lifecycle Vie
 
 The Windows build also compiles `compose-ui` and `ui-backhandler`. The Win32 host drives a `CanvasLayersComposeScene` from its message loop, presents Skiko BGRA buffers with GDI, and forwards keyboard, mouse, wheel and touch messages. The window smoke check sends Win32 mouse messages to a Compose node and verifies that the node repaints. It also round-trips Unicode clipboard text.
 
+The `:windowsComposeFoundation` module compiles Foundation, Foundation Layout, Animation and Animation Core for mingwX64. It uses Windows wheel preferences, Windows keyboard shortcuts and the Win32 Unicode clipboard implementation.
+
 ## Port milestones
 
 1. Finish validating the vendored Skiko Native bridge and install its DLL and import library together with the Kotlin bindings for the Compose build.

@@ -5,6 +5,7 @@ on:
       - 'experiments/windows-compose-runtime/**'
       - 'experiments/windows-skiko/**'
       - 'experiments/windows-compose-graphics/**'
+      - 'experiments/windows-compose-foundation/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -16,6 +17,7 @@ on:
       - 'experiments/windows-compose-runtime/**'
       - 'experiments/windows-skiko/**'
       - 'experiments/windows-compose-graphics/**'
+      - 'experiments/windows-compose-foundation/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -38,6 +40,8 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Compile Foundation and animation for mingwX64
+        run: .\gradlew.bat :windowsComposeFoundation:compileKotlinMingwX64
       - name: Compile Compose UI prerequisite libraries for mingwX64
         run: .\gradlew.bat :windowsComposePrerequisites:compileKotlinMingwX64
       - name: Link mingwX64 executable
