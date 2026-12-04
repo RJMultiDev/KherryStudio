@@ -8,6 +8,8 @@ on:
       - 'experiments/windows-compose-foundation/**'
       - 'experiments/windows-compose-material3/**'
       - 'experiments/windows-persistence/**'
+      - 'experiments/windows-filekit/**'
+      - 'experiments/windows-markdown-renderer/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -22,6 +24,8 @@ on:
       - 'experiments/windows-compose-foundation/**'
       - 'experiments/windows-compose-material3/**'
       - 'experiments/windows-persistence/**'
+      - 'experiments/windows-filekit/**'
+      - 'experiments/windows-markdown-renderer/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -45,7 +49,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile Foundation and animation for mingwX64
-        run: .\gradlew.bat :windowsComposeFoundation:compileKotlinMingwX64
+        run: .\gradlew.bat :windowsComposeFoundation:compileKotlinMingwX64 :windowsFileKit:compileKotlinMingwX64 :windowsMarkdownRenderer:compileKotlinMingwX64
       - name: Compile Compose UI prerequisite libraries for mingwX64
         run: .\gradlew.bat :windowsComposePrerequisites:compileKotlinMingwX64
       - name: Link mingwX64 executable

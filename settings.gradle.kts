@@ -36,3 +36,9 @@ project(":windowsComposeMaterial3").projectDir = file("experiments/windows-compo
 
 include(":windowsPersistence")
 project(":windowsPersistence").projectDir = file("experiments/windows-persistence")
+
+include(":windowsMarkdownRenderer")
+project(":windowsMarkdownRenderer").projectDir = file("experiments/windows-markdown-renderer")
+
+include(":windowsFileKit")
+project(":windowsFileKit").projectDir = file("experiments/windows-filekit")
