@@ -5,7 +5,7 @@ The upstream snapshots below are normal tracked files. Keep upstream imports sep
 | Directory | Upstream revision | Imported scope |
 | --- | --- | --- |
 | [compose-multiplatform](compose-multiplatform/) | [v1.12.2](https://github.com/JetBrains/compose-multiplatform/tree/ab304f2538657d9f7077bdb40797f5db618b4c84) | Full source archive including plugin, resources, and examples |
-| [compose-multiplatform-core](compose-multiplatform-core/) | [v1.12.2](https://github.com/JetBrains/compose-multiplatform-core/tree/5f017375d926c73f1937408601b6cb28c12a8812) | `compose/`, upstream license, version catalogs and multiplatform notes |
+| [compose-multiplatform-core](compose-multiplatform-core/) | [v1.12.2](https://github.com/JetBrains/compose-multiplatform-core/tree/5f017375d926c73f1937408601b6cb28c12a8812) | `compose/`, Lifecycle ViewModel Compose, NavigationEvent and its Compose integration, plus upstream license, version catalogs and multiplatform notes |
 | [skiko](skiko/) | [v0.150.2](https://github.com/JetBrains/skiko/tree/caed3841b8725429bb9b9805ff162a40eb7bce47) | Full source archive, matching the Compose Core version catalog |
 
 Core is a partial source snapshot. Its AndroidX root build and related modules can be imported as needed for the port. The app currently resolves the upstream published libraries through Gradle.
@@ -37,6 +37,8 @@ $dll = (Resolve-Path <path-to-KherrySkiaBridge.dll>).Path
 The check covers ABI version, bounds rejection, clear and rectangle rendering, BGRA channel order and row padding. A second DLL target, `KherrySkikoNative`, builds the vendored Skiko C++ sources. The workflow calls its existing Surface, Canvas and finalizer symbols directly from Kotlin/Native, then links the `:windowsSkiko` Kotlin bindings against the DLL import library and runs the raster check through the public Skiko API. The DLL and its consumer use x64 Windows calling conventions at the C boundary.
 
 The `:windowsComposeGraphics` module compiles the vendored Compose UI geometry, unit, utility, graphics and text sources for mingwX64. Its raster check draws through `androidx.compose.ui.graphics.Canvas` and reads the result through `ImageBitmap.toPixelMap()`. The text check lays out and paints a mixed-direction paragraph with the Skiko font resolver and Windows system fonts.
+
+The `:windowsComposePrerequisites` module compiles Runtime Retain, Lifecycle ViewModel Compose and NavigationEvent from the same source snapshot. Lifecycle ViewModel SavedState resolves at 2.11.0 to match that snapshot.
 
 ## Port milestones
 

@@ -24,3 +24,6 @@ project(":windowsSkiko").projectDir = file("experiments/windows-skiko")
 
 include(":windowsComposeGraphics")
 project(":windowsComposeGraphics").projectDir = file("experiments/windows-compose-graphics")
+
+include(":windowsComposePrerequisites")
+project(":windowsComposePrerequisites").projectDir = file("experiments/windows-compose-prerequisites")
