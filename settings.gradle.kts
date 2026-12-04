@@ -21,3 +21,6 @@ project(":windowsComposeRuntime").projectDir = file("experiments/windows-compose
 
 include(":windowsSkiko")
 project(":windowsSkiko").projectDir = file("experiments/windows-skiko")
+
+include(":windowsComposeGraphics")
+project(":windowsComposeGraphics").projectDir = file("experiments/windows-compose-graphics")

@@ -4,6 +4,7 @@ on:
     paths:
       - 'experiments/windows-compose-runtime/**'
       - 'experiments/windows-skiko/**'
+      - 'experiments/windows-compose-graphics/**'
       - 'vendor/**'
       - 'gradle/**'
       - '*.gradle.kts'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'experiments/windows-compose-runtime/**'
       - 'experiments/windows-skiko/**'
+      - 'experiments/windows-compose-graphics/**'
       - 'vendor/**'
       - 'gradle/**'
       - '*.gradle.kts'
@@ -79,3 +81,12 @@ jobs:
           $bin = 'experiments/windows-skiko/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/KherrySkikoNative.dll" $bin
           & "$bin/KherrySkikoApiSmoke.exe"
+      - name: Link and run the vendored Compose Canvas API
+        shell: pwsh
+        run: |
+          $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
+          .\gradlew.bat :windowsComposeGraphics:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = 'experiments/windows-compose-graphics/build/bin/mingwX64/debugExecutable'
+          Copy-Item "$bridge/KherrySkikoNative.dll" $bin
+          & "$bin/KherryComposeGraphicsSmoke.exe"
