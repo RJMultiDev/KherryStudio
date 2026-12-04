@@ -328,6 +328,29 @@ class ChatClientTest {
     }
 
     @Test
+    fun replyBranchCopiesTheSelectedQuestionAndItsImagesWithoutChangingTheSource() = runBlocking {
+        val earlier = Message("user", "before the context reset")
+        val question = Message("user", "", images = listOf(ChatImage("diagram.png", "image/png", "")))
+        val reply = Message("assistant", "original reply")
+        val later = Message("user", "later question")
+        val original = listOf(earlier, contextBreak, question, reply, later)
+        val source = Conversation(SavedConversation(1, draft = "separate draft", messages = original))
+
+        val branchHistory = requireNotNull(source.replyBranchHistory(2, question))
+        assertEquals(listOf(earlier, contextBreak, question), branchHistory)
+        assertEquals(listOf(question), requestHistory(branchHistory, "", "", null))
+        assertEquals(null, source.replyBranchHistory(2, question.copy()))
+        assertEquals(null, source.replyBranchHistory(3, reply))
+        assertEquals(null, source.replyBranchHistory(4, later))
+
+        val branch = Conversation(SavedConversation(2, messages = branchHistory))
+        branch.receiveReply("model", replaceLast = false) { receive -> receive("alternative reply") }
+        assertEquals("alternative reply", branch.messages.last().content)
+        assertEquals(original, source.snapshot().messages)
+        assertEquals("separate draft", source.snapshot().draft)
+    }
+
+    @Test
     fun presetHistoryCountsCompleteMessagesAndIgnoresAnInvalidImportedLimit() {
         val first = Message("user", "first")
         val answer = Message("assistant", "complete answer")

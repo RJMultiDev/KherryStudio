@@ -211,6 +211,14 @@ internal class Conversation(saved: SavedConversation) {
             else -> false
         }
 
+    fun replyBranchHistory(index: Int, expected: Message): List<Message>? {
+        val history = messages.toList()
+        if (index >= history.lastIndex || history.getOrNull(index) !== expected ||
+            expected.role != "user" || expected.incomplete || (expected.content.isBlank() && expected.images.isEmpty())
+        ) return null
+        return history.subList(0, index + 1)
+    }
+
     fun editMessage(index: Int, expected: Message, text: String): Boolean {
         if (request != null || messages.getOrNull(index) !== expected || expected.incomplete || text.isBlank()) return false
         if (expected.role != "user" && (expected.role != "assistant" || expected.content.isBlank())) return false
@@ -890,6 +898,13 @@ private fun ChatStudio(
         if (chat.request == null && chat.canRetryLast && chat !in archiving) requestReply(chat, chat.messages.last().role == "assistant")
     }
 
+    fun replyInBranch(origin: Conversation, index: Int, question: Message) {
+        if (origin !== active || origin.request != null || origin.archivedAt != null || origin in archiving) return
+        val history = origin.replyBranchHistory(index, question) ?: return
+        val branch = openConversation("${origin.title} · 分支", history, presetId = origin.presetId)
+        requestReply(branch, group = null)
+    }
+
     fun pickModel(id: Int, model: String) {
         val index = providers.indexOfFirst { it.id == id }
         if (index >= 0) {
@@ -1225,6 +1240,7 @@ private fun ChatStudio(
                                     questionNavigationOpen = questionNavigationOpen,
                                     closeQuestionNavigation = { questionNavigationOpen = false },
                                     retry = ::retry,
+                                    replyInBranch = ::replyInBranch,
                                     delete = { index, expected ->
                                         if (active.deleteMessage(index, expected)) {
                                             findOpen = false
@@ -2302,6 +2318,7 @@ private fun MessageList(
     questionNavigationOpen: Boolean = false,
     closeQuestionNavigation: () -> Unit = {},
     retry: (() -> Unit)? = null,
+    replyInBranch: ((Conversation, Int, Message) -> Unit)? = null,
     delete: ((Int, Message) -> Unit)? = null,
     position: ChatReadingPosition = remember(chat) { ChatReadingPosition() },
 ) {
@@ -2678,6 +2695,12 @@ private fun MessageList(
                                     DropdownMenuItem(text = { Text("创建分支") }, enabled = chat.request == null, onClick = {
                                         actions = false
                                         branch(index)
+                                    })
+                                }
+                                if (replyInBranch != null && chat.replyBranchHistory(index, message) != null) {
+                                    DropdownMenuItem(text = { Text("在新分支中回答此提问") }, enabled = chat.request == null, onClick = {
+                                        actions = false
+                                        replyInBranch(chat, index, message)
                                     })
                                 }
                                 if (delete != null) {
