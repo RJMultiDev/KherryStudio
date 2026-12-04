@@ -22,6 +22,8 @@ internal class Win32TextInput(private val window: HWND) : PlatformTextInputServi
     private var composing = false
 
     val isActive: Boolean get() = activeRequest != null || legacyEdit != null
+    var isComposing: Boolean = false
+        private set
 
     suspend fun handleInputMethod(request: PlatformTextInputMethodRequest): Nothing {
         finishComposition()
@@ -37,6 +39,7 @@ internal class Win32TextInput(private val window: HWND) : PlatformTextInputServi
     }
 
     fun startComposition() {
+        isComposing = true
         withImeContext { positionCandidateWindow(it) }
     }
 
@@ -48,18 +51,21 @@ internal class Win32TextInput(private val window: HWND) : PlatformTextInputServi
                 compositionString(context, GCS_RESULTSTR.toUInt())?.let { text ->
                     applyEdit(CommitTextCommand(text, 1))
                     composing = false
+                    isComposing = false
                 }
             }
             if (flags and GCS_COMPSTR.toLong() != 0L) {
                 compositionString(context, GCS_COMPSTR.toUInt())?.let { text ->
                     if (text.isNotEmpty() || composing) applyEdit(SetComposingTextCommand(text, 1))
                     composing = text.isNotEmpty()
+                    isComposing = true
                 }
             }
         }
     }
 
     fun finishComposition() {
+        isComposing = false
         if (!composing) return
         composing = false
         applyEdit(SetComposingTextCommand("", 1), FinishComposingTextCommand())

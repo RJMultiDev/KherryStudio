@@ -214,6 +214,9 @@ private fun dispatchMessages(message: MSG): Boolean {
     repeat(128) {
         if (PeekMessageW(message.ptr, null, 0u, 0u, PM_REMOVE.toUInt()) == 0) return false
         if (message.message == WM_QUIT.toUInt()) return true
+        if (message.message == WM_KEYDOWN.toUInt() && message.wParam == VK_PROCESSKEY.toULong()) {
+            windowHosts[message.hwnd]?.observeImeProcessedKey()
+        }
         if (message.message != WM_SYSKEYDOWN.toUInt() || message.wParam !in 0x31uL..0x39uL) {
             TranslateMessage(message.ptr)
         }
@@ -245,6 +248,7 @@ private class Win32WindowHost(
     private var trackingMouseLeave = false
     private var lastMousePosition = Offset.Zero
     private var highSurrogate: Char? = null
+    private var imeReturnPressed = false
     private var raster: Win32Raster? = null
     var tray: Win32Tray? = null
     var failure: Throwable? = null
@@ -282,6 +286,7 @@ private class Win32WindowHost(
                 context.windowInfo.isWindowFocused = false
                 context.textInputService.finishComposition()
                 highSurrogate = null
+                imeReturnPressed = false
                 cancelPointers()
                 if (GetCapture() == window) ReleaseCapture()
             }
@@ -467,10 +472,12 @@ private class Win32WindowHost(
     }
 
     private fun key(message: Int, wParam: WPARAM, lParam: LPARAM): Boolean {
-        val input = context.refreshModifiers()
         val virtualKey = wParam.toInt()
         val character = message == WM_CHAR || message == WM_UNICHAR
         if (character && virtualKey < 32) return false
+        val keyUp = message == WM_KEYUP || message == WM_SYSKEYUP
+        if (!character && virtualKey == VK_PROCESSKEY) return false
+        if (!character && virtualKey == VK_RETURN && imeHandlesReturn(keyUp, lParam)) return false
         val codePoint = when (message) {
             WM_CHAR -> utf16CodePoint(virtualKey.toChar()) ?: return true
             WM_UNICHAR -> virtualKey
@@ -484,8 +491,25 @@ private class Win32WindowHost(
             VK_RETURN -> if (extended) 0x10dL else VK_RETURN.toLong()
             else -> virtualKey.toLong()
         }
-        val type = if (message == WM_KEYUP || message == WM_SYSKEYUP) KeyEventType.KeyUp else KeyEventType.KeyDown
-        return sendKey(if (character) Key.Unknown else Key(key), type, input, codePoint)
+        val type = if (keyUp) KeyEventType.KeyUp else KeyEventType.KeyDown
+        return sendKey(if (character) Key.Unknown else Key(key), type, context.refreshModifiers(), codePoint)
+    }
+
+    fun observeImeProcessedKey() {
+        // TranslateMessage replaces the original key, so inspect it before translation.
+        if (ImmGetVirtualKey(window) == VK_RETURN.toUInt()) imeReturnPressed = true
+    }
+
+    private fun imeHandlesReturn(keyUp: Boolean, lParam: LPARAM): Boolean {
+        if (keyUp) {
+            val handled = imeReturnPressed
+            imeReturnPressed = false
+            return handled
+        }
+        // Keep repeats of a candidate-confirmation key out of Compose after the IME commits it.
+        if (context.textInputService.isComposing) imeReturnPressed = true
+        else if (lParam and (1L shl 30) == 0L) imeReturnPressed = false
+        return imeReturnPressed
     }
 
     private fun sendKey(key: Key, type: KeyEventType, input: PointerKeyboardModifiers, codePoint: Int = 0): Boolean =
