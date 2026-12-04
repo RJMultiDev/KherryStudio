@@ -610,6 +610,23 @@ class WorkspaceToolsTest {
     }
 
     @Test
+    fun conversationMarkdownClosesAnOpenFenceBeforeTheNextMessage() {
+        val parser = org.intellij.markdown.parser.MarkdownParser(org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor())
+        for (fence in listOf("```", "~~~~")) {
+            val partial = Message("assistant", "${fence}kotlin\nval interrupted =", incomplete = true)
+            val next = Message("user", "next question")
+            val exported = conversationMarkdown("Export", listOf(partial, next))
+            assertTrue(exported.contains("${partial.content}\n$fence\n\n## 用户\n\n${next.content}"), exported)
+            val parsed = parser.buildMarkdownTreeFromString(exported)
+            val code = parsed.children.single { it.type == org.intellij.markdown.MarkdownElementTypes.CODE_FENCE }
+            assertTrue(code.endOffset < exported.indexOf("## 用户"), exported)
+
+            val closed = partial.copy(content = "${partial.content}\n$fence")
+            assertEquals(exported, conversationMarkdown("Export", listOf(closed, next)))
+        }
+    }
+
+    @Test
     fun inlineMathPreservesMarkdownOffsetsAndSkipsLiteralDollarSigns() {
         val dollar = '$'
         val formula = "${dollar}x^2 + \\frac{1}{2}$dollar"

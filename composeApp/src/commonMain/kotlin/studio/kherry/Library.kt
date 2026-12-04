@@ -1,6 +1,10 @@
 package studio.kherry
 
 import kotlinx.serialization.Serializable
+import org.intellij.markdown.MarkdownElementTypes
+import org.intellij.markdown.MarkdownTokenTypes
+import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
+import org.intellij.markdown.parser.MarkdownParser
 import kotlin.io.encoding.Base64
 
 @Serializable
@@ -103,7 +107,7 @@ internal fun writeConversationMarkdown(
         }
         write("\n## 对话记录\n")
     }
-    for (message in messages) {
+    for ((index, message) in messages.withIndex()) {
         if (message == contextBreak) {
             write("\n---\n\n新上下文\n")
             continue
@@ -117,9 +121,24 @@ internal fun writeConversationMarkdown(
         write("\n## $label$state\n\n")
         write(message.content)
         write("\n")
+        if (index < messages.lastIndex || message.images.isNotEmpty()) {
+            message.content.markdownFenceCloser()?.let { write("$it\n") }
+        }
         for (image in message.images) write("\n图片附件：${image.name.replace('\n', ' ')}\n")
     }
     return skippedImages
+}
+
+private fun String.markdownFenceCloser(): String? {
+    if ("```" !in this && "~~~" !in this) return null
+    val document = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(this)
+    // Only a top-level fence can absorb the next heading at the start of a line.
+    val fence = document.children.lastOrNull { it.type == MarkdownElementTypes.CODE_FENCE } ?: return null
+    if (fence.children.any { it.type == MarkdownTokenTypes.CODE_FENCE_END }) return null
+    val start = fence.children.firstOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_START } ?: return null
+    val marker = substring(start.startOffset, start.endOffset).trimStart()
+    val character = marker.firstOrNull() ?: return null
+    return marker.takeWhile { it == character }.takeIf { it.length >= 3 }
 }
 
 private fun writeMarkdownImages(
