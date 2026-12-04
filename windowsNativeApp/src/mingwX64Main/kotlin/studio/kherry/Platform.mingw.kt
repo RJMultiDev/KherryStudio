@@ -19,7 +19,7 @@ import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.github.vinceglb.filekit.filesDir
 import io.github.vinceglb.filekit.path
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.winhttp.WinHttp
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.wcstr
@@ -84,7 +84,7 @@ fun main(args: Array<String>) {
     }
 }
 
-internal actual fun createHttpClient(): HttpClient = HttpClient(CIO) { configureChatHttp() }
+internal actual fun createHttpClient(): HttpClient = HttpClient(WinHttp) { configureChatHttp() }
 
 internal actual fun readStudioFile(): String? {
     val file = FileKit.filesDir.path.toPath() / "studio.json"

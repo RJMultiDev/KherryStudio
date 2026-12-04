@@ -40,7 +40,7 @@ kotlin {
         }
         mingwX64Main {
             dependencies {
-                implementation("io.ktor:ktor-client-cio:${libs.versions.ktor.get()}")
+                implementation("io.ktor:ktor-client-winhttp:${libs.versions.ktor.get()}")
             }
             languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi")
         }
