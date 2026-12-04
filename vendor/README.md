@@ -40,8 +40,10 @@ The `:windowsComposeGraphics` module compiles the vendored Compose UI geometry, 
 
 The `:windowsComposePrerequisites` module compiles Runtime Retain, Lifecycle ViewModel Compose and NavigationEvent from the same source snapshot. Lifecycle ViewModel SavedState resolves at 2.11.0 to match that snapshot.
 
+The Windows build also compiles `compose-ui` and `ui-backhandler`. The Win32 host drives a `CanvasLayersComposeScene` from its message loop, presents Skiko BGRA buffers with GDI, and forwards keyboard, mouse, wheel and touch messages. The window smoke check sends Win32 mouse messages to a Compose node and verifies that the node repaints. It also round-trips Unicode clipboard text.
+
 ## Port milestones
 
 1. Finish validating the vendored Skiko Native bridge and install its DLL and import library together with the Kotlin bindings for the Compose build.
-2. Add mingwX64 support to the required Compose UI modules and their dependencies. Host the shared Skiko-backed scene in a Win32 window. Verify draw scheduling, resizing and DPI before routing mouse, wheel, pen and touchscreen messages to the scene.
+2. Verify the Win32 Compose host and extend platform integration for IME, pen, drag and drop, native child windows, and multi-window use.
 3. Validate a Foundation sample with text, clickable and scrollable composables. Extend the port to shared app dependencies before adding a Windows Native app build.

@@ -85,7 +85,7 @@ jobs:
           $bin = 'experiments/windows-skiko/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
           & "$bin/KherrySkikoApiSmoke.exe"
-      - name: Link and run the vendored Compose Canvas API
+      - name: Run Compose graphics, text and Win32 scene smoke checks
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release

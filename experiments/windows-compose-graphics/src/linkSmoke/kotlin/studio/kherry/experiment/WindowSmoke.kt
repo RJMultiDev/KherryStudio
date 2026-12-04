@@ -1,0 +1,71 @@
+package studio.kherry.experiment
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.Win32Clipboard
+import platform.windows.*
+import studio.kherry.windows.runWin32ComposeApplication
+import kotlin.time.TimeSource
+
+internal fun verifyComposeWindow() {
+    val initialColor = 0xff193753u
+    val pressedColor = 0xff239747u
+    val color = mutableStateOf(initialColor)
+    var ticking = false
+    var sentClick = false
+    var renderedClick = false
+    val started = TimeSource.Monotonic.markNow()
+    runWin32ComposeApplication(
+        title = "Kherry Windows Compose scene smoke",
+        width = 400,
+        height = 240,
+        content = {
+            Layout(
+                modifier = Modifier
+                    .drawBehind { drawRect(Color(color.value.toInt())) }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                if (event.type == PointerEventType.Press) color.value = pressedColor
+                            }
+                        }
+                    },
+            ) { _, constraints -> layout(constraints.maxWidth, constraints.maxHeight) {} }
+        },
+        onFrame = { window, pixels ->
+            check(started.elapsedNow().inWholeSeconds < 20) { "Win32 Compose scene did not handle the click" }
+            if (!ticking) {
+                check(SetTimer(window, 1u, 100u, null) != 0uL)
+                ticking = true
+            }
+            val pixel = pixels.pixelAt(20, 20)
+            if (!sentClick && pixel == initialColor) {
+                sentClick = true
+                SetActiveWindow(window)
+                val clipboard = Win32Clipboard { window }
+                val previous = clipboard.readText()
+                try {
+                    clipboard.writeText("Kherry 触控")
+                    check(clipboard.readText() == "Kherry 触控")
+                } finally {
+                    clipboard.writeText(previous)
+                }
+                val position = (20L shl 16) or 20L
+                check(PostMessageW(window, WM_LBUTTONDOWN.toUInt(), MK_LBUTTON.toULong(), position) != 0)
+                check(PostMessageW(window, WM_LBUTTONUP.toUInt(), 0u, position) != 0)
+            } else if (sentClick && pixel == pressedColor) {
+                renderedClick = true
+                KillTimer(window, 1u)
+                check(PostMessageW(window, WM_CLOSE.toUInt(), 0u, 0) != 0)
+            }
+        },
+    )
+    check(renderedClick)
+    println("Win32 Compose scene handled native mouse messages and redrew the window")
+}

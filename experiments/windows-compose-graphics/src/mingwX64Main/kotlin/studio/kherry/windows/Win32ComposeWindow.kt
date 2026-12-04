@@ -1,0 +1,376 @@
+package studio.kherry.windows
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.asComposeCanvas
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.FrameRecomposer
+import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.platform.WindowInfoImpl
+import androidx.compose.ui.scene.CanvasLayersComposeScene
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toDpSize
+import kotlinx.cinterop.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import platform.windows.*
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.TimeSource
+
+private const val composeWindowClass = "KherryComposeNativeWindow"
+private var activeWindow: Win32WindowHost? = null
+
+/** Runs a Windows window and its Compose scene on the caller's thread. */
+fun win32ComposeApplication(
+    title: String,
+    width: Int = 1100,
+    height: Int = 750,
+    content: @Composable () -> Unit,
+) = runWin32ComposeApplication(title, width, height, content, onFrame = null)
+
+internal fun runWin32ComposeApplication(
+    title: String,
+    width: Int,
+    height: Int,
+    content: @Composable () -> Unit,
+    onFrame: ((HWND, Win32Raster) -> Unit)?,
+) = runBlocking {
+    check(activeWindow == null) { "A Win32 Compose window loop is already running" }
+    memScoped {
+        val instance = checkNotNull(GetModuleHandleW(null))
+        enablePerMonitorDpi()
+        val windowClass = alloc<WNDCLASSW>().apply {
+            style = 0u
+            lpfnWndProc = staticCFunction(::composeWindowProc)
+            cbClsExtra = 0
+            cbWndExtra = 0
+            hInstance = instance
+            hIcon = null
+            hCursor = null
+            hbrBackground = null
+            lpszMenuName = null
+            lpszClassName = composeWindowClass.wcstr.ptr
+        }
+        check(RegisterClassW(windowClass.ptr).toInt() != 0) { "RegisterClassW failed: ${GetLastError()}" }
+        try {
+            val window = checkNotNull(
+                CreateWindowExW(
+                    0u, composeWindowClass, title, WS_OVERLAPPEDWINDOW.toUInt(),
+                    CW_USEDEFAULT, CW_USEDEFAULT, width, height, null, null, instance, null,
+                ),
+            ) { "CreateWindowExW failed: ${GetLastError()}" }
+            try {
+                val host = Win32WindowHost(window, coroutineContext, onFrame)
+                activeWindow = host
+                try {
+                    host.setContent(content)
+                    ShowWindow(window, SW_SHOW)
+                    InvalidateRect(window, null, 0)
+                    val message = alloc<MSG>()
+                    while (true) {
+                        val done = dispatchMessages(message)
+                        host.failure?.let { throw it }
+                        if (done) break
+                        delay(4)
+                    }
+                } finally {
+                    activeWindow = null
+                    host.close()
+                }
+            } finally {
+                if (IsWindow(window) != 0) DestroyWindow(window)
+            }
+        } finally {
+            UnregisterClassW(composeWindowClass, instance)
+        }
+    }
+}
+
+private fun composeWindowProc(window: HWND?, message: UINT, wParam: WPARAM, lParam: LPARAM): LRESULT {
+    val host = activeWindow
+    if (host == null || window != host.window) return DefWindowProcW(window, message, wParam, lParam)
+    return try {
+        host.dispatch(message.toInt(), wParam, lParam) ?: DefWindowProcW(window, message, wParam, lParam)
+    } catch (failure: Throwable) {
+        host.failure = failure
+        PostQuitMessage(1)
+        0
+    }
+}
+
+private fun dispatchMessages(message: MSG): Boolean {
+    // Yield to Compose effects even when the system is sending a continuous stream of input.
+    repeat(128) {
+        if (PeekMessageW(message.ptr, null, 0u, 0u, PM_REMOVE.toUInt()) == 0) return false
+        if (message.message == WM_QUIT.toUInt()) return true
+        TranslateMessage(message.ptr)
+        DispatchMessageW(message.ptr)
+    }
+    return false
+}
+
+private class Win32WindowHost(
+    val window: HWND,
+    coroutineContext: CoroutineContext,
+    private val onFrame: ((HWND, Win32Raster) -> Unit)?,
+) : AutoCloseable {
+    private val clock = TimeSource.Monotonic.markNow()
+    private val touch = Win32Touch(window)
+    private val context = Win32PlatformContext(window)
+    private val recomposer = FrameRecomposer(coroutineContext, ::invalidate)
+    private val scene = CanvasLayersComposeScene(
+        frameRecomposer = recomposer,
+        density = windowDensity(window),
+        platformContext = context,
+        invalidateLayout = ::invalidate,
+        invalidateDraw = ::invalidate,
+    )
+    private var mouseCaptured = false
+    private var raster: Win32Raster? = null
+    var failure: Throwable? = null
+
+    private fun invalidate() {
+        InvalidateRect(window, null, 0)
+    }
+
+    fun setContent(content: @Composable () -> Unit) = scene.setContent(content = content)
+
+    fun dispatch(message: Int, wParam: WPARAM, lParam: LPARAM): LRESULT? {
+        when (message) {
+            WM_DESTROY -> PostQuitMessage(0)
+            WM_ERASEBKGND -> return 1
+            WM_PAINT -> paint()
+            WM_SIZE, WM_TIMER -> invalidate()
+            WM_DPICHANGED -> resizeForDpi(lParam)
+            WM_SETFOCUS -> context.windowInfo.isWindowFocused = true
+            WM_KILLFOCUS -> {
+                context.windowInfo.isWindowFocused = false
+                cancelPointers()
+            }
+            WM_CANCELMODE -> cancelPointers()
+            WM_CAPTURECHANGED -> if (mouseCaptured) cancelPointers()
+            WM_TOUCH -> {
+                if (!touch.registered) return null
+                val input: HTOUCHINPUT = lParam.toCPointer() ?: return 0
+                touch.receive(wParam.toInt() and 0xffff, input) { event, active ->
+                    scene.sendPointerEvent(event, active, keyboardModifiers = context.refreshModifiers())
+                }
+            }
+            WM_SETCURSOR -> return if (lParam.toInt() and 0xffff == HTCLIENT) {
+                context.updateCursor()
+                1
+            } else {
+                null
+            }
+            WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+            WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL -> mouse(message, wParam, lParam)
+            WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, WM_CHAR -> {
+                if (!key(message, wParam, lParam)) return null
+            }
+            else -> return null
+        }
+        return 0
+    }
+
+    private fun paint() = memScoped {
+        val paint = alloc<PAINTSTRUCT>()
+        val dc = BeginPaint(window, paint.ptr) ?: return@memScoped
+        try {
+            val rect = alloc<RECT>()
+            check(GetClientRect(window, rect.ptr) != 0)
+            val size = IntSize(rect.right - rect.left, rect.bottom - rect.top)
+            if (size.width <= 0 || size.height <= 0) return@memScoped
+            val density = windowDensity(window)
+            scene.size = size
+            scene.density = density
+            context.windowInfo.containerSize = size
+            context.windowInfo.containerDpSize = size.toDpSize(density)
+            val buffer = raster?.takeIf { it.size == size } ?: Win32Raster(size).also {
+                raster?.close()
+                raster = it
+            }
+            recomposer.performFrame(clock.elapsedNow().inWholeNanoseconds)
+            scene.measureAndLayout()
+            buffer.surface.canvas.clear(0xffffffffu.toInt())
+            scene.draw(buffer.surface.canvas.asComposeCanvas())
+            buffer.present(dc)
+            onFrame?.invoke(window, buffer)
+        } finally {
+            EndPaint(window, paint.ptr)
+        }
+        if (recomposer.hasPendingWork() || scene.hasPendingDraw || scene.hasPendingMeasureOrLayout) invalidate()
+    }
+
+    private fun resizeForDpi(lParam: LPARAM) {
+        val rect = lParam.toCPointer<RECT>()?.pointed ?: return
+        SetWindowPos(
+            window, null, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
+            (SWP_NOZORDER or SWP_NOACTIVATE).toUInt(),
+        )
+        invalidate()
+    }
+
+    private fun mouse(message: Int, wParam: WPARAM, lParam: LPARAM) {
+        // Digitizer messages also generate compatibility mouse events. Forward only the touch event.
+        if (touch.registered && touchMouseEvent()) return
+        val flags = wParam.toInt() and 0xffff
+        val buttons = PointerButtons(
+            isPrimaryPressed = flags and MK_LBUTTON != 0,
+            isSecondaryPressed = flags and MK_RBUTTON != 0,
+            isTertiaryPressed = flags and MK_MBUTTON != 0,
+        )
+        val button = when (message) {
+            WM_LBUTTONDOWN, WM_LBUTTONUP -> PointerButton.Primary
+            WM_RBUTTONDOWN, WM_RBUTTONUP -> PointerButton.Secondary
+            WM_MBUTTONDOWN, WM_MBUTTONUP -> PointerButton.Tertiary
+            else -> null
+        }
+        val scrolling = message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL
+        val event = when (message) {
+            WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN -> PointerEventType.Press
+            WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP -> PointerEventType.Release
+            WM_MOUSEWHEEL, WM_MOUSEHWHEEL -> PointerEventType.Scroll
+            else -> PointerEventType.Move
+        }
+        if (event == PointerEventType.Press) {
+            SetFocus(window)
+            SetCapture(window)
+            mouseCaptured = GetCapture() == window
+        }
+        val position = positionFromMessage(lParam, fromScreen = scrolling)
+        val scroll = if (scrolling) {
+            val steps = (wParam.toLong() shr 16).toShort().toFloat() / WHEEL_DELTA
+            if (message == WM_MOUSEHWHEEL) Offset(steps, 0f) else Offset(0f, -steps)
+        } else {
+            Offset.Zero
+        }
+        scene.sendPointerEvent(
+            event, position, scroll,
+            buttons = buttons, button = button, keyboardModifiers = context.refreshModifiers(),
+        )
+        if (event == PointerEventType.Release &&
+            flags and (MK_LBUTTON or MK_RBUTTON or MK_MBUTTON) == 0 &&
+            GetCapture() == window
+        ) {
+            mouseCaptured = false
+            ReleaseCapture()
+        }
+    }
+
+    private fun positionFromMessage(lParam: LPARAM, fromScreen: Boolean): Offset = memScoped {
+        val point = alloc<POINT>()
+        point.x = lParam.toShort().toInt()
+        point.y = (lParam shr 16).toShort().toInt()
+        if (fromScreen) ScreenToClient(window, point.ptr)
+        Offset(point.x.toFloat(), point.y.toFloat())
+    }
+
+    private fun key(message: Int, wParam: WPARAM, lParam: LPARAM): Boolean {
+        val input = context.refreshModifiers()
+        val virtualKey = wParam.toInt()
+        if (message == WM_CHAR && virtualKey < 32) return false
+        val extended = lParam and (1L shl 24) != 0L
+        val key = when (virtualKey) {
+            VK_SHIFT -> MapVirtualKeyW(((lParam shr 16) and 0xff).toUInt(), 3u).toLong()
+            VK_CONTROL -> if (extended) VK_RCONTROL.toLong() else VK_LCONTROL.toLong()
+            VK_MENU -> if (extended) VK_RMENU.toLong() else VK_LMENU.toLong()
+            VK_RETURN -> if (extended) 0x10dL else VK_RETURN.toLong()
+            else -> virtualKey.toLong()
+        }
+        return scene.sendKeyEvent(
+            KeyEvent(
+                key = if (message == WM_CHAR) Key.Unknown else Key(key),
+                type = if (message == WM_KEYUP || message == WM_SYSKEYUP) KeyEventType.KeyUp else KeyEventType.KeyDown,
+                codePoint = if (message == WM_CHAR) virtualKey else 0,
+                isShiftPressed = input.isShiftPressed,
+                isAltPressed = input.isAltPressed,
+                isCtrlPressed = input.isCtrlPressed,
+                isMetaPressed = input.isMetaPressed,
+            ),
+        )
+    }
+
+    private fun cancelPointers() {
+        touch.clear()
+        mouseCaptured = false
+        scene.cancelPointerInput()
+    }
+
+    private fun touchMouseEvent(): Boolean =
+        GetMessageExtraInfo().toLong() and 0xffffff80L == 0xff515780L
+
+    override fun close() {
+        touch.close()
+        scene.close()
+        recomposer.close()
+        raster?.close()
+    }
+}
+
+private class Win32PlatformContext(private val window: HWND) : PlatformContext.Empty() {
+    override val windowInfo = WindowInfoImpl()
+    private var cursor = 32512
+
+    override fun requestFocus(): Boolean {
+        SetFocus(window)
+        return GetFocus() == window
+    }
+
+    override fun setPointerIcon(pointerIcon: PointerIcon) {
+        cursor = (pointerIcon as? Win32PointerIcon)?.resourceId ?: 32512
+        updateCursor()
+    }
+
+    fun updateCursor() {
+        SetCursor(LoadCursorW(null, cursor.toLong().toCPointer<WCHARVar>()))
+    }
+
+    override fun convertLocalToScreenPosition(localPosition: Offset): Offset = memScoped {
+        convertPosition(localPosition) { ClientToScreen(window, it) }
+    }
+
+    override fun convertScreenToLocalPosition(positionOnScreen: Offset): Offset = memScoped {
+        convertPosition(positionOnScreen) { ScreenToClient(window, it) }
+    }
+
+    private fun MemScope.convertPosition(position: Offset, convert: (CPointer<POINT>) -> Int): Offset {
+        if (!position.isSpecified) return Offset.Unspecified
+        val point = alloc<POINT>()
+        point.x = position.x.toInt()
+        point.y = position.y.toInt()
+        return if (convert(point.ptr) == 0) Offset.Unspecified else Offset(point.x.toFloat(), point.y.toFloat())
+    }
+
+    fun refreshModifiers(): PointerKeyboardModifiers = PointerKeyboardModifiers(
+        isCtrlPressed = pressed(VK_CONTROL),
+        isAltPressed = pressed(VK_MENU),
+        isShiftPressed = pressed(VK_SHIFT),
+        isMetaPressed = pressed(VK_LWIN) || pressed(VK_RWIN),
+        isCapsLockOn = GetKeyState(VK_CAPITAL).toInt() and 1 != 0,
+        isScrollLockOn = GetKeyState(VK_SCROLL).toInt() and 1 != 0,
+        isNumLockOn = GetKeyState(VK_NUMLOCK).toInt() and 1 != 0,
+    ).also { windowInfo.keyboardModifiers = it }
+
+    private fun pressed(key: Int): Boolean = GetKeyState(key) < 0
+}
+
+private fun enablePerMonitorDpi() {
+    val user32 = GetModuleHandleW("user32.dll") ?: return
+    val enable = GetProcAddress(user32, "SetProcessDpiAwarenessContext")
+        ?.reinterpret<CFunction<(COpaquePointer?) -> Int>>() ?: return
+    enable((-4L).toCPointer<CPointed>()) // PER_MONITOR_AWARE_V2
+}
+
+private val getDpiForWindow by lazy {
+    GetModuleHandleW("user32.dll")
+        ?.let { GetProcAddress(it, "GetDpiForWindow") }
+        ?.reinterpret<CFunction<(HWND) -> UInt>>()
+}
+
+private fun windowDensity(window: HWND): Density =
+    Density((getDpiForWindow?.invoke(window)?.takeIf { it != 0u } ?: 96u).toFloat() / 96f)

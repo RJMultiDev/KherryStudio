@@ -29,6 +29,7 @@ fun graphicsSmokeMain() {
     check(pixels[1, 0] == foreground)
     check(pixels[2, 1] == background)
     verifyText()
+    verifyComposeWindow()
     println("Windows Compose Canvas and paragraph raster smoke passed")
 }
 

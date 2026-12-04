@@ -10,6 +10,8 @@ val sources = mapOf(
     "ui-geometry" to emptyList(),
     "ui-unit" to listOf("nonAndroidMain", "nonJvmMain"),
     "ui-graphics" to listOf("skikoExcludingWebMain", "nonJvmMain", "nativeMain"),
+    "ui" to listOf("nonJvmMain", "nativeMain"),
+    "ui-backhandler" to listOf("jbMain"),
     "ui-text" to listOf("nonJvmMain", "nativeMain"),
 )
 
@@ -24,11 +26,19 @@ kotlin {
         }
     }
 
+    sourceSets.all {
+        languageSettings.optIn("androidx.compose.ui.ExperimentalComposeUiApi")
+        languageSettings.optIn("androidx.compose.ui.InternalComposeUiApi")
+    }
+
     sourceSets {
         commonMain {
             sources.keys.forEach { kotlin.srcDir(upstream.dir("$it/src/commonMain/kotlin")) }
             dependencies {
                 api(project(":windowsSkiko"))
+                api(project(":windowsComposePrerequisites"))
+                implementation("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+                implementation("org.jetbrains.androidx.savedstate:savedstate-compose:1.4.0")
                 implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
                 implementation("org.jetbrains.compose.runtime:runtime-saveable:${libs.versions.composeMultiplatform.get()}")
                 implementation(libs.coroutines.core)
@@ -42,6 +52,7 @@ kotlin {
             kotlin.srcDirs(
                 upstream.dir("ui-graphics/src/skikoMain/kotlin"),
                 upstream.dir("ui-text/src/skikoMain/kotlin"),
+                upstream.dir("ui/src/skikoMain/kotlin"),
             )
         }
         mingwX64Main {
