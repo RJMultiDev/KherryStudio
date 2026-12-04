@@ -36,7 +36,7 @@ $dll = (Resolve-Path <path-to-KherrySkiaBridge.dll>).Path
 
 The check covers ABI version, bounds rejection, clear and rectangle rendering, BGRA channel order and row padding. A second DLL target, `KherrySkikoNative`, builds the vendored Skiko C++ sources. The workflow calls its existing Surface, Canvas and finalizer symbols directly from Kotlin/Native, then links the `:windowsSkiko` Kotlin bindings against the DLL import library and runs the raster check through the public Skiko API. The DLL and its consumer use x64 Windows calling conventions at the C boundary.
 
-The `:windowsComposeGraphics` module compiles the vendored Compose UI geometry, unit, utility and graphics sources for mingwX64. Its raster check draws through `androidx.compose.ui.graphics.Canvas` and reads the result through `ImageBitmap.toPixelMap()`.
+The `:windowsComposeGraphics` module compiles the vendored Compose UI geometry, unit, utility, graphics and text sources for mingwX64. Its raster check draws through `androidx.compose.ui.graphics.Canvas` and reads the result through `ImageBitmap.toPixelMap()`. The text check lays out and paints a mixed-direction paragraph with the Skiko font resolver and Windows system fonts.
 
 ## Port milestones
 

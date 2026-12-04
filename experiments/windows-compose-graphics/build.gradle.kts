@@ -10,6 +10,7 @@ val sources = mapOf(
     "ui-geometry" to emptyList(),
     "ui-unit" to listOf("nonAndroidMain", "nonJvmMain"),
     "ui-graphics" to listOf("skikoExcludingWebMain", "nonJvmMain", "nativeMain"),
+    "ui-text" to listOf("nonJvmMain", "nativeMain"),
 )
 
 kotlin {
@@ -29,13 +30,19 @@ kotlin {
             dependencies {
                 api(project(":windowsSkiko"))
                 implementation("org.jetbrains.compose.runtime:runtime:${libs.versions.composeMultiplatform.get()}")
+                implementation("org.jetbrains.compose.runtime:runtime-saveable:${libs.versions.composeMultiplatform.get()}")
+                implementation(libs.coroutines.core)
+                implementation("org.jetbrains.kotlinx:atomicfu:0.28.0")
                 implementation("org.jetbrains.compose.collection-internal:collection:1.10.0")
                 implementation("org.jetbrains.compose.annotation-internal:annotation:1.10.0")
             }
         }
         val skikoMain by creating {
             dependsOn(commonMain.get())
-            kotlin.srcDir(upstream.dir("ui-graphics/src/skikoMain/kotlin"))
+            kotlin.srcDirs(
+                upstream.dir("ui-graphics/src/skikoMain/kotlin"),
+                upstream.dir("ui-text/src/skikoMain/kotlin"),
+            )
         }
         mingwX64Main {
             dependsOn(skikoMain)

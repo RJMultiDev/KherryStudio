@@ -16,6 +16,7 @@
 
 package androidx.compose.ui.text.platform
 
+@PublishedApi
 internal expect class SynchronizedObject
 
 /**
