@@ -39,11 +39,12 @@ Room KMP 使用打包的 SQLite 驱动，自动升级已有数据库或首次导
 - macOS（Apple Silicon，实验性）：`./gradlew :composeApp:runDebugExecutableMacosArm64`。macOS 使用 Kotlin/Native 和 AppKit 触控板滚动，运行时无需 JDK。当前 Mermaid 显示源码，网页通过系统浏览器打开，Node.js 请求、Codex OAuth 和独立对话窗口仍限 JVM 桌面版。
 - 桌面测试：`./gradlew :composeApp:desktopTest`。
 - Linux 安装包：在 Linux 上安装 `fakeroot` 后运行 `./gradlew :composeApp:packageDeb`。
-- Windows 安装包：在 Windows 上运行 `gradlew.bat :composeApp:packageMsi`，需要 WiX 3。
-- Windows x64 Native 构建由 [Windows Native 工作流](.github/workflows/windows-compose-runtime.yml) 提供。从 Actions 下载 `KherryStudio-Windows-Native-Experimental`，解压整个目录后双击 `KherryStudio.exe`。应用使用 Kotlin/Native、Win32、Skiko 和 Jetpack Room，无需 JVM。内嵌网页和 Mermaid 图表使用 Microsoft WebView2 Evergreen Runtime。
+- Windows JVM 安装包：在 Windows 上运行 `gradlew.bat :composeApp:packageMsi`，需要 WiX 3。
+- Windows x64 Native 安装包和便携包可从 [Windows Native 工作流](.github/workflows/windows-compose-runtime.yml) 下载。安装 `KherryStudio-Windows-x64-Native-MSI` 后，从开始菜单打开「Kherry Studio (Native)」。便携包 `KherryStudio-Windows-Native-Experimental` 解压后可直接启动 `KherryStudio.exe`。两种包均无需 JVM，启动时不弹出控制台。内嵌网页和 Mermaid 图表使用 Microsoft WebView2 Evergreen Runtime。
+- 已准备好 Windows Native 发布目录时，在 Windows 上运行 `gradlew.bat :windowsNativeApp:packageMsi "-PwindowsNativePackageDir=C:\path\to\native-package"` 生成 MSI。需要 WiX 3，产物位于 `windowsNativeApp/build/installer/`。
 - Android（8.0 及以上）：设置 Android SDK 路径并安装 SDK 平台 37.0 和 Build Tools 37.0.0 后运行 `./gradlew :androidApp:assembleDebug`。APK 位于 `androidApp/build/outputs/apk/debug/`，可用 `adb install -r` 安装。
 - iOS：在 macOS 上安装 Xcode 和 XcodeGen 后，进入 `iosApp` 运行 `xcodegen generate`，用 Xcode 打开生成的项目并选择连接的 iPhone。真机安装需要配置 Apple 签名。
 
 Android 的目标 API 为 37（Android 17）。连接局域网模型时，Android 17 可能会要求授予本地网络权限。
 
-GitHub Actions 上传 Android Debug APK、Windows MSI、Linux DEB、Windows x64 Native ZIP、iOS ARM64 真机 Release IPA 和 macOS Apple Silicon 原生应用 ZIP。CI 生成的 IPA 未签名，安装前需要为 `dev.rjmultidev.kherrystudio` 配置 Apple 签名和适用的描述文件。
+GitHub Actions 上传 Android Debug APK、Windows JVM MSI、Linux DEB、Windows x64 Native MSI 和便携包、iOS ARM64 真机 Release IPA 和 macOS Apple Silicon 原生应用 ZIP。CI 生成的 IPA 未签名，安装前需要为 `dev.rjmultidev.kherrystudio` 配置 Apple 签名和适用的描述文件。

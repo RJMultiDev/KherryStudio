@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Kherry Studio (Native)" Language="1033" Version="$(var.AppVersion)"
+           Manufacturer="RJMultiDev" UpgradeCode="B0976913-0C64-4D7E-85B6-F268DAE41AE7">
+    <Package InstallerVersion="500" InstallScope="perMachine" Platform="x64" Compressed="yes" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of Kherry Studio Native is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Kherry Studio Native">
+          <Directory Id="LICENSEFOLDER" Name="licenses" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <Feature Id="MainApplication" Title="Kherry Studio (Native)" Level="1">
+      <ComponentGroupRef Id="NativeFiles" />
+      <ComponentGroupRef Id="NativeLicenses" />
+    </Feature>
+  </Product>
+
+  <Fragment>
+    <ComponentGroup Id="NativeFiles" Directory="INSTALLFOLDER">
+      <Component Id="Application" Guid="*" Win64="yes">
+        <File Id="ApplicationExe" Source="$(var.Payload)\KherryStudio.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuApplication" Directory="ProgramMenuFolder" Name="Kherry Studio (Native)"
+                    WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
+        </File>
+      </Component>
+      <Component Id="Skiko" Guid="*" Win64="yes"><File Source="$(var.Payload)\KherrySkikoNative.dll" /></Component>
+      <Component Id="SQLite" Guid="*" Win64="yes"><File Source="$(var.Payload)\KherrySQLite.dll" /></Component>
+      <Component Id="IcuData" Guid="*" Win64="yes"><File Source="$(var.Payload)\icudtl.dat" /></Component>
+      <Component Id="WebView" Guid="*" Win64="yes"><File Source="$(var.Payload)\KherryWebView.dll" /></Component>
+      <Component Id="Pdfium" Guid="*" Win64="yes"><File Source="$(var.Payload)\pdfium.dll" /></Component>
+      <Component Id="NodeTransport" Guid="*" Win64="yes"><File Source="$(var.Payload)\node-model-http.cjs" /></Component>
+      <Component Id="Mermaid" Guid="*" Win64="yes"><File Source="$(var.Payload)\mermaid.min.js" /></Component>
+      <Component Id="PdfiumLicense" Guid="*" Win64="yes"><File Source="$(var.Payload)\PDFium-LICENSE.txt" /></Component>
+      <Component Id="MermaidLicense" Guid="*" Win64="yes"><File Source="$(var.Payload)\Mermaid-LICENSE.txt" /></Component>
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="NativeLicenses" Directory="LICENSEFOLDER">
+      <Component Id="ComposeLicense" Guid="*" Win64="yes"><File Source="$(var.Payload)\licenses\Compose-LICENSE.txt" /></Component>
+      <Component Id="SkikoLicense" Guid="*" Win64="yes"><File Source="$(var.Payload)\licenses\Skiko-LICENSE.txt" /></Component>
+      <Component Id="SkikoNotice" Guid="*" Win64="yes"><File Source="$(var.Payload)\licenses\Skiko-NOTICE.txt" /></Component>
+      <Component Id="RoomLicense" Guid="*" Win64="yes"><File Source="$(var.Payload)\licenses\Room-LICENSE.txt" /></Component>
+      <Component Id="FileKitLicense" Guid="*" Win64="yes"><File Source="$(var.Payload)\licenses\FileKit-LICENSE.txt" /></Component>
+      <Component Id="MarkdownLicense" Guid="*" Win64="yes"><File Source="$(var.Payload)\licenses\Markdown-LICENSE.txt" /></Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

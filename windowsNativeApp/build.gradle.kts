@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
@@ -15,6 +17,7 @@ kotlin {
                 baseName = "KherryStudio"
                 entryPoint = "studio.kherry.main"
                 linkerOpts(skikoLibrary.get(), sqliteLibrary.get(), "-lwinmm", "-lole32", "-lcomdlg32", "-limm32")
+                if (buildType == RELEASE) linkerOpts("-mwindows")
             }
         }
     }
@@ -53,4 +56,35 @@ dependencies {
 
 ksp {
     arg("room.schemaLocation", rootProject.file("composeApp/schemas").absolutePath)
+}
+
+val desktopBuild = rootProject.layout.projectDirectory.file("composeApp/build.gradle.kts")
+val packageVersion = providers.fileContents(desktopBuild).asText.map { build ->
+    requireNotNull(Regex("""(?m)^\s*packageVersion\s*=\s*"(\d+\.\d+\.\d+)""""").find(build)) {
+        "Set the desktop packageVersion to three numeric version fields"
+    }.groupValues[1]
+}
+val nativePayload = layout.dir(providers.gradleProperty("windowsNativePackageDir").map(::file))
+    .orElse(layout.buildDirectory.dir("nativePackage"))
+val installerScript = layout.projectDirectory.file("installer/Build-Msi.ps1")
+val installerSource = layout.projectDirectory.file("installer/KherryStudio.wxs")
+val installerOutput = layout.buildDirectory.dir("installer")
+
+tasks.register<Exec>("packageMsi") {
+    description = "Packages the staged Windows Native application as a 64-bit MSI"
+    group = "distribution"
+    inputs.dir(nativePayload)
+    inputs.files(installerScript, installerSource)
+    inputs.property("packageVersion", packageVersion)
+    outputs.dir(installerOutput)
+    executable = "powershell.exe"
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(
+            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", installerScript.asFile.absolutePath,
+            "-Payload", nativePayload.get().asFile.absolutePath,
+            "-Version", packageVersion.get(),
+            "-Output", installerOutput.get().asFile.absolutePath,
+            "-WorkDirectory", temporaryDir.absolutePath,
+        )
+    })
 }

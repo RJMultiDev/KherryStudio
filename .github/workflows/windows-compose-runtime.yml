@@ -11,6 +11,7 @@ on:
       - 'experiments/windows-filekit/**'
       - 'experiments/windows-markdown-renderer/**'
       - 'windowsNativeApp/**'
+      - 'composeApp/build.gradle.kts'
       - 'composeApp/src/commonMain/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
@@ -29,6 +30,7 @@ on:
       - 'experiments/windows-filekit/**'
       - 'experiments/windows-markdown-renderer/**'
       - 'windowsNativeApp/**'
+      - 'composeApp/build.gradle.kts'
       - 'composeApp/src/commonMain/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
@@ -44,7 +46,7 @@ permissions:
 jobs:
   runtime-smoke:
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -151,7 +153,7 @@ jobs:
           cmake -S windowsNativeApp/native/webview -B $build -A x64 -T ClangCL "-DWEBVIEW2_SDK=$sdk"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build $build --config Release
-      - name: Package and start KherryStudio Windows Native
+      - name: Stage the native libraries and run application smoke checks
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
@@ -222,29 +224,32 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $exe --verify-mermaid-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Remove-Item Env:KHERRY_WINDOWS_STORAGE_SMOKE
-
-          [Environment]::SetEnvironmentVariable('JAVA_HOME', $null)
-          [Environment]::SetEnvironmentVariable('JDK_HOME', $null)
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-          $process = Start-Process -FilePath $exe -PassThru
-          try {
-            $deadline = [DateTime]::UtcNow.AddSeconds(45)
-            do {
-              Start-Sleep -Milliseconds 500
-              $process.Refresh()
-              if ($process.HasExited) { throw "KherryStudio exited during startup with code $($process.ExitCode)" }
-            } while ($process.MainWindowHandle -eq 0 -and [DateTime]::UtcNow -lt $deadline)
-            if ($process.MainWindowHandle -eq 0) { throw 'KherryStudio did not create its main Win32 window' }
-            Start-Sleep -Seconds 2
-            $process.Refresh()
-            if ($process.HasExited) { throw "KherryStudio exited after creating its window with code $($process.ExitCode)" }
-            if (-not $process.CloseMainWindow()) { throw 'KherryStudio did not accept the Win32 close request' }
-            if (-not $process.WaitForExit(20000)) { throw 'KherryStudio did not close after saving' }
-            if ($process.ExitCode -ne 0) { throw "KherryStudio exited with code $($process.ExitCode)" }
-          } finally {
-            if (-not $process.HasExited) { Stop-Process -Id $process.Id }
-          }
+      - name: Link the native Windows GUI release
+        shell: pwsh
+        run: |
+          $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
+          .\gradlew.bat --max-workers=2 :windowsNativeApp:linkReleaseExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib" "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -Force 'windowsNativeApp/build/bin/mingwX64/releaseExecutable/KherryStudio.exe' (Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native)
+      - name: Package the Windows x64 Native MSI
+        shell: pwsh
+        run: |
+          $payload = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native
+          .\gradlew.bat :windowsNativeApp:packageMsi "-PwindowsNativePackageDir=$payload"
+      - name: Verify MSI installation, GUI launch and uninstall
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $msi = @(Get-ChildItem windowsNativeApp/build/installer -Filter *.msi -File)
+          if ($msi.Count -ne 1) { throw 'Expected one native Windows installer' }
+          ./windowsNativeApp/installer/Test-Msi.ps1 -Msi $msi[0].FullName `
+            -Payload (Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native) `
+            -TestDirectory (Join-Path $env:RUNNER_TEMP KherryStudio-Msi-Smoke)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KherryStudio-Windows-x64-Native-MSI
+          path: windowsNativeApp/build/installer/*.msi
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: KherryStudio-Windows-Native-Experimental
