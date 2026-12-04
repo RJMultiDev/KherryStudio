@@ -350,6 +350,7 @@ internal fun Studio(
     closeRequested: Boolean = false,
     quickRequests: Int = 0,
     numberedTabShortcut: ((KeyEvent, (Int) -> Boolean) -> Boolean)? = null,
+    browserKeysSwitchTabs: Boolean = false,
     finishClose: (saved: Boolean) -> Unit = {},
 ) {
     var loaded by remember { mutableStateOf<SavedStudio?>(null) }
@@ -391,7 +392,7 @@ internal fun Studio(
     val scope = rememberCoroutineScope()
     val codeFileExporter = remember(scope) { CodeFileExporter(scope) }
     CompositionLocalProvider(LocalCodeFileExporter provides codeFileExporter) {
-        ChatStudio(data, closeRequested, quickRequests, numberedTabShortcut, finishClose)
+        ChatStudio(data, closeRequested, quickRequests, numberedTabShortcut, browserKeysSwitchTabs, finishClose)
     }
 }
 
@@ -401,6 +402,7 @@ private fun ChatStudio(
     closeRequested: Boolean,
     quickRequests: Int,
     numberedTabShortcut: ((KeyEvent, (Int) -> Boolean) -> Boolean)?,
+    browserKeysSwitchTabs: Boolean,
     finishClose: (saved: Boolean) -> Unit,
 ) {
     val startingWorkspace = remember { initial.ensureActiveConversation() }
@@ -940,6 +942,9 @@ private fun ChatStudio(
                     } else if (canNavigateTabs && event.key == Key.Tab && event.isCtrlPressed &&
                         !event.isMetaPressed && !event.isAltPressed) {
                         cycleTab(backward = event.isShiftPressed)
+                    } else if (canNavigateTabs && browserKeysSwitchTabs && (event.key == Key.Back || event.key == Key.Forward) &&
+                        !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed) {
+                        cycleTab(backward = event.key == Key.Back)
                     } else if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed) &&
                         event.key == Key.F && dialog == null && !settingsOpen && active.messages.isNotEmpty()) {
                         findOpen = true

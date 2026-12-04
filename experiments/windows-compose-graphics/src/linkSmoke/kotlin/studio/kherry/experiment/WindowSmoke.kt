@@ -3,7 +3,15 @@ package studio.kherry.experiment
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,6 +33,8 @@ internal fun verifyComposeWindow() {
     var renderedTouch = false
     var mouseEnters = 0
     var mouseExits = 0
+    val navigationFocus = FocusRequester()
+    val navigationEvents = mutableListOf<Pair<Key, KeyEventType>>()
     val started = TimeSource.Monotonic.markNow()
     runWin32ComposeApplication(
         title = "Kherry Windows Compose scene smoke",
@@ -34,6 +44,14 @@ internal fun verifyComposeWindow() {
             Layout(
                 modifier = Modifier
                     .drawBehind { drawRect(Color(color.value.toInt())) }
+                    .onPreviewKeyEvent { event ->
+                        if (event.key == Key.Back || event.key == Key.Forward) {
+                            navigationEvents += event.key to event.type
+                            true
+                        } else false
+                    }
+                    .focusRequester(navigationFocus)
+                    .focusTarget()
                     .pointerInput(Unit) {
                         awaitPointerEventScope {
                             while (true) {
@@ -78,6 +96,19 @@ internal fun verifyComposeWindow() {
             } else if (sentClick && !renderedClick && pixel == pressedColor) {
                 renderedClick = true
                 verifyMouseCaptureCancellation(window)
+                check(navigationFocus.requestFocus())
+                val position = (20L shl 16) or 20L
+                SendMessageW(window, WM_LBUTTONDOWN.toUInt(), MK_LBUTTON.toULong(), position)
+                SendMessageW(window, WM_XBUTTONUP.toUInt(), (XBUTTON1.toULong() shl 16) or MK_LBUTTON.toULong(), position)
+                check(navigationEvents.isEmpty()) { "Win32 side-button navigation interrupted an active drag" }
+                SendMessageW(window, WM_LBUTTONUP.toUInt(), 0u, position)
+                SendMessageW(window, WM_XBUTTONUP.toUInt(), XBUTTON1.toULong() shl 16, position)
+                SendMessageW(window, WM_XBUTTONUP.toUInt(), XBUTTON2.toULong() shl 16, position)
+                check(navigationEvents == listOf(
+                    Key.Back to KeyEventType.KeyDown, Key.Back to KeyEventType.KeyUp,
+                    Key.Forward to KeyEventType.KeyDown, Key.Forward to KeyEventType.KeyUp,
+                )) { "Win32 side-button navigation did not reach Compose: $navigationEvents" }
+                println("Win32 mouse side buttons delivered Back and Forward to Compose")
                 injectedTouch = injectSmokeTouch(window)
                 if (!injectedTouch) {
                     println("Windows session did not permit digitizer injection")

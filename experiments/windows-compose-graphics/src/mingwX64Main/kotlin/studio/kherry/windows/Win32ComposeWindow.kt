@@ -331,6 +331,10 @@ private class Win32WindowHost(
             }
             WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
             WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL -> mouse(message, wParam, lParam)
+            WM_APPCOMMAND -> {
+                val source = wParam.toLong().toCPointer<HWND__>()
+                return if (!mouseCaptured && source == window && appCommand(lParam)) 1 else null
+            }
             WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, WM_CHAR, WM_UNICHAR -> {
                 if (message == WM_UNICHAR && wParam.toInt() == UNICODE_NOCHAR) return 1
                 if (!key(message, wParam, lParam)) return null
@@ -448,6 +452,20 @@ private class Win32WindowHost(
         Offset(point.x.toFloat(), point.y.toFloat())
     }
 
+    private fun appCommand(lParam: LPARAM): Boolean {
+        // DefWindowProc turns a side-button release into a browser navigation command.
+        val command = (lParam ushr 16).toUShort().toInt() and FAPPCOMMAND_MASK.toInt().inv()
+        val key = when (command) {
+            APPCOMMAND_BROWSER_BACKWARD -> Key.Back
+            APPCOMMAND_BROWSER_FORWARD -> Key.Forward
+            else -> return false
+        }
+        val modifiers = context.refreshModifiers()
+        val handled = sendKey(key, KeyEventType.KeyDown, modifiers)
+        sendKey(key, KeyEventType.KeyUp, modifiers)
+        return handled
+    }
+
     private fun key(message: Int, wParam: WPARAM, lParam: LPARAM): Boolean {
         val input = context.refreshModifiers()
         val virtualKey = wParam.toInt()
@@ -466,10 +484,15 @@ private class Win32WindowHost(
             VK_RETURN -> if (extended) 0x10dL else VK_RETURN.toLong()
             else -> virtualKey.toLong()
         }
-        return scene.sendKeyEvent(
+        val type = if (message == WM_KEYUP || message == WM_SYSKEYUP) KeyEventType.KeyUp else KeyEventType.KeyDown
+        return sendKey(if (character) Key.Unknown else Key(key), type, input, codePoint)
+    }
+
+    private fun sendKey(key: Key, type: KeyEventType, input: PointerKeyboardModifiers, codePoint: Int = 0): Boolean =
+        scene.sendKeyEvent(
             KeyEvent(
-                key = if (character) Key.Unknown else Key(key),
-                type = if (message == WM_KEYUP || message == WM_SYSKEYUP) KeyEventType.KeyUp else KeyEventType.KeyDown,
+                key = key,
+                type = type,
                 codePoint = codePoint,
                 isShiftPressed = input.isShiftPressed,
                 isAltPressed = input.isAltPressed,
@@ -477,7 +500,6 @@ private class Win32WindowHost(
                 isMetaPressed = input.isMetaPressed,
             ),
         )
-    }
 
     private fun utf16CodePoint(unit: Char): Int? {
         val pending = highSurrogate

@@ -71,6 +71,7 @@ fun main(args: Array<String>) {
                 closeRequested = closeRequested.value,
                 quickRequests = quickRequests.intValue,
                 numberedTabShortcut = ::handleNumberedTab,
+                browserKeysSwitchTabs = true,
             ) { saved ->
                 if (saved) closeWin32ComposeApplication() else closeRequested.value = false
             }
