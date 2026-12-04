@@ -30,8 +30,15 @@ fun win32ComposeApplication(
     title: String,
     width: Int = 1100,
     height: Int = 750,
+    onCloseRequest: (() -> Boolean)? = null,
     content: @Composable () -> Unit,
-) = runWin32ComposeApplication(title, width, height, content, onFrame = null)
+) = runWin32ComposeApplication(title, width, height, content, onFrame = null, onCloseRequest = onCloseRequest)
+
+/** Closes the window after its close-request handler has finished saving. */
+fun closeWin32ComposeApplication() {
+    val host = activeWindow ?: return
+    check(DestroyWindow(host.window) != 0) { "Could not close the Win32 window" }
+}
 
 internal fun runWin32ComposeApplication(
     title: String,
@@ -39,6 +46,7 @@ internal fun runWin32ComposeApplication(
     height: Int,
     content: @Composable () -> Unit,
     onFrame: ((HWND, Win32Raster) -> Unit)?,
+    onCloseRequest: (() -> Boolean)? = null,
 ) = runBlocking {
     check(activeWindow == null) { "A Win32 Compose window loop is already running" }
     memScoped {
@@ -66,7 +74,7 @@ internal fun runWin32ComposeApplication(
             ) { "CreateWindowExW failed: ${GetLastError()}" }
             try {
                 installWin32MainDispatcher(coroutineContext).use {
-                    runWindowHost(window, coroutineContext, content, onFrame)
+                    runWindowHost(window, coroutineContext, content, onFrame, onCloseRequest)
                 }
             } finally {
                 if (IsWindow(window) != 0) DestroyWindow(window)
@@ -82,8 +90,9 @@ private suspend fun MemScope.runWindowHost(
     coroutineContext: CoroutineContext,
     content: @Composable () -> Unit,
     onFrame: ((HWND, Win32Raster) -> Unit)?,
+    onCloseRequest: (() -> Boolean)?,
 ) {
-    val host = Win32WindowHost(window, coroutineContext, onFrame)
+    val host = Win32WindowHost(window, coroutineContext, onFrame, onCloseRequest)
     activeWindow = host
     try {
         host.setContent(content)
@@ -129,6 +138,7 @@ private class Win32WindowHost(
     val window: HWND,
     coroutineContext: CoroutineContext,
     private val onFrame: ((HWND, Win32Raster) -> Unit)?,
+    private val onCloseRequest: (() -> Boolean)?,
 ) : AutoCloseable {
     private val clock = TimeSource.Monotonic.markNow()
     private val touch = Win32Touch(window)
@@ -153,6 +163,7 @@ private class Win32WindowHost(
 
     fun dispatch(message: Int, wParam: WPARAM, lParam: LPARAM): LRESULT? {
         when (message) {
+            WM_CLOSE -> return if (onCloseRequest?.invoke() == false) 0 else null
             WM_DESTROY -> PostQuitMessage(0)
             WM_ERASEBKGND -> return 1
             WM_PAINT -> paint()

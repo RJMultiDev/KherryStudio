@@ -42,3 +42,5 @@ project(":windowsMarkdownRenderer").projectDir = file("experiments/windows-markd
 
 include(":windowsFileKit")
 project(":windowsFileKit").projectDir = file("experiments/windows-filekit")
+
+include(":windowsNativeApp")

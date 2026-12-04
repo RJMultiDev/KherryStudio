@@ -19,7 +19,7 @@ actual class ClipEntry internal constructor(private val text: String) {
 }
 
 /** Reads and writes the Windows Unicode clipboard format on the window thread. */
-class Win32Clipboard internal constructor(private val owner: () -> HWND? = { GetActiveWindow() }) {
+class Win32Clipboard constructor(private val owner: () -> HWND? = { GetActiveWindow() }) {
     fun readText(): String? {
         if (OpenClipboard(owner()) == 0) return null
         try {
