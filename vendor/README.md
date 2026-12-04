@@ -6,6 +6,7 @@ The upstream snapshots below are normal tracked files. Keep upstream imports sep
 | --- | --- | --- |
 | [compose-multiplatform](compose-multiplatform/) | [v1.12.2](https://github.com/JetBrains/compose-multiplatform/tree/ab304f2538657d9f7077bdb40797f5db618b4c84) | Full source archive including plugin, resources, and examples |
 | [compose-multiplatform-core](compose-multiplatform-core/) | [v1.12.2](https://github.com/JetBrains/compose-multiplatform-core/tree/5f017375d926c73f1937408601b6cb28c12a8812) | `compose/`, Lifecycle ViewModel Compose, NavigationEvent and its Compose integration, plus upstream license, version catalogs and multiplatform notes |
+| [compose-material3](compose-material3/) | [v1.13.0-rc01](https://github.com/JetBrains/compose-multiplatform-core/tree/f39822e6a77eea5d194e4f9bb56cb6961321b849) | Material3, ripple modules and graphics shapes |
 | [skiko](skiko/) | [v0.150.2](https://github.com/JetBrains/skiko/tree/caed3841b8725429bb9b9805ff162a40eb7bce47) | Full source archive, matching the Compose Core version catalog |
 
 Core is a partial source snapshot. Its AndroidX root build and related modules can be imported as needed for the port. The app currently resolves the upstream published libraries through Gradle.
@@ -43,6 +44,8 @@ The `:windowsComposePrerequisites` module compiles Runtime Retain, Lifecycle Vie
 The Windows build also compiles `compose-ui` and `ui-backhandler`. The Win32 host drives a `CanvasLayersComposeScene` from its message loop, presents Skiko BGRA buffers with GDI, and forwards keyboard, mouse, wheel and touch messages. The window smoke check sends Win32 mouse messages to a Compose node and verifies that the node repaints. It also round-trips Unicode clipboard text.
 
 The `:windowsComposeFoundation` module compiles Foundation, Foundation Layout, Animation and Animation Core for mingwX64. It uses Windows wheel preferences, Windows keyboard shortcuts and the Win32 Unicode clipboard implementation.
+
+The `:windowsComposeMaterial3` module compiles Material3 1.13.0-rc01. Its Windows check round-trips dates through the ICU bridge and clicks a Material3 button using Win32 mouse messages.
 
 ## Port milestones
 

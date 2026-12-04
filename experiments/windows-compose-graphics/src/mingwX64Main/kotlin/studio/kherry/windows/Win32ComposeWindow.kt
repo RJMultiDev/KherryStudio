@@ -65,22 +65,8 @@ internal fun runWin32ComposeApplication(
                 ),
             ) { "CreateWindowExW failed: ${GetLastError()}" }
             try {
-                val host = Win32WindowHost(window, coroutineContext, onFrame)
-                activeWindow = host
-                try {
-                    host.setContent(content)
-                    ShowWindow(window, SW_SHOW)
-                    InvalidateRect(window, null, 0)
-                    val message = alloc<MSG>()
-                    while (true) {
-                        val done = dispatchMessages(message)
-                        host.failure?.let { throw it }
-                        if (done) break
-                        delay(4)
-                    }
-                } finally {
-                    activeWindow = null
-                    host.close()
+                installWin32MainDispatcher(coroutineContext).use {
+                    runWindowHost(window, coroutineContext, content, onFrame)
                 }
             } finally {
                 if (IsWindow(window) != 0) DestroyWindow(window)
@@ -88,6 +74,31 @@ internal fun runWin32ComposeApplication(
         } finally {
             UnregisterClassW(composeWindowClass, instance)
         }
+    }
+}
+
+private suspend fun MemScope.runWindowHost(
+    window: HWND,
+    coroutineContext: CoroutineContext,
+    content: @Composable () -> Unit,
+    onFrame: ((HWND, Win32Raster) -> Unit)?,
+) {
+    val host = Win32WindowHost(window, coroutineContext, onFrame)
+    activeWindow = host
+    try {
+        host.setContent(content)
+        ShowWindow(window, SW_SHOW)
+        InvalidateRect(window, null, 0)
+        val message = alloc<MSG>()
+        while (true) {
+            val done = dispatchMessages(message)
+            host.failure?.let { throw it }
+            if (done) break
+            delay(4)
+        }
+    } finally {
+        activeWindow = null
+        host.close()
     }
 }
 

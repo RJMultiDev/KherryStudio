@@ -30,3 +30,6 @@ project(":windowsComposePrerequisites").projectDir = file("experiments/windows-c
 
 include(":windowsComposeFoundation")
 project(":windowsComposeFoundation").projectDir = file("experiments/windows-compose-foundation")
+
+include(":windowsComposeMaterial3")
+project(":windowsComposeMaterial3").projectDir = file("experiments/windows-compose-material3")

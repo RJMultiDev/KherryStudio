@@ -6,6 +6,7 @@ on:
       - 'experiments/windows-skiko/**'
       - 'experiments/windows-compose-graphics/**'
       - 'experiments/windows-compose-foundation/**'
+      - 'experiments/windows-compose-material3/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -18,6 +19,7 @@ on:
       - 'experiments/windows-skiko/**'
       - 'experiments/windows-compose-graphics/**'
       - 'experiments/windows-compose-foundation/**'
+      - 'experiments/windows-compose-material3/**'
       - 'experiments/windows-compose-prerequisites/**'
       - 'vendor/**'
       - 'gradle/**'
@@ -98,3 +100,12 @@ jobs:
           $bin = 'experiments/windows-compose-graphics/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
           & "$bin/KherryComposeGraphicsSmoke.exe"
+      - name: Link and run Material3 controls on Win32
+        shell: pwsh
+        run: |
+          $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
+          .\gradlew.bat :windowsComposeMaterial3:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = 'experiments/windows-compose-material3/build/bin/mingwX64/debugExecutable'
+          Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
+          & "$bin/KherryMaterial3Smoke.exe"
