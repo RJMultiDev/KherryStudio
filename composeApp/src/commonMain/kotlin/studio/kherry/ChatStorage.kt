@@ -106,6 +106,11 @@ internal suspend fun saveStudio(studio: SavedStudio) = withContext(Dispatchers.I
 
 internal expect fun readStudioFile(): String?
 
+internal fun SavedStudio.restoreArchived(ids: Set<Int>, reopenId: Int? = null): SavedStudio = copy(
+    activeId = reopenId ?: activeId,
+    conversations = conversations.map { if (it.id in ids) it.copy(archivedAt = null) else it },
+)
+
 internal fun SavedStudio.ensureActiveConversation(): SavedStudio {
     val live = conversations.filter { it.archivedAt == null }
     if (live.any { it.id == activeId }) return this

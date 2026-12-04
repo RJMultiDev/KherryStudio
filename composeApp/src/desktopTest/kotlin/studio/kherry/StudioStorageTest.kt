@@ -21,6 +21,38 @@ import kotlin.test.assertTrue
 
 class StudioStorageTest {
     @Test
+    fun batchArchiveRestoreIsAtomicAndPreservesConversationContents() = runBlocking {
+        val directory = Files.createTempDirectory("kherry-archive-test")
+        try {
+            open(directory.resolve("studio.db")).use { db ->
+                val storage = StudioStorage(db.studioDao()) { null }
+                val first = SavedConversation(1, "First", draft = "unfinished", archivedAt = 10)
+                val second = SavedConversation(2, "Second", messages = listOf(Message("user", "question")), archivedAt = 20)
+                val untouched = SavedConversation(3, "Other", archivedAt = 30)
+                val before = storage.load().copy(conversations = listOf(SavedConversation(0), first, second, untouched))
+                storage.save(before)
+                val restored = before.restoreArchived(setOf(1, 2))
+                db.useWriterConnection { connection ->
+                    connection.execSQL("""
+                        CREATE TRIGGER reject_archive_restore BEFORE UPDATE ON conversations
+                        WHEN NEW.id = 2 AND NEW.archivedAt IS NULL
+                        BEGIN SELECT RAISE(ABORT, 'fixture rejects archive restore'); END
+                    """.trimIndent())
+                }
+                assertFailsWith<SQLiteException> { storage.save(restored) }
+                assertEquals(before, db.studioDao().load())
+                db.useWriterConnection { it.execSQL("DROP TRIGGER reject_archive_restore") }
+                storage.save(restored)
+                assertEquals(listOf(before.conversations.first(), first.copy(archivedAt = null), second.copy(archivedAt = null), untouched),
+                    db.studioDao().load()?.conversations)
+                assertEquals(before.activeId, db.studioDao().load()?.activeId)
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun archivedActiveConversationIsReplacedWithoutDiscardingHistory() {
         val archive = SavedConversation(30, "Archived", "draft", messages = listOf(Message("user", "question")),
             draftImages = listOf(ChatImage("fixture.png", "image/png", "")), archivedAt = 100)

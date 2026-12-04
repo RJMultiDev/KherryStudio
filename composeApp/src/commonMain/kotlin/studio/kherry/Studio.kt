@@ -490,6 +490,7 @@ private fun ChatStudio(
     var saveAttempt by remember { mutableIntStateOf(0) }
     val persistenceLock = remember { Mutex() }
     var archiving by remember { mutableStateOf<Set<Conversation>>(emptySet()) }
+    var restoringArchive by remember { mutableStateOf(false) }
     var reservedConversationId by remember { mutableStateOf<Int?>(null) }
     val archiveUndoTokens = remember { mutableMapOf<Conversation, Any>() }
     val scope = rememberCoroutineScope()
@@ -693,22 +694,41 @@ private fun ChatStudio(
         }
     }
 
-    fun restoreArchivedConversation(chat: Conversation, open: Boolean): Boolean {
-        if (chat.archivedAt == null || chat !in conversations) return false
-        archiveUndoTokens.remove(chat)
-        Snapshot.withMutableSnapshot {
-            chat.archivedAt = null
-            if (open) {
-                selectConversation(chat)
-                settingsOpen = false
-            }
+    fun restoreArchivedConversations(targets: List<Conversation>, open: Boolean, complete: (String?) -> Unit) {
+        if (restoringArchive) {
+            complete("正在恢复归档，请稍后重试。")
+            return
         }
+        val reopen = targets.singleOrNull()?.takeIf { open }
+        restoringArchive = true
         scope.launch {
-            if (persistCurrent() && open && chat in conversations && chat.archivedAt == null) {
-                clipboardFeedback.showSnackbar("已恢复「${chat.title}」。")
+            val error = try {
+                withContext(NonCancellable) {
+                    persistenceLock.withLock {
+                        if (targets.isEmpty() || targets.any { it.archivedAt == null || it !in conversations }) {
+                            return@withLock "归档状态已变化，请重新选择。"
+                        }
+                        val restored = snapshot().restoreArchived(targets.map { it.id }.toSet(), reopen?.id)
+                        if (!persistWorkspace(restored)) return@withLock "恢复失败，请重试。"
+                        Snapshot.withMutableSnapshot {
+                            targets.forEach { it.archivedAt = null }
+                            if (reopen != null) {
+                                selectConversation(reopen)
+                                settingsOpen = false
+                            }
+                        }
+                        targets.forEach { archiveUndoTokens.remove(it) }
+                        null
+                    }
+                }
+            } finally {
+                restoringArchive = false
+            }
+            complete(error)
+            if (reopen != null && error == null) {
+                clipboardFeedback.showSnackbar("已恢复「${reopen.title}」。")
             }
         }
-        return true
     }
 
     fun archiveConversations(targets: List<Conversation>, complete: (String?) -> Unit) {
@@ -774,13 +794,7 @@ private fun ChatStudio(
                         if (eligible.isEmpty()) return@withLock 0
                         val ids = eligible.map { it.id }.toSet()
                         val reopen = previousActive?.takeIf { group.size == 1 && it in eligible && active === fallback }
-                        val before = snapshot()
-                        val workspace = before.copy(
-                            activeId = reopen?.id ?: before.activeId,
-                            conversations = before.conversations.map { chat ->
-                                if (chat.id in ids) chat.copy(archivedAt = null) else chat
-                            },
-                        )
+                        val workspace = snapshot().restoreArchived(ids, reopen?.id)
                         if (!persistWorkspace(workspace)) return@withLock -1
                         Snapshot.withMutableSnapshot {
                             eligible.forEach { if (archiveUndoTokens[it] === token) it.archivedAt = null }
@@ -1837,7 +1851,7 @@ private fun ChatStudio(
                                 reportDocumentDirty = { editorDirty = it },
                             )
                             SettingsSection.ARCHIVE -> ArchivedConversations(
-                                archivedConversations, saveError, { saveAttempt++ }, ::restoreArchivedConversation,
+                                archivedConversations, saveError, { saveAttempt++ }, restoringArchive, ::restoreArchivedConversations,
                             )
                             SettingsSection.TOOLS -> when (settingsTool) {
                                 WorkspacePanel.QUICK -> QuickChatForm(provider, sessionKeys[provider.id].orEmpty(), requestMode, acceptQuickReply)
