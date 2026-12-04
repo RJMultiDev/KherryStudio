@@ -73,3 +73,8 @@ target_link_options(KherrySkikoNative PRIVATE
     /EXPORT:uloc_getDefault_skiko
     /EXPORT:uloc_toLanguageTag_skiko
 )
+target_sources(KherrySkikoNative PRIVATE windows_icu.cpp)
+add_custom_command(TARGET KherrySkikoNative POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${SKIA_LIB_DIR}/icudtl.dat" "$<TARGET_FILE_DIR:KherrySkikoNative>/icudtl.dat"
+)

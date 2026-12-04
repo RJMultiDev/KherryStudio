@@ -30,6 +30,7 @@ kotlin {
         }
         mingwX64Main {
             kotlin.srcDirs(upstream.dir("nativeMain/kotlin"), upstream.dir("nativeJsMain/kotlin"))
+            kotlin.exclude("**/Library.native.kt")
             languageSettings.optIn("kotlin.native.SymbolNameIsInternal")
             if (importLibrary.isPresent) kotlin.srcDir("src/linkSmoke/kotlin")
         }
