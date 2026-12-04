@@ -13,6 +13,7 @@ internal data class ProviderProfile(
     val models: List<String> = listOf(model),
     val protocol: ProviderProtocol = ProviderProtocol.OPENAI,
     val pinnedModels: Set<String> = emptySet(),
+    val discoveredModels: Set<String> = emptySet(),
 )
 
 @Serializable
@@ -48,6 +49,25 @@ internal fun ProviderProfile.toggleModelPin(id: String): ProviderProfile = when 
 }
 
 internal fun ProviderProfile.withValidModelPins(): ProviderProfile = copy(pinnedModels = pinnedModels.intersect(modelIds().toSet()))
+
+internal data class ModelCatalogRefresh(val models: List<String>, val discovered: Set<String>, val removedCount: Int)
+
+internal fun refreshModelCatalog(
+    current: List<String>,
+    discovered: Set<String>,
+    fetched: List<String>,
+    protectedModels: Set<String>,
+): ModelCatalogRefresh {
+    val incoming = fetched.asSequence().map(String::trim).filter(String::isNotEmpty).toSet()
+    if (incoming.isEmpty()) return ModelCatalogRefresh(current, discovered, removedCount = 0)
+    val retained = current.filter { it !in discovered || it in incoming || it in protectedModels }
+    val newModels = incoming - current.toSet()
+    return ModelCatalogRefresh(
+        retained + newModels,
+        discovered.intersect(retained.toSet()) + newModels,
+        removedCount = current.size - retained.size,
+    )
+}
 
 internal enum class ProviderPreset(
     val title: String,

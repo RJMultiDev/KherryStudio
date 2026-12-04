@@ -277,12 +277,16 @@ internal fun ModelPickerItem(model: String, current: Boolean, pinned: Boolean, t
     )
 }
 
+private fun catalogModelIds(lines: String): List<String> =
+    lines.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
+
 @Composable
 internal fun ProviderEditor(
     profile: ProviderProfile,
     requestMode: ModelRequestMode,
     initialKey: String,
     initiallyRemembered: Boolean,
+    presetModels: Set<String>,
     reportDirty: (Boolean) -> Unit = {},
     save: (ProviderProfile, String, Boolean) -> Unit,
 ) {
@@ -297,9 +301,7 @@ internal fun ProviderEditor(
     var fetchFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var choosingDefault by remember { mutableStateOf(false) }
-    val registeredModels = remember(available) {
-        available.lineSequence().map(String::trim).filter(String::isNotEmpty).distinct().toList()
-    }
+    val registeredModels = remember(available) { catalogModelIds(available) }
     if (choosingDefault) {
         ProviderModelPicker("选择默认模型", registeredModels, draft.model.trim(), close = { choosingDefault = false }) { model ->
             draft = draft.copy(model = model)
@@ -321,9 +323,17 @@ internal fun ProviderEditor(
         scope.launch {
             try {
                 val models = fetchAvailableModels(selectedProfile, startedWithKey, requestMode)
-                available = (registeredModels + models).distinct().joinToString("\n")
-                if (draft.model.isBlank()) draft = draft.copy(model = models.first())
-                fetchStatus = "连接成功，获取到 ${models.size} 个模型。"
+                val defaultModel = draft.model.trim()
+                val configured = catalogModelIds(available)
+                val catalog = if (defaultModel.isNotEmpty() && defaultModel !in configured) configured + defaultModel else configured
+                val refreshed = refreshModelCatalog(catalog, draft.discoveredModels, models, draft.pinnedModels + presetModels + defaultModel)
+                available = refreshed.models.joinToString("\n")
+                draft = draft.copy(model = draft.model.ifBlank { models.first().trim() }, discoveredModels = refreshed.discovered)
+                fetchStatus = if (refreshed.removedCount == 0) {
+                    "连接成功，获取到 ${models.size} 个模型。"
+                } else {
+                    "获取到 ${models.size} 个模型，清理了 ${refreshed.removedCount} 个本次未返回的目录项。"
+                }
                 fetchFailed = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -426,7 +436,7 @@ internal fun ProviderEditor(
             HorizontalDivider()
             PreferenceGroup("模型") {
                 OutlinedButton(onClick = ::loadModels, enabled = validEndpoint && !fetching) {
-                    Text(if (fetching) "连接中…" else "测试连接并获取模型")
+                    Text(if (fetching) "连接中…" else "测试连接并刷新目录")
                 }
                 fetchStatus?.let {
                     Text(
@@ -444,7 +454,10 @@ internal fun ProviderEditor(
                     Text("从目录选择默认模型")
                 }
                 OutlinedTextField(
-                    available, { available = it },
+                    available, {
+                        draft = draft.copy(discoveredModels = draft.discoveredModels.intersect(catalogModelIds(it).toSet()))
+                        available = it
+                    },
                     modifier = Modifier.fillMaxWidth(), label = { Text("模型目录，每行一个 ID") },
                     minLines = 2, maxLines = 4, enabled = !fetching,
                 )

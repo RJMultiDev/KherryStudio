@@ -1767,6 +1767,9 @@ private fun ChatStudio(
                                     requestMode = requestMode,
                                     initialKey = sessionKeys[editingProvider.id].orEmpty(),
                                     initiallyRemembered = editingProvider.id in savedKeys,
+                                    presetModels = library.asSequence().filter { it.kind == LibraryKind.CHAT_PRESET }
+                                        .mapNotNull { it.readChatPreset() }.filter { it.providerId == editingProvider.id }
+                                        .map { it.model.trim() }.filter(String::isNotEmpty).toSet(),
                                     reportDirty = { editorDirty = it },
                                     save = { profile, apiKey, rememberKey ->
                                         val index = providers.indexOfFirst { it.id == profile.id }

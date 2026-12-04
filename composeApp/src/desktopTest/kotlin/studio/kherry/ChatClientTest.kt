@@ -36,6 +36,24 @@ class ChatClientTest {
     }
 
     @Test
+    fun catalogRefreshRemovesOnlyUnprotectedDiscoveredModels() {
+        val current = listOf("manual", "legacy", "default", "pinned", "preset", "still-listed", "retired")
+        val discovered = setOf("default", "pinned", "preset", "still-listed", "retired")
+        val protected = setOf("default", "pinned", "preset")
+        val empty = refreshModelCatalog(current, discovered, emptyList(), protected)
+        assertEquals(ModelCatalogRefresh(current, discovered, 0), empty)
+
+        val refreshed = refreshModelCatalog(current, discovered, listOf("manual", "still-listed", " new ", "new"), protected)
+        assertEquals(listOf("manual", "legacy", "default", "pinned", "preset", "still-listed", "new"), refreshed.models)
+        assertEquals(setOf("default", "pinned", "preset", "still-listed", "new"), refreshed.discovered)
+        assertEquals(1, refreshed.removedCount)
+
+        val next = refreshModelCatalog(refreshed.models, refreshed.discovered, listOf("still-listed", "new"), emptySet())
+        assertEquals(listOf("manual", "legacy", "still-listed", "new"), next.models)
+        assertEquals(3, next.removedCount)
+    }
+
+    @Test
     fun conversationActivityUpdatesOnceTheStreamCompletes() = runBlocking {
         val chat = Conversation(SavedConversation(
             1, messages = listOf(Message("user", "hello")), createdAt = 100, lastActivityAt = 200,
