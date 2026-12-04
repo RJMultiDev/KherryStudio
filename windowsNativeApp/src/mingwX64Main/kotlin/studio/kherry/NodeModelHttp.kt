@@ -14,14 +14,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
 import io.ktor.util.date.GMTDate
 import io.ktor.utils.io.*
-import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okio.Buffer
 import okio.IOException
-import okio.Path.Companion.toPath
-import platform.windows.*
 
 internal actual val nodeRequestsAvailable: Boolean = true
 
@@ -53,13 +50,7 @@ private fun startNode(vararg arguments: String): Win32Process =
         it["NODE_USE_ENV_PROXY"] = "1"
     }
 
-private fun nodeScript(): String = memScoped {
-    val buffer = allocArray<WCHARVar>(32_768)
-    val length = GetModuleFileNameW(null, buffer, 32_768u)
-    check(length in 1u..32767u) { "无法找到 KherryStudio 安装目录。" }
-    val application = buffer.toKString().toPath()
-    (checkNotNull(application.parent) / "node-model-http.cjs").toString()
-}
+private fun nodeScript(): String = (windowsApplicationDirectory() / "node-model-http.cjs").toString()
 
 @Serializable
 private data class NodeRequest(

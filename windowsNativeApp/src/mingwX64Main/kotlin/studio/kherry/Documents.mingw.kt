@@ -19,6 +19,3 @@ internal actual fun extractOffice(bytes: ByteArray, extension: String): String {
         files.delete(path)
     }
 }
-
-internal actual fun extractPdf(bytes: ByteArray): String =
-    error("Windows Native 尚未接入 PDF 文本提取。")

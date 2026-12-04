@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-internal class CodexRpcSession(private val process: Process) : AutoCloseable {
+internal class CodexRpcSession(private val process: Process) : CodexRpc {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writer = process.outputStream.bufferedWriter(Charsets.UTF_8)
     private val writeLock = Mutex()
@@ -35,7 +35,7 @@ internal class CodexRpcSession(private val process: Process) : AutoCloseable {
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonObject>>()
     private val subscriptions = ConcurrentHashMap<Channel<JsonObject>, (JsonObject) -> Boolean>()
 
-    val isOpen: Boolean get() = !closed.get() && process.isAlive
+    override val isOpen: Boolean get() = !closed.get() && process.isAlive
 
     init {
         scope.launch {
@@ -51,7 +51,7 @@ internal class CodexRpcSession(private val process: Process) : AutoCloseable {
         }
     }
 
-    suspend fun call(method: String, params: JsonObject = JsonObject(emptyMap()), timeoutMs: Long = 25_000): JsonObject {
+    override suspend fun call(method: String, params: JsonObject, timeoutMs: Long): JsonObject {
         val id = nextId.incrementAndGet()
         val response = CompletableDeferred<JsonObject>()
         pending[id] = response
@@ -74,9 +74,9 @@ internal class CodexRpcSession(private val process: Process) : AutoCloseable {
         }
     }
 
-    suspend fun initialized() = send(buildJsonObject { put("method", "initialized") })
+    override suspend fun initialized() = send(buildJsonObject { put("method", "initialized") })
 
-    fun subscribe(filter: (JsonObject) -> Boolean): Channel<JsonObject> {
+    override fun subscribe(filter: (JsonObject) -> Boolean): Channel<JsonObject> {
         val channel = Channel<JsonObject>(capacity = 1024)
         subscriptions[channel] = filter
         if (closed.get()) {
@@ -86,7 +86,7 @@ internal class CodexRpcSession(private val process: Process) : AutoCloseable {
         return channel
     }
 
-    fun unsubscribe(channel: Channel<JsonObject>) {
+    override fun unsubscribe(channel: Channel<JsonObject>) {
         subscriptions.remove(channel)
         channel.cancel()
     }

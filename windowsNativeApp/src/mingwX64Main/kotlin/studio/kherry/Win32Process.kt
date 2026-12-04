@@ -4,6 +4,8 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.cinterop.*
 import okio.IOException
+import okio.Path
+import okio.Path.Companion.toPath
 import platform.posix.memset
 import platform.windows.*
 
@@ -11,10 +13,14 @@ internal class Win32Process private constructor(
     private val process: HANDLE,
     private val stdin: HANDLE,
     private val stdout: HANDLE,
+    private val job: HANDLE?,
 ) : AutoCloseable {
     private val processLock = SynchronizedObject()
     private var closed = false
     private var inputClosed = false
+
+    val isAlive: Boolean
+        get() = synchronized(processLock) { !closed && WaitForSingleObject(process, 0u) == WAIT_TIMEOUT.toUInt() }
 
     fun write(bytes: ByteArray, size: Int = bytes.size) {
         if (size == 0) return
@@ -60,7 +66,12 @@ internal class Win32Process private constructor(
     }
 
     fun terminate() = synchronized(processLock) {
-        if (!closed && WaitForSingleObject(process, 0u) == WAIT_TIMEOUT.toUInt()) TerminateProcess(process, 1u)
+        if (closed) return@synchronized
+        if (job != null) {
+            TerminateJobObject(job, 1u)
+        } else if (WaitForSingleObject(process, 0u) == WAIT_TIMEOUT.toUInt()) {
+            TerminateProcess(process, 1u)
+        }
     }
 
     override fun close() {
@@ -68,6 +79,7 @@ internal class Win32Process private constructor(
             if (closed) return
             terminate()
             closed = true
+            job?.let(::CloseHandle)
             CloseHandle(process)
         }
         finishInput()
@@ -77,12 +89,18 @@ internal class Win32Process private constructor(
     companion object {
         private val startLock = SynchronizedObject()
 
-        fun start(executable: String, arguments: List<String>, environment: (MutableMap<String, String>) -> Unit): Win32Process =
-            synchronized(startLock) { startSerialized(executable, arguments, environment) }
+        fun start(
+            executable: String,
+            arguments: List<String>,
+            directory: String? = null,
+            environment: (MutableMap<String, String>) -> Unit,
+        ): Win32Process =
+            synchronized(startLock) { startSerialized(executable, arguments, directory, environment) }
 
         private fun startSerialized(
             executable: String,
             arguments: List<String>,
+            directory: String?,
             environment: (MutableMap<String, String>) -> Unit,
         ): Win32Process = memScoped {
             val environmentBlock = processEnvironment(environment)
@@ -113,14 +131,23 @@ internal class Win32Process private constructor(
                         val child = alloc<PROCESS_INFORMATION>()
                         val ok = CreateProcessW(
                             binary.wcstr.ptr, command, null, null, 1,
-                            (CREATE_NO_WINDOW or CREATE_UNICODE_ENVIRONMENT).toUInt(),
-                            environmentBlock.second.wcstr.ptr, null, startup.ptr, child.ptr,
+                            (CREATE_NO_WINDOW or CREATE_UNICODE_ENVIRONMENT or CREATE_SUSPENDED).toUInt(),
+                            environmentBlock.second.wcstr.ptr, directory?.wcstr?.ptr, startup.ptr, child.ptr,
                         )
                         if (ok == 0) throw IOException("Windows could not start '$executable': ${GetLastError()}")
+                        val process = checkNotNull(child.hProcess)
+                        val childJob = tryAssignJob(process)
+                        val resumed = ResumeThread(child.hThread) != UInt.MAX_VALUE
                         CloseHandle(child.hThread)
+                        if (!resumed) {
+                            childJob?.let(::CloseHandle)
+                            TerminateProcess(process, 1u)
+                            CloseHandle(process)
+                            throw IOException("Windows could not resume '$executable'")
+                        }
                         CloseHandle(input.reader)
                         CloseHandle(output.writer)
-                        Win32Process(checkNotNull(child.hProcess), input.writer, output.reader)
+                        Win32Process(process, input.writer, output.reader, childJob)
                     } finally {
                         if (discard != INVALID_HANDLE_VALUE) CloseHandle(discard)
                     }
@@ -176,6 +203,13 @@ private fun processEnvironment(change: (MutableMap<String, String>) -> Unit): Pa
 }
 
 private fun findExecutable(name: String, path: String): String = memScoped {
+    if (name.contains('\\') || name.contains('/')) {
+        val attributes = GetFileAttributesW(name)
+        if (attributes != INVALID_FILE_ATTRIBUTES && attributes and FILE_ATTRIBUTE_DIRECTORY.toUInt() == 0u) {
+            return@memScoped name
+        }
+        throw IOException("无法找到 $name。")
+    }
     require(path.isNotBlank()) { "Windows PATH is empty" }
     val size = SearchPathW(path, name, null, 0u, null, null)
     if (size == 0u) throw IOException("无法在 PATH 中找到 $name。")
@@ -201,4 +235,27 @@ private fun quoteArgument(value: String): String = buildString {
     }
     repeat(slashes * 2) { append('\\') }
     append('"')
+}
+
+
+private fun MemScope.tryAssignJob(process: HANDLE): HANDLE? {
+    val job = CreateJobObjectW(null, null) ?: return null
+    val limits = alloc<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()
+    memset(limits.ptr, 0, sizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>().toULong())
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.toUInt()
+    val configured = SetInformationJobObject(
+        job, JobObjectExtendedLimitInformation, limits.ptr,
+        sizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>().toUInt(),
+    ) != 0
+    if (configured && AssignProcessToJobObject(job, process) != 0) return job
+    CloseHandle(job)
+    return null
+}
+
+
+internal fun windowsApplicationDirectory(): Path = memScoped {
+    val buffer = allocArray<WCHARVar>(32_768)
+    val length = GetModuleFileNameW(null, buffer, 32_768u)
+    check(length in 1u..32767u) { "无法找到 KherryStudio 安装目录。" }
+    checkNotNull(buffer.toKString().toPath().parent)
 }

@@ -19,7 +19,7 @@ import okio.Path
 import okio.Path.Companion.toPath
 import okio.buffer
 
-private const val MAX_TEXT = 100_000
+internal const val MAX_DOCUMENT_TEXT = 100_000
 private val documentFormats = arrayOf("txt", "md", "markdown", "csv", "log", "pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "webp")
 
 internal suspend fun pickDocument(provider: ProviderProfile, key: String, requestMode: ModelRequestMode): Pair<String, String>? {
@@ -40,7 +40,7 @@ private suspend fun extractDocument(file: MediaFile, provider: ProviderProfile, 
         }
     }
     check(extracted.isNotBlank()) { "没有提取到可读文本。扫描件可以先导出为图片再识别。" }
-    check(extracted.length <= MAX_TEXT) { "提取结果超过 100,000 个字符，请拆分文档。" }
+    check(extracted.length <= MAX_DOCUMENT_TEXT) { "提取结果超过 100,000 个字符，请拆分文档。" }
     return extracted
 }
 

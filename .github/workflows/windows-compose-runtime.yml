@@ -141,11 +141,24 @@ jobs:
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
           .\gradlew.bat :windowsNativeApp:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib" "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pdfArchive = Join-Path $env:RUNNER_TEMP pdfium-win-x64.tgz
+          $pdfium = Join-Path $env:RUNNER_TEMP pdfium
+          $pdfUrl = 'https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8193/pdfium-win-x64.tgz'
+          curl.exe --fail --location --retry 3 --output $pdfArchive $pdfUrl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $pdfArchive -Algorithm SHA256).Hash -ne '7AF887B8D1644395B5B2F536C67E58C8901E6CD5D3AE78B6D1AA94E6CB92017F') {
+            throw 'PDFium archive checksum mismatch'
+          }
+          New-Item -ItemType Directory $pdfium | Out-Null
+          tar.exe -xzf $pdfArchive -C $pdfium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           $bin = 'windowsNativeApp/build/bin/mingwX64/debugExecutable'
           $package = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native
           New-Item -ItemType Directory $package | Out-Null
           Copy-Item "$bin/KherryStudio.exe","$bridge/KherrySkikoNative.dll","$bridge/KherrySQLite.dll","$bridge/icudtl.dat" $package
-          Copy-Item "composeApp/src/desktopMain/resources/studio/kherry/node-model-http.cjs" $package
+          Copy-Item "composeApp/src/desktopMain/resources/studio/kherry/node-model-http.cjs","$pdfium/bin/pdfium.dll" $package
+          Copy-Item "$pdfium/LICENSE" (Join-Path $package PDFium-LICENSE.txt)
 
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native-Smoke
           New-Item -ItemType Directory $env:LOCALAPPDATA | Out-Null
@@ -156,6 +169,12 @@ jobs:
           & $exe --verify-storage-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $exe --verify-node-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:KHERRY_CODEX_FIXTURE = (Resolve-Path "composeApp/src/desktopTest/resources/codex-protocol-fixture.cjs").Path
+          & $exe --verify-codex-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item Env:KHERRY_CODEX_FIXTURE
+          & $exe --verify-pdf-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:KHERRY_WINDOWS_STORAGE_SMOKE
 

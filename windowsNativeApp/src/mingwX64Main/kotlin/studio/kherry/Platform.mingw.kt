@@ -25,20 +25,28 @@ fun main(args: Array<String>) {
         "--seed-storage-smoke" -> return runBlocking { seedStorageSmoke() }
         "--verify-storage-smoke" -> return runBlocking { verifyStorageSmoke() }
         "--verify-node-smoke" -> return runBlocking { verifyWindowsNodeRequests() }
+        "--verify-codex-smoke" -> return runBlocking { verifyWindowsCodexTransport() }
+        "--verify-pdf-smoke" -> return verifyWindowsPdfExtraction()
     }
     val closeRequested = mutableStateOf(false)
-    win32ComposeApplication(
-        title = "Kherry Studio",
-        width = 1160,
-        height = 780,
-        onCloseRequest = {
-            closeRequested.value = true
-            false
-        },
-    ) {
-        Studio(closeRequested = closeRequested.value) { saved ->
-            if (saved) closeWin32ComposeApplication() else closeRequested.value = false
+    try {
+        win32ComposeApplication(
+            title = "Kherry Studio",
+            width = 1160,
+            height = 780,
+            onCloseRequest = {
+                closeRequested.value = true
+                false
+            },
+        ) {
+            Studio(closeRequested = closeRequested.value) { saved ->
+                if (saved) closeWin32ComposeApplication() else closeRequested.value = false
+            }
         }
+    } finally {
+        closeCodexService()
+        stopSpeech()
+        discardMicrophone()
     }
 }
 
