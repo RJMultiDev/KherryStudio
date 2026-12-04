@@ -18,3 +18,6 @@ include(":composeApp", ":androidApp")
 
 include(":windowsComposeRuntime")
 project(":windowsComposeRuntime").projectDir = file("experiments/windows-compose-runtime")
+
+include(":windowsSkiko")
+project(":windowsSkiko").projectDir = file("experiments/windows-skiko")

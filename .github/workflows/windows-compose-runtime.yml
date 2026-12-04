@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'experiments/windows-compose-runtime/**'
+      - 'experiments/windows-skiko/**'
       - 'vendor/**'
       - 'gradle/**'
       - '*.gradle.kts'
@@ -11,6 +12,7 @@ on:
   push:
     paths:
       - 'experiments/windows-compose-runtime/**'
+      - 'experiments/windows-skiko/**'
       - 'vendor/**'
       - 'gradle/**'
       - '*.gradle.kts'
@@ -68,3 +70,12 @@ jobs:
         run: |
           $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/KherrySkikoNative.dll
           .\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skiko-smoke $dll
+      - name: Link and run vendored Skiko Kotlin API
+        shell: pwsh
+        run: |
+          $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
+          .\gradlew.bat :windowsSkiko:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = 'experiments/windows-skiko/build/bin/mingwX64/debugExecutable'
+          Copy-Item "$bridge/KherrySkikoNative.dll" $bin
+          & "$bin/KherrySkikoApiSmoke.exe"

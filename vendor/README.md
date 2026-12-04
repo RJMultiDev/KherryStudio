@@ -34,10 +34,10 @@ $dll = (Resolve-Path <path-to-KherrySkiaBridge.dll>).Path
 .\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skia-smoke $dll
 ```
 
-The check covers ABI version, bounds rejection, clear and rectangle rendering, BGRA channel order and row padding. The raster bridge does not yet supply the Skiko bindings used by Compose UI.
+The check covers ABI version, bounds rejection, clear and rectangle rendering, BGRA channel order and row padding. A second DLL target, `KherrySkikoNative`, builds the vendored Skiko C++ sources. The workflow calls its existing Surface, Canvas and finalizer symbols directly from Kotlin/Native, then links the `:windowsSkiko` Kotlin bindings against the DLL import library and runs the raster check through the public Skiko API. The DLL and its consumer use x64 Windows calling conventions at the C boundary.
 
 ## Port milestones
 
-1. Extend the MSVC DLL to build and export the vendored Skiko Native C entry points. Link the mingwX64 Skiko bindings to those exports and validate a raster `org.jetbrains.skia.Surface` from Kotlin/Native.
+1. Finish validating the vendored Skiko Native bridge and install its DLL and import library together with the Kotlin bindings for the Compose build.
 2. Add mingwX64 support to the required Compose UI modules and their dependencies. Host the shared Skiko-backed scene in a Win32 window. Verify draw scheduling, resizing and DPI before routing mouse, wheel, pen and touchscreen messages to the scene.
 3. Validate a Foundation sample with text, clickable and scrollable composables. Extend the port to shared app dependencies before adding a Windows Native app build.
