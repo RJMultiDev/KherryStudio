@@ -12,6 +12,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.FrameRecomposer
 import androidx.compose.ui.platform.PlatformContext
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.WindowInfoImpl
 import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.unit.Density
@@ -224,6 +225,7 @@ private class Win32WindowHost(
         invalidateDraw = ::invalidate,
     )
     private var mouseCaptured = false
+    private var highSurrogate: Char? = null
     private var raster: Win32Raster? = null
     var failure: Throwable? = null
 
@@ -246,11 +248,29 @@ private class Win32WindowHost(
             WM_SETFOCUS -> context.windowInfo.isWindowFocused = true
             WM_KILLFOCUS -> {
                 context.windowInfo.isWindowFocused = false
+                context.textInputService.finishComposition()
+                highSurrogate = null
                 cancelPointers()
             }
             WM_CANCELMODE -> cancelPointers()
             WM_CAPTURECHANGED -> if (mouseCaptured) cancelPointers()
             WM_DROPFILES -> wParam.toLong().toCPointer<HDROP__>()?.let(fileDrop::receive)
+            WM_IME_SETCONTEXT -> {
+                if (!context.textInputService.isActive) return null
+                return DefWindowProcW(window, message.toUInt(), wParam, lParam and ISC_SHOWUICOMPOSITIONWINDOW.toLong().inv())
+            }
+            WM_IME_STARTCOMPOSITION -> {
+                if (!context.textInputService.isActive) return null
+                context.textInputService.startComposition()
+            }
+            WM_IME_COMPOSITION -> {
+                if (!context.textInputService.isActive) return null
+                context.textInputService.updateComposition(lParam)
+            }
+            WM_IME_ENDCOMPOSITION -> {
+                if (!context.textInputService.isActive) return null
+                context.textInputService.finishComposition()
+            }
             WM_TOUCH -> {
                 if (!touch.registered) return null
                 val input: HTOUCHINPUT = lParam.toCPointer() ?: return 0
@@ -266,7 +286,8 @@ private class Win32WindowHost(
             }
             WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
             WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL -> mouse(message, wParam, lParam)
-            WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, WM_CHAR -> {
+            WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP, WM_CHAR, WM_UNICHAR -> {
+                if (message == WM_UNICHAR && wParam.toInt() == UNICODE_NOCHAR) return 1
                 if (!key(message, wParam, lParam)) return null
             }
             else -> return null
@@ -370,7 +391,13 @@ private class Win32WindowHost(
     private fun key(message: Int, wParam: WPARAM, lParam: LPARAM): Boolean {
         val input = context.refreshModifiers()
         val virtualKey = wParam.toInt()
-        if (message == WM_CHAR && virtualKey < 32) return false
+        val character = message == WM_CHAR || message == WM_UNICHAR
+        if (character && virtualKey < 32) return false
+        val codePoint = when (message) {
+            WM_CHAR -> utf16CodePoint(virtualKey.toChar()) ?: return true
+            WM_UNICHAR -> virtualKey
+            else -> 0
+        }
         val extended = lParam and (1L shl 24) != 0L
         val key = when (virtualKey) {
             VK_SHIFT -> MapVirtualKeyW(((lParam shr 16) and 0xff).toUInt(), 3u).toLong()
@@ -381,15 +408,29 @@ private class Win32WindowHost(
         }
         return scene.sendKeyEvent(
             KeyEvent(
-                key = if (message == WM_CHAR) Key.Unknown else Key(key),
+                key = if (character) Key.Unknown else Key(key),
                 type = if (message == WM_KEYUP || message == WM_SYSKEYUP) KeyEventType.KeyUp else KeyEventType.KeyDown,
-                codePoint = if (message == WM_CHAR) virtualKey else 0,
+                codePoint = codePoint,
                 isShiftPressed = input.isShiftPressed,
                 isAltPressed = input.isAltPressed,
                 isCtrlPressed = input.isCtrlPressed,
                 isMetaPressed = input.isMetaPressed,
             ),
         )
+    }
+
+    private fun utf16CodePoint(unit: Char): Int? {
+        val pending = highSurrogate
+        highSurrogate = null
+        if (unit.isHighSurrogate()) {
+            highSurrogate = unit
+            return null
+        }
+        if (unit.isLowSurrogate()) {
+            if (pending == null) return 0xfffd
+            return ((pending.code - 0xd800) shl 10) + unit.code - 0xdc00 + 0x10000
+        }
+        return unit.code
     }
 
     private fun cancelPointers() {
@@ -412,6 +453,11 @@ private class Win32WindowHost(
 
 private class Win32PlatformContext(private val window: HWND) : PlatformContext.Empty() {
     override val windowInfo = WindowInfoImpl()
+    override val textInputService = Win32TextInput(window)
+
+    override suspend fun startInputMethod(request: PlatformTextInputMethodRequest): Nothing =
+        textInputService.handleInputMethod(request)
+
     private var cursor = 32512
 
     override fun requestFocus(): Boolean {

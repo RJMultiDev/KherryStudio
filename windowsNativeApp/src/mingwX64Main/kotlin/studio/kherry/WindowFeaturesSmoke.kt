@@ -69,3 +69,28 @@ internal fun verifyWindowsWebView() {
     }
     println("KherryStudio Windows Native loaded a loopback page in WebView2")
 }
+
+internal fun verifyWindowsMermaid() {
+    val apartment = CoInitializeEx(null, COINIT_APARTMENTTHREADED.toUInt())
+    val graph = runBlocking { openMermaidGraph("flowchart LR\nHello --> Windows", dark = false) }
+    try {
+        win32ComposeApplication("Kherry Mermaid test", width = 500, height = 350) {
+            val owner = currentWin32Window()
+            LaunchedEffect(owner) {
+                Win32WebView(owner, graph.url).use { view ->
+                    view.resize(Rect(10f, 10f, 400f, 260f))
+                    withTimeout(30_000) {
+                        while (graph.status == 0 && view.status >= 0) delay(100)
+                    }
+                    check(graph.status == 1) { "Mermaid did not produce an SVG" }
+                }
+                closeWin32ComposeApplication()
+            }
+        }
+    } finally {
+        graph.close()
+        runBlocking { stopWindowsMermaidServer() }
+        if (apartment >= 0) CoUninitialize()
+    }
+    println("KherryStudio Windows Native rendered a Mermaid graph to SVG")
+}

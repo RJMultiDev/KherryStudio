@@ -14,7 +14,7 @@ kotlin {
             binaries.executable {
                 baseName = "KherryStudio"
                 entryPoint = "studio.kherry.main"
-                linkerOpts(skikoLibrary.get(), sqliteLibrary.get(), "-lwinmm", "-lole32", "-lcomdlg32")
+                linkerOpts(skikoLibrary.get(), sqliteLibrary.get(), "-lwinmm", "-lole32", "-lcomdlg32", "-limm32")
             }
         }
     }

@@ -18,7 +18,7 @@ kotlin {
             binaries.executable {
                 baseName = "KherryMaterial3Smoke"
                 entryPoint = "studio.kherry.experiment.material3SmokeMain"
-                linkerOpts(importLibrary.get())
+                linkerOpts(importLibrary.get(), "-limm32")
             }
         }
     }

@@ -169,13 +169,26 @@ jobs:
           tar.exe -xzf $pdfArchive -C $pdfium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          $mermaidArchive = Join-Path $env:RUNNER_TEMP mermaid-11.12.0.tgz
+          $mermaid = Join-Path $env:RUNNER_TEMP mermaid
+          $mermaidUrl = 'https://registry.npmjs.org/mermaid/-/mermaid-11.12.0.tgz'
+          curl.exe --fail --location --retry 3 --output $mermaidArchive $mermaidUrl
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $mermaidArchive -Algorithm SHA256).Hash -ne '93492E4D609BE83653A41C435F4CBD7E74419F7FA6B4FC90A8C983195F64AF82') {
+            throw 'Mermaid archive checksum mismatch'
+          }
+          New-Item -ItemType Directory $mermaid | Out-Null
+          tar.exe -xzf $mermaidArchive -C $mermaid package/dist/mermaid.min.js package/LICENSE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           $bin = 'windowsNativeApp/build/bin/mingwX64/debugExecutable'
           $package = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native
           New-Item -ItemType Directory $package | Out-Null
           Copy-Item "$bin/KherryStudio.exe","$bridge/KherrySkikoNative.dll","$bridge/KherrySQLite.dll","$bridge/icudtl.dat" $package
           Copy-Item "composeApp/src/desktopMain/resources/studio/kherry/node-model-http.cjs","$pdfium/bin/pdfium.dll" $package
           Copy-Item "$pdfium/LICENSE" (Join-Path $package PDFium-LICENSE.txt)
-          Copy-Item "$env:RUNNER_TEMP/kherry-webview/Release/KherryWebView.dll" $package
+          Copy-Item "$env:RUNNER_TEMP/kherry-webview/Release/KherryWebView.dll","$mermaid/package/dist/mermaid.min.js" $package
+          Copy-Item "$mermaid/package/LICENSE" (Join-Path $package Mermaid-LICENSE.txt)
 
           $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native-Smoke
           New-Item -ItemType Directory $env:LOCALAPPDATA | Out-Null
@@ -196,6 +209,8 @@ jobs:
           & $exe --verify-detached-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $exe --verify-webview-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe --verify-mermaid-smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item Env:KHERRY_WINDOWS_STORAGE_SMOKE
 

@@ -1,10 +1,6 @@
 package studio.kherry
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,19 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import studio.kherry.windows.Win32OwnedComposeWindow
 import studio.kherry.windows.currentWin32Window
 import studio.kherry.windows.openWin32OwnedComposeWindow
-
-@Composable
-internal actual fun StudioMermaidDiagram(code: String, modifier: Modifier) {
-    Box(modifier.horizontalScroll(rememberScrollState()).padding(12.dp)) {
-        Text(code, fontFamily = FontFamily.Monospace)
-    }
-}
 
 @Composable
 internal actual fun EmbeddedPage(url: String, modifier: Modifier, failed: (String) -> Unit) {

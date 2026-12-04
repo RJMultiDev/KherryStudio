@@ -29,6 +29,7 @@ fun main(args: Array<String>) {
         "--verify-pdf-smoke" -> return verifyWindowsPdfExtraction()
         "--verify-detached-smoke" -> return verifyWindowsDetachedWindow()
         "--verify-webview-smoke" -> return verifyWindowsWebView()
+        "--verify-mermaid-smoke" -> return verifyWindowsMermaid()
     }
     val closeRequested = mutableStateOf(false)
     val apartment = CoInitializeEx(null, COINIT_APARTMENTTHREADED.toUInt())
@@ -50,6 +51,7 @@ fun main(args: Array<String>) {
         closeCodexService()
         stopSpeech()
         discardMicrophone()
+        runBlocking { stopWindowsMermaidServer() }
         if (apartment >= 0) CoUninitialize()
     }
 }

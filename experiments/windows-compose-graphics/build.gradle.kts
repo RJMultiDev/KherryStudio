@@ -21,7 +21,7 @@ kotlin {
             binaries.executable {
                 baseName = "KherryComposeGraphicsSmoke"
                 entryPoint = "studio.kherry.experiment.graphicsSmokeMain"
-                linkerOpts(importLibrary.get())
+                linkerOpts(importLibrary.get(), "-limm32")
             }
         }
     }
