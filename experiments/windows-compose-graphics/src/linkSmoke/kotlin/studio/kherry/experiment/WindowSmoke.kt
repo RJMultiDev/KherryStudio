@@ -77,6 +77,7 @@ internal fun verifyComposeWindow() {
                 check(PostMessageW(window, WM_LBUTTONUP.toUInt(), 0u, position) != 0)
             } else if (sentClick && !renderedClick && pixel == pressedColor) {
                 renderedClick = true
+                verifyMouseCaptureCancellation(window)
                 injectedTouch = injectSmokeTouch(window)
                 if (!injectedTouch) {
                     println("Windows session did not permit digitizer injection")
@@ -95,4 +96,23 @@ internal fun verifyComposeWindow() {
     check(!injectedTouch || renderedTouch) { "Win32 touch input did not reach Compose" }
     if (renderedTouch) println("Win32 Compose handled injected native touchscreen input")
     println("Win32 Compose scene handled native mouse messages and redrew the window")
+}
+
+private fun verifyMouseCaptureCancellation(window: HWND) {
+    fun startDrag() {
+        val position = (20L shl 16) or 20L
+        SendMessageW(window, WM_LBUTTONDOWN.toUInt(), MK_LBUTTON.toULong(), position)
+        check(GetCapture() == window) { "Win32 did not acquire mouse capture for the drag" }
+    }
+
+    startDrag()
+    SendMessageW(window, WM_CANCELMODE.toUInt(), 0u, 0)
+    check(GetCapture() != window) { "Win32 retained mouse capture after WM_CANCELMODE" }
+
+    startDrag()
+    SetFocus(null)
+    check(GetFocus() != window) { "Win32 did not move focus away from the window" }
+    check(GetCapture() != window) { "Win32 retained mouse capture after losing focus" }
+    SetFocus(window)
+    println("Win32 released mouse capture when a drag was cancelled or the window lost focus")
 }

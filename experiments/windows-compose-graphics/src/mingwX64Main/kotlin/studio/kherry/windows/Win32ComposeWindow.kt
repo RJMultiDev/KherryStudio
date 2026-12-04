@@ -283,8 +283,12 @@ private class Win32WindowHost(
                 context.textInputService.finishComposition()
                 highSurrogate = null
                 cancelPointers()
+                if (GetCapture() == window) ReleaseCapture()
             }
-            WM_CANCELMODE -> cancelPointers()
+            WM_CANCELMODE -> {
+                cancelPointers()
+                return null // DefWindowProc releases capture and cancels native menu and scrollbar tracking.
+            }
             WM_CAPTURECHANGED -> if (mouseCaptured) cancelPointers()
             WM_DROPFILES -> wParam.toLong().toCPointer<HDROP__>()?.let(fileDrop::receive)
             WM_IME_SETCONTEXT -> {
