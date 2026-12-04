@@ -58,7 +58,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -159,7 +161,7 @@ internal class Conversation(saved: SavedConversation) {
     var requestModelLabel by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
     val readingPosition by lazy { ChatReadingPosition() }
-    private var completedReplyBeingReplaced by mutableStateOf<Message?>(null)
+    private var previousReplyBeingReplaced by mutableStateOf<Message?>(null)
 
     fun insertDraftText(original: TextFieldValue, text: String): Boolean {
         if (original.text != draft || original.composition != null || draftField.composition != null || text.isBlank()) return false
@@ -278,7 +280,7 @@ internal class Conversation(saved: SavedConversation) {
 
     fun snapshot(): SavedConversation {
         val history = messages.toList()
-        val savedHistory = completedReplyBeingReplaced?.let { history.dropLast(1) + it } ?: history
+        val savedHistory = previousReplyBeingReplaced?.let { history.dropLast(1) + it } ?: history
         val browsing = inputHistory
         return SavedConversation(id, title, browsing?.original?.text ?: draft, savedHistory, pinned, presetId,
             if (browsing == null) draftImages else browsing.images, createdAt, lastActivityAt, archivedAt)
@@ -290,8 +292,8 @@ internal class Conversation(saved: SavedConversation) {
         stream: suspend ((String) -> Unit) -> Unit,
     ) {
         val replyIndex = messages.size - if (replaceLast) 1 else 0
-        val previous = messages.getOrNull(replyIndex)?.takeUnless { it.incomplete }
-        completedReplyBeingReplaced = previous
+        val previous = messages.getOrNull(replyIndex)
+        previousReplyBeingReplaced = previous
         val reply = StringBuilder()
         try {
             stream { delta ->
@@ -301,12 +303,13 @@ internal class Conversation(saved: SavedConversation) {
                     if (replyIndex == messages.size) messages.add(partial) else messages[replyIndex] = partial
                 }
             }
+            currentCoroutineContext().ensureActive()
             check(reply.isNotBlank()) { "服务未返回文本回复。" }
             messages[replyIndex] = Message("assistant", reply.toString(), modelLabel = modelLabel)
             recordActivity()
         } finally {
             if (previous != null && messages[replyIndex].incomplete) messages[replyIndex] = previous
-            completedReplyBeingReplaced = null
+            previousReplyBeingReplaced = null
         }
     }
 }

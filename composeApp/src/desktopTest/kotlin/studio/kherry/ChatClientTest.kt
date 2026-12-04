@@ -12,6 +12,9 @@ import io.ktor.server.routing.routing
 import io.ktor.utils.io.writeStringUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
@@ -291,6 +294,37 @@ class ChatClientTest {
             receive("answer")
         }
         assertEquals(listOf(question, Message("assistant", "replacement answer", modelLabel = "new model")), chat.snapshot().messages)
+    }
+
+    @Test
+    fun incompleteReplySurvivesFailedOrStoppedRetryUntilAReplacementCompletes() = runBlocking {
+        val question = Message("user", "question")
+        val previous = Message("assistant", "previous partial", incomplete = true, modelLabel = "old model")
+        val original = listOf(question, previous)
+        val chat = Conversation(SavedConversation(1, messages = original))
+
+        assertFailsWith<IllegalStateException> {
+            chat.receiveReply("new model", replaceLast = true) { receive ->
+                receive("failed retry")
+                assertEquals("failed retry", chat.messages.last().content)
+                assertEquals(original, chat.snapshot().messages)
+                error("stream disconnected")
+            }
+        }
+        assertEquals(original, chat.messages.toList())
+        val stopped = launch {
+            chat.receiveReply("new model", replaceLast = true) { receive ->
+                receive("cancelled retry")
+                currentCoroutineContext().cancel()
+            }
+        }
+        stopped.join()
+        assertTrue(stopped.isCancelled)
+        assertEquals(original, chat.messages.toList())
+        assertEquals(original, chat.snapshot().messages)
+
+        chat.receiveReply("new model", replaceLast = true) { receive -> receive("complete retry") }
+        assertEquals(listOf(question, Message("assistant", "complete retry", modelLabel = "new model")), chat.snapshot().messages)
     }
 
     @Test
