@@ -592,11 +592,21 @@ class WorkspaceToolsTest {
         val unselected = Message("assistant", "leave this out")
         val messages = listOf(first, unselected, contextBreak, partial, duplicate)
         val selected = linkedMapOf(4 to duplicate, 3 to partial, 2 to contextBreak, 0 to first)
-        assertEquals(listOf(0, 4), selectedMessageIndices(messages, selected))
+        assertEquals(listOf(0, 4), selectedMessageIndices(messages, selected, streaming = partial))
+        assertEquals(listOf(0, 3, 4), selectedMessageIndices(messages, selected))
         val moved = listOf(duplicate, unselected, first)
         assertEquals(listOf(0, 2), selectedMessageIndices(moved, selected))
         val modified = listOf(first, unselected, duplicate.copy())
         assertEquals(listOf(0), selectedMessageIndices(modified, selected))
+    }
+
+    @Test
+    fun incompleteReplyExportsItsStatusAndPreservesTheRawMarkdown() {
+        val partial = Message("assistant", "```kotlin\nval interrupted =", incomplete = true)
+        val single = buildString { writeMessageMarkdown(partial, embedImages = false) { append(it) } }
+        assertEquals("> 此回复未完成。\n\n${partial.content}", single)
+        val multiple = conversationMarkdown("所选消息", listOf(partial))
+        assertTrue(multiple.contains("## 助手（未完成）\n\n${partial.content}\n"))
     }
 
     @Test

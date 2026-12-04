@@ -7,12 +7,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-internal val Message.canExportSelection: Boolean
-    get() = (role == "user" || role == "assistant") && !incomplete && (content.isNotBlank() || images.isNotEmpty())
+internal fun Message.canExportSelection(streaming: Message?): Boolean =
+    this !== streaming && (role == "user" || role == "assistant") && (content.isNotBlank() || images.isNotEmpty())
 
-internal fun selectedMessageIndices(messages: List<Message>, selection: Map<Int, Message>): List<Int> =
+internal fun selectedMessageIndices(messages: List<Message>, selection: Map<Int, Message>, streaming: Message? = null): List<Int> =
     selection.mapNotNull { (index, selected) ->
-        if (!selected.canExportSelection) return@mapNotNull null
+        if (!selected.canExportSelection(streaming)) return@mapNotNull null
         if (messages.getOrNull(index) === selected) index
         else messages.indexOfFirst { it === selected }.takeIf { it >= 0 }
     }.distinct().sorted()

@@ -32,6 +32,7 @@ internal fun writeMessageMarkdown(
     saveImage: ((ByteArray, String) -> String)? = null,
     write: (String) -> Unit,
 ): Int {
+    if (message.incomplete) write("> 此回复未完成。\n\n")
     if (message.images.isEmpty()) {
         write(message.content)
         return 0

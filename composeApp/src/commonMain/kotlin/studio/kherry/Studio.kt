@@ -2376,7 +2376,8 @@ private fun MessageList(
     var exporting by remember { mutableStateOf(false) }
     var selecting by remember(chat) { mutableStateOf(false) }
     val selected = remember(chat) { mutableStateMapOf<Int, Message>() }
-    val selectedIndices by remember(chat) { derivedStateOf { selectedMessageIndices(chat.messages, selected) } }
+    fun streamingReply() = chat.messages.lastOrNull()?.takeIf { it.incomplete && chat.request != null }
+    val selectedIndices by remember(chat) { derivedStateOf { selectedMessageIndices(chat.messages, selected, streamingReply()) } }
     val selectionCount = selectedIndices.size
     var pendingExport by remember(chat) { mutableStateOf<Pair<String, Message>?>(null) }
     var pendingBatch by remember(chat) { mutableStateOf<SavedConversation?>(null) }
@@ -2415,7 +2416,7 @@ private fun MessageList(
     }
 
     fun prepareSelectionExport() {
-        val indices = selectedMessageIndices(chat.messages, selected)
+        val indices = selectedMessageIndices(chat.messages, selected, streamingReply())
         if (indices.isEmpty() || indices.size != selected.size) {
             exportError = "已选消息发生变化，请重新选择。"
             val remaining = indices.associateWith { chat.messages[it] }
@@ -2580,8 +2581,9 @@ private fun MessageList(
         modifier, selecting, selectionCount, exporting,
         selectAll = {
             selected.clear()
+            val streaming = streamingReply()
             chat.messages.forEachIndexed { index, message ->
-                if (message.canExportSelection) selected[index] = message
+                if (message.canExportSelection(streaming)) selected[index] = message
             }
         },
         cancel = {
@@ -2631,13 +2633,15 @@ private fun MessageList(
                                 )
                             }
                         }
-                        if (selecting && message.canExportSelection) {
+                        val canExportMessage = message.canExportSelection(streamingReply())
+                        if (selecting && canExportMessage) {
                             Checkbox(
                                 checked = index in selectedIndices,
                                 enabled = !exporting,
                                 onCheckedChange = { checked ->
                                     if (chat.messages.getOrNull(index) === message) {
-                                        val remaining = selectedMessageIndices(chat.messages, selected).associateWith { chat.messages[it] }
+                                        val remaining = selectedMessageIndices(chat.messages, selected, streamingReply())
+                                            .associateWith { chat.messages[it] }
                                         selected.clear()
                                         selected.putAll(remaining)
                                         if (checked) selected[index] = message else selected.remove(index)
@@ -2657,7 +2661,7 @@ private fun MessageList(
                                     actions = false
                                 })
                                 DropdownMenuItem(text = { Text("导出此消息为 Markdown") },
-                                    enabled = !exporting && !message.incomplete && (message.content.isNotBlank() || message.images.isNotEmpty()),
+                                    enabled = !exporting && canExportMessage,
                                     onClick = {
                                         actions = false
                                         val name = "kherry-chat-${chat.id}-message-${index + 1}"
@@ -2667,7 +2671,7 @@ private fun MessageList(
                                     })
                                 DropdownMenuItem(
                                     text = { Text("选择消息导出") },
-                                    enabled = !exporting && message.canExportSelection,
+                                    enabled = !exporting && canExportMessage,
                                     onClick = {
                                         actions = false
                                         position.following = false
