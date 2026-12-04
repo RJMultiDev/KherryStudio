@@ -15,3 +15,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "KherryStudio"
 include(":composeApp", ":androidApp")
+
+include(":windowsComposeRuntime")
+project(":windowsComposeRuntime").projectDir = file("experiments/windows-compose-runtime")

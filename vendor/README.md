@@ -1,0 +1,30 @@
+# Compose Windows Native port
+
+The upstream snapshots below are normal tracked files. Keep upstream imports separate from port changes so subsequent updates can be reviewed against the pinned revisions.
+
+| Directory | Upstream revision | Imported scope |
+| --- | --- | --- |
+| [compose-multiplatform](compose-multiplatform/) | [v1.12.2](https://github.com/JetBrains/compose-multiplatform/tree/ab304f2538657d9f7077bdb40797f5db618b4c84) | Full source archive including plugin, resources, and examples |
+| [compose-multiplatform-core](compose-multiplatform-core/) | [v1.12.2](https://github.com/JetBrains/compose-multiplatform-core/tree/5f017375d926c73f1937408601b6cb28c12a8812) | `compose/`, upstream license, version catalogs and multiplatform notes |
+| [skiko](skiko/) | [v0.150.2](https://github.com/JetBrains/skiko/tree/caed3841b8725429bb9b9805ff162a40eb7bce47) | Full source archive, matching the Compose Core version catalog |
+
+Core is a partial source snapshot. Its AndroidX root build and related modules can be imported as needed for the port. The app currently resolves the upstream published libraries through Gradle.
+
+## Windows x64 Runtime check
+
+```pwsh
+.\gradlew.bat :windowsComposeRuntime:linkDebugExecutableMingwX64
+.\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --smoke
+```
+
+Omit `--smoke` to interact with the window. The experiment uses the published Compose Runtime 1.12.2 mingwX64 library, a Win32 message loop and a native button. The smoke check clicks the button, waits for recomposition and verifies the new button label through Win32.
+
+## Skia ABI check
+
+Skiko 0.150.2 pins Skia `m150-a3f509bf52`. The upstream Windows x64 Release archive exports `?Init@SkGraphics@@SAXXZ` from `skia.lib`. Compiling a call to `SkGraphics::Init()` with Clang targeting `x86_64-w64-windows-gnu` instead produces an undefined reference to `_ZN10SkGraphics4InitEv`. A direct static link against the published archive cannot resolve that call. The port needs either a MinGW-compatible Skia build or an MSVC-built bridge DLL with a C ABI at the Kotlin/Native boundary.
+
+## Port milestones
+
+1. Choose and implement the Skia bridge boundary. Validate it with an offscreen raster image rendered by a Kotlin/Native executable.
+2. Add mingwX64 support to the required Compose UI modules and their dependencies. Host the shared Skiko-backed scene in a Win32 window. Verify draw scheduling, resizing and DPI before routing mouse, wheel, pen and touchscreen messages to the scene.
+3. Validate a Foundation sample with text, clickable and scrollable composables. Extend the port to shared app dependencies before adding a Windows Native app build.

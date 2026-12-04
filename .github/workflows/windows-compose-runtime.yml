@@ -1,0 +1,38 @@
+name: Windows Native Compose Runtime
+on:
+  pull_request:
+    paths:
+      - 'experiments/windows-compose-runtime/**'
+      - 'vendor/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/windows-compose-runtime.yml'
+  push:
+    paths:
+      - 'experiments/windows-compose-runtime/**'
+      - 'vendor/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/windows-compose-runtime.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Link mingwX64 executable
+        run: .\gradlew.bat :windowsComposeRuntime:linkDebugExecutableMingwX64
+      - name: Verify Win32 window and Compose recomposition
+        run: .\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --smoke
