@@ -26,10 +26,10 @@ kotlin {
         commonMain {
             kotlin.srcDir(rootProject.file("composeApp/src/commonMain/kotlin"))
             dependencies {
-                implementation(project(":windowsComposeMaterial3"))
-                implementation(project(":windowsPersistence"))
-                implementation(project(":windowsFileKit"))
-                implementation(project(":windowsMarkdownRenderer"))
+                implementation("io.github.rjmultidev.windowscompose:windowsComposeMaterial3:0.1.5")
+                implementation("io.github.rjmultidev.windowscompose:windowsPersistence:0.1.5")
+                implementation("io.github.rjmultidev.windowscompose:windowsFileKit:0.1.5")
+                implementation("io.github.rjmultidev.windowscompose:windowsMarkdownRenderer:0.1.5")
                 implementation(libs.coroutines.core)
                 implementation("org.jetbrains.kotlinx:atomicfu:0.28.0")
                 implementation(libs.serialization.json)

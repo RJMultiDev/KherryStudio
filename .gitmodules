@@ -1,0 +1,3 @@
+[submodule "native-compose"]
+	path = native-compose
+	url = https://github.com/RJMultiDev/windows-native-compose.git
