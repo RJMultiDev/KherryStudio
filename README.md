@@ -49,8 +49,8 @@ Android 的目标 API 为 37（Android 17）。连接局域网模型时，Androi
 
 GitHub Actions 上传 Android Debug APK、Windows JVM MSI、Linux DEB、Windows x64 Native MSI 和便携包、iOS ARM64 真机 Release IPA 和 macOS Apple Silicon 原生应用 ZIP。CI 生成的 IPA 未签名，安装前需要为 `dev.rjmultidev.kherrystudio` 配置 Apple 签名和适用的描述文件。
 
-### Windows Native Compose submodule
+### Windows 原生 Compose
 
-Clone with `git clone --recurse-submodules https://github.com/RJMultiDev/KherryStudio.git`. For an existing checkout, run `git submodule update --init --recursive`.
+初次检出使用 `git clone --recurse-submodules https://github.com/RJMultiDev/KherryStudio.git`。已有检出先运行 `git submodule sync --recursive`，再运行 `git submodule update --init --recursive`。
 
-The [Windows Native Compose library](native-compose/README.md) is an independent Gradle composite build. The `windowsNativeApp` project contains KherryStudio's application and MSI packaging.
+[`cmp-win-native`](https://github.com/RJMultiDev/cmp-win-native) 提供共享的 Win32 Compose 实现。应用入口和 MSI 打包位于 `windowsNativeApp`。

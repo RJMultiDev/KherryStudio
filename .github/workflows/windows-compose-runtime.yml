@@ -46,40 +46,21 @@ jobs:
         with:
           node-version: "22"
       - name: Compile Foundation and animation for mingwX64
-        run: .\gradlew.bat :windows-native-compose:windowsComposeFoundation:compileKotlinMingwX64 :windows-native-compose:windowsFileKit:compileKotlinMingwX64 :windows-native-compose:windowsMarkdownRenderer:compileKotlinMingwX64
+        run: .\gradlew.bat :cmp-win-native:windowsComposeFoundation:compileKotlinMingwX64 :cmp-win-native:windowsFileKit:compileKotlinMingwX64 :cmp-win-native:windowsMarkdownRenderer:compileKotlinMingwX64
       - name: Compile Compose UI prerequisite libraries for mingwX64
-        run: .\gradlew.bat :windows-native-compose:windowsComposePrerequisites:compileKotlinMingwX64
+        run: .\gradlew.bat :cmp-win-native:windowsComposePrerequisites:compileKotlinMingwX64
       - name: Link mingwX64 executable
-        run: .\gradlew.bat :windows-native-compose:windowsComposeRuntime:linkDebugExecutableMingwX64
+        run: .\gradlew.bat :cmp-win-native:windowsComposeRuntime:linkDebugExecutableMingwX64
       - name: Verify Win32 window and Compose recomposition
         run: .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --smoke
-      - name: Fetch pinned JetBrains Skia
+      - name: Prepare the Windows x64 runtime
         shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP skia.zip
-          $url = 'https://github.com/JetBrains/skia/releases/download/m150-a3f509bf52/Skia-m150-a3f509bf52-windows-Release-x64.zip'
-          curl.exe --fail --location --retry 3 --output $archive $url
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'B7891ECC225D7D7E890E42E92B9C7F959529DB469F6A052FA95DEF5D92E2D5B6') {
-            throw 'Skia archive checksum mismatch'
-          }
-          Expand-Archive $archive (Join-Path $env:RUNNER_TEMP skia)
-      - name: Build Skia C ABI DLL
-        shell: pwsh
-        run: |
-          $bridge = Join-Path $env:RUNNER_TEMP skia-bridge
-          cmake -S native-compose/experiments/windows-compose-runtime/skia-bridge -B $bridge -A x64 -T ClangCL "-DSKIA_ROOT=$env:RUNNER_TEMP/skia"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build $bridge --config Release --parallel
+        run: ./native-compose/tools/prepare-runtime.ps1 -BuildDirectory "$env:RUNNER_TEMP/skia-bridge" -WithSqlite -WithRasterSmoke
       - name: Verify BGRA rendering from mingwX64
         shell: pwsh
         run: |
           $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/KherrySkiaBridge.dll
           .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skia-smoke $dll
-      - name: Build vendored Skiko Native bridge
-        shell: pwsh
-        run: |
-          cmake --build (Join-Path $env:RUNNER_TEMP skia-bridge) --config Release --target KherrySkikoNative --parallel 2
       - name: Verify vendored Skiko Native C exports
         shell: pwsh
         run: |
@@ -89,7 +70,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :windows-native-compose:windowsSkiko:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          .\gradlew.bat :cmp-win-native:windowsSkiko:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-skiko/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
@@ -98,7 +79,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :windows-native-compose:windowsComposeGraphics:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          .\gradlew.bat :cmp-win-native:windowsComposeGraphics:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-compose-graphics/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
@@ -107,19 +88,16 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :windows-native-compose:windowsComposeMaterial3:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          .\gradlew.bat :cmp-win-native:windowsComposeMaterial3:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-compose-material3/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
           & "$bin/KherryMaterial3Smoke.exe"
-      - name: Build Windows SQLite and verify Jetpack Room persistence
+      - name: Verify Jetpack Room persistence
         shell: pwsh
         run: |
-          $build = Join-Path $env:RUNNER_TEMP skia-bridge
-          cmake --build $build --config Release --target KherrySQLite --parallel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $bridge = Join-Path $build Release
-          .\gradlew.bat :windows-native-compose:windowsPersistence:linkDebugExecutableMingwX64 "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
+          $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
+          .\gradlew.bat :cmp-win-native:windowsPersistence:linkDebugExecutableMingwX64 "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-persistence/build/bin/mingwX64/debugExecutable'
           $database = Join-Path $env:RUNNER_TEMP "kherry-room-$([guid]::NewGuid()).db"
