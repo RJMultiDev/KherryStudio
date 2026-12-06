@@ -10,8 +10,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import io.github.vinceglb.filekit.PlatformFile
-import studio.kherry.windows.currentWin32Window
-import studio.kherry.windows.registerWin32FileDropTarget
+import rj.compose.windows.currentWin32Window
+import rj.compose.windows.registerWin32FileDropTarget
 
 @Composable
 internal actual fun Modifier.chatImageDropTarget(

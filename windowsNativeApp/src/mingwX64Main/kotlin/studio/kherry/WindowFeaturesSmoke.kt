@@ -24,9 +24,9 @@ import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import platform.windows.*
-import studio.kherry.windows.closeWin32ComposeApplication
-import studio.kherry.windows.currentWin32Window
-import studio.kherry.windows.win32ComposeApplication
+import rj.compose.windows.closeWin32ComposeApplication
+import rj.compose.windows.currentWin32Window
+import rj.compose.windows.win32ComposeApplication
 
 internal fun verifyWindowsDetachedWindow() {
     val visible = mutableStateOf(true)

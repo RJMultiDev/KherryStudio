@@ -6,9 +6,9 @@ import okio.Buffer
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
 import platform.windows.*
-import studio.kherry.windows.closeWin32ComposeApplication
-import studio.kherry.windows.currentWin32Window
-import studio.kherry.windows.win32ComposeApplication
+import rj.compose.windows.closeWin32ComposeApplication
+import rj.compose.windows.currentWin32Window
+import rj.compose.windows.win32ComposeApplication
 
 internal fun verifyWindowsImageClipboard() {
     win32ComposeApplication("Kherry bitmap clipboard test", width = 400, height = 240) {

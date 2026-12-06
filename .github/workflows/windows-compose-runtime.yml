@@ -52,57 +52,57 @@ jobs:
       - name: Link mingwX64 executable
         run: .\gradlew.bat :cmp-win-native:windowsComposeRuntime:linkDebugExecutableMingwX64
       - name: Verify Win32 window and Compose recomposition
-        run: .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --smoke
+        run: .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\CmpWinRuntimeSmoke.exe --smoke
       - name: Prepare the Windows x64 runtime
         shell: pwsh
         run: ./native-compose/tools/prepare-runtime.ps1 -BuildDirectory "$env:RUNNER_TEMP/skia-bridge" -WithSqlite -WithRasterSmoke
       - name: Verify BGRA rendering from mingwX64
         shell: pwsh
         run: |
-          $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/KherrySkiaBridge.dll
-          .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skia-smoke $dll
+          $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/CmpWinSkiaBridge.dll
+          .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\CmpWinRuntimeSmoke.exe --skia-smoke $dll
       - name: Verify vendored Skiko Native C exports
         shell: pwsh
         run: |
-          $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/KherrySkikoNative.dll
-          .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\KherryComposeRuntime.exe --skiko-smoke $dll
+          $dll = Join-Path $env:RUNNER_TEMP skia-bridge/Release/CmpWinSkiko.dll
+          .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\CmpWinRuntimeSmoke.exe --skiko-smoke $dll
       - name: Link and run vendored Skiko Kotlin API
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsSkiko:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          .\gradlew.bat :cmp-win-native:windowsSkiko:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-skiko/build/bin/mingwX64/debugExecutable'
-          Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
-          & "$bin/KherrySkikoApiSmoke.exe"
+          Copy-Item "$bridge/CmpWinSkiko.dll","$bridge/icudtl.dat" $bin
+          & "$bin/CmpWinSkikoSmoke.exe"
       - name: Run Compose graphics, text and Win32 scene smoke checks
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsComposeGraphics:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          .\gradlew.bat :cmp-win-native:windowsComposeGraphics:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-compose-graphics/build/bin/mingwX64/debugExecutable'
-          Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
-          & "$bin/KherryComposeGraphicsSmoke.exe"
+          Copy-Item "$bridge/CmpWinSkiko.dll","$bridge/icudtl.dat" $bin
+          & "$bin/CmpWinGraphicsSmoke.exe"
       - name: Link and run Material3 controls on Win32
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsComposeMaterial3:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib"
+          .\gradlew.bat :cmp-win-native:windowsComposeMaterial3:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-compose-material3/build/bin/mingwX64/debugExecutable'
-          Copy-Item "$bridge/KherrySkikoNative.dll","$bridge/icudtl.dat" $bin
-          & "$bin/KherryMaterial3Smoke.exe"
+          Copy-Item "$bridge/CmpWinSkiko.dll","$bridge/icudtl.dat" $bin
+          & "$bin/CmpWinMaterial3Smoke.exe"
       - name: Verify Jetpack Room persistence
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsPersistence:linkDebugExecutableMingwX64 "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
+          .\gradlew.bat :cmp-win-native:windowsPersistence:linkDebugExecutableMingwX64 "-PwindowsSqliteImportLibrary=$bridge/CmpWinSQLite.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-persistence/build/bin/mingwX64/debugExecutable'
           $database = Join-Path $env:RUNNER_TEMP "kherry-room-$([guid]::NewGuid()).db"
-          Copy-Item "$bridge/KherrySQLite.dll" $bin
-          & "$bin/KherryRoomSmoke.exe" $database
+          Copy-Item "$bridge/CmpWinSQLite.dll" $bin
+          & "$bin/CmpWinRoomSmoke.exe" $database
       - name: Build the WebView2 native preview bridge
         shell: pwsh
         run: |
@@ -123,7 +123,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :windowsNativeApp:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib" "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
+          .\gradlew.bat :windowsNativeApp:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib" "-PwindowsSqliteImportLibrary=$bridge/CmpWinSQLite.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $pdfArchive = Join-Path $env:RUNNER_TEMP pdfium-win-x64.tgz
           $pdfium = Join-Path $env:RUNNER_TEMP pdfium
@@ -152,7 +152,7 @@ jobs:
           $bin = 'windowsNativeApp/build/bin/mingwX64/debugExecutable'
           $package = Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native
           New-Item -ItemType Directory $package | Out-Null
-          Copy-Item "$bin/KherryStudio.exe","$bridge/KherrySkikoNative.dll","$bridge/KherrySQLite.dll","$bridge/icudtl.dat" $package
+          Copy-Item "$bin/KherryStudio.exe","$bridge/CmpWinSkiko.dll","$bridge/CmpWinSQLite.dll","$bridge/icudtl.dat" $package
           Copy-Item "composeApp/src/desktopMain/resources/studio/kherry/node-model-http.cjs","$pdfium/bin/pdfium.dll" $package
           Copy-Item "$pdfium/LICENSE" (Join-Path $package PDFium-LICENSE.txt)
           Copy-Item "$env:RUNNER_TEMP/kherry-webview/Release/KherryWebView.dll","$mermaid/package/dist/mermaid.min.js" $package
@@ -194,7 +194,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat --max-workers=2 :windowsNativeApp:linkReleaseExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/KherrySkikoNative.lib" "-PwindowsSqliteImportLibrary=$bridge/KherrySQLite.lib"
+          .\gradlew.bat --max-workers=2 :windowsNativeApp:linkReleaseExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib" "-PwindowsSqliteImportLibrary=$bridge/CmpWinSQLite.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item -Force 'windowsNativeApp/build/bin/mingwX64/releaseExecutable/KherryStudio.exe' (Join-Path $env:RUNNER_TEMP KherryStudio-Windows-Native)
       - name: Package the Windows x64 Native MSI

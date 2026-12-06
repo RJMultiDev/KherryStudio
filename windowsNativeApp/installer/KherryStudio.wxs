@@ -30,8 +30,8 @@
                     WorkingDirectory="INSTALLFOLDER" Advertise="yes" />
         </File>
       </Component>
-      <Component Id="Skiko" Guid="*" Win64="yes"><File Source="$(var.Payload)\KherrySkikoNative.dll" /></Component>
-      <Component Id="SQLite" Guid="*" Win64="yes"><File Source="$(var.Payload)\KherrySQLite.dll" /></Component>
+      <Component Id="Skiko" Guid="*" Win64="yes"><File Source="$(var.Payload)\CmpWinSkiko.dll" /></Component>
+      <Component Id="SQLite" Guid="*" Win64="yes"><File Source="$(var.Payload)\CmpWinSQLite.dll" /></Component>
       <Component Id="IcuData" Guid="*" Win64="yes"><File Source="$(var.Payload)\icudtl.dat" /></Component>
       <Component Id="WebView" Guid="*" Win64="yes"><File Source="$(var.Payload)\KherryWebView.dll" /></Component>
       <Component Id="Pdfium" Guid="*" Win64="yes"><File Source="$(var.Payload)\pdfium.dll" /></Component>

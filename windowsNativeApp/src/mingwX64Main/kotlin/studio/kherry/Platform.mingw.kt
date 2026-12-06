@@ -27,10 +27,10 @@ import kotlinx.coroutines.runBlocking
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import platform.windows.*
-import studio.kherry.windows.attachWin32Tray
-import studio.kherry.windows.closeWin32ComposeApplication
-import studio.kherry.windows.currentWin32Window
-import studio.kherry.windows.win32ComposeApplication
+import rj.compose.windows.attachWin32Tray
+import rj.compose.windows.closeWin32ComposeApplication
+import rj.compose.windows.currentWin32Window
+import rj.compose.windows.win32ComposeApplication
 
 fun main(args: Array<String>) {
     FileKit.init("KherryStudio")
