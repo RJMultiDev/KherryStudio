@@ -21,6 +21,9 @@ jobs:
             extension: msi
     runs-on: ${{ matrix.runner }}
     steps:
+      - name: Enable long Git paths on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
       - uses: actions/checkout@v4
         with:
           submodules: recursive
