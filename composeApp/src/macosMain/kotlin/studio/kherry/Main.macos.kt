@@ -2,14 +2,11 @@
 
 package studio.kherry
 
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
 import androidx.room.Room
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.ktor.client.HttpClient
@@ -19,31 +16,19 @@ import kotlinx.cinterop.usePinned
 import platform.AVFAudio.AVAudioPlayer
 import platform.AppKit.*
 import platform.Foundation.*
-import platform.darwin.NSObject
 
-fun main() {
-    val app = NSApplication.sharedApplication()
-    app.setActivationPolicy(NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular)
-    Window("Kherry Studio", DpSize(1160.dp, 780.dp)) {
-        var closeRequested by remember { mutableStateOf(false) }
-        val delegate = remember {
-            object : NSObject(), NSWindowDelegateProtocol {
-                override fun windowShouldClose(sender: NSWindow): Boolean {
-                    closeRequested = true
-                    return false
-                }
-            }
-        }
-        DisposableEffect(window) {
-            window.delegate = delegate
-            onDispose { window.delegate = null }
-        }
+fun main() = application {
+    var closeRequested by mutableStateOf(false)
+    Window(
+        title = "Kherry Studio",
+        width = 1160,
+        height = 780,
+        onCloseRequest = { closeRequested = true },
+    ) {
         Studio(closeRequested = closeRequested) { saved ->
-            if (saved) app.terminate(null) else closeRequested = false
+            if (saved) exitApplication() else closeRequested = false
         }
     }
-    app.activateIgnoringOtherApps(true)
-    app.run()
 }
 
 internal actual fun createHttpClient() = HttpClient(Darwin) { configureChatHttp() }

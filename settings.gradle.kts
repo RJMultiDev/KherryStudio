@@ -18,7 +18,7 @@ include(":composeApp", ":androidApp")
 
 val nativeCompose = file("native-compose")
 check(nativeCompose.resolve("settings.gradle.kts").isFile) {
-    "Windows Native Compose is missing. Run git submodule update --init --recursive."
+    "Native desktop Compose is missing. Run git submodule update --init --recursive."
 }
 includeBuild(nativeCompose) { name = "cmp-win-native" }
 include(":windowsNativeApp")

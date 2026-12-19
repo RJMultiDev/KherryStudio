@@ -13,6 +13,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.Win32Clipboard
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
 import androidx.room.Room
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
@@ -28,9 +30,7 @@ import okio.FileSystem
 import okio.Path.Companion.toPath
 import platform.windows.*
 import rj.compose.windows.attachWin32Tray
-import rj.compose.windows.closeWin32ComposeApplication
 import rj.compose.windows.currentWin32Window
-import rj.compose.windows.win32ComposeApplication
 
 fun main(args: Array<String>) {
     FileKit.init("KherryStudio")
@@ -49,31 +49,30 @@ fun main(args: Array<String>) {
     val quickRequests = mutableIntStateOf(0)
     val apartment = CoInitializeEx(null, COINIT_APARTMENTTHREADED.toUInt())
     try {
-        win32ComposeApplication(
-            title = "Kherry Studio",
-            width = 1160,
-            height = 780,
-            onCloseRequest = {
-                closeRequested.value = true
-                false
-            },
-        ) {
-            val window = currentWin32Window()
-            DisposableEffect(window) {
-                val tray = attachWin32Tray(
-                    window, "Kherry Studio",
-                    onQuickAsk = { quickRequests.intValue++ },
-                    onExit = { closeRequested.value = true },
-                )
-                onDispose { tray.close() }
-            }
-            Studio(
-                closeRequested = closeRequested.value,
-                quickRequests = quickRequests.intValue,
-                numberedTabShortcut = ::handleNumberedTab,
-                browserKeysSwitchTabs = true,
-            ) { saved ->
-                if (saved) closeWin32ComposeApplication() else closeRequested.value = false
+        application {
+            Window(
+                title = "Kherry Studio",
+                width = 1160,
+                height = 780,
+                onCloseRequest = { closeRequested.value = true },
+            ) {
+                val window = currentWin32Window()
+                DisposableEffect(window) {
+                    val tray = attachWin32Tray(
+                        window, "Kherry Studio",
+                        onQuickAsk = { quickRequests.intValue++ },
+                        onExit = { closeRequested.value = true },
+                    )
+                    onDispose { tray.close() }
+                }
+                Studio(
+                    closeRequested = closeRequested.value,
+                    quickRequests = quickRequests.intValue,
+                    numberedTabShortcut = ::handleNumberedTab,
+                    browserKeysSwitchTabs = true,
+                ) { saved ->
+                    if (saved) exitApplication() else closeRequested.value = false
+                }
             }
         }
     } finally {
