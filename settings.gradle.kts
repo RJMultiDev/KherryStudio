@@ -22,3 +22,4 @@ check(nativeCompose.resolve("settings.gradle.kts").isFile) {
 }
 includeBuild(nativeCompose) { name = "cmp-pc-native" }
 include(":windowsNativeApp")
+include(":linuxNativeApp")

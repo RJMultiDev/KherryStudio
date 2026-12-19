@@ -203,3 +203,36 @@ jobs:
             sleep 1
           done
           exit 1
+
+  linux-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare SDL and Skia
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libfontconfig1-dev libgl-dev libcurl4-openssl-dev libdbus-1-dev fonts-dejavu-core xvfb sqlite3
+          ./native-compose/tools/prepare-linux.sh
+      - name: Link native application
+        run: ./gradlew --max-workers=2 :linuxNativeApp:linkDebugExecutableLinuxX64
+      - name: Verify native startup and Room
+        run: |
+          mkdir -p dist
+          cp linuxNativeApp/build/bin/linuxX64/debugExecutable/KherryStudio.kexe dist/KherryStudio
+          cp native-compose/build/linux/libCmpLinux.so dist/
+          cp linuxNativeApp/launch.sh dist/
+          export XDG_DATA_HOME="$RUNNER_TEMP/data"
+          xvfb-run -a bash linuxNativeApp/smoke.sh "$PWD/dist/launch.sh"
+          tar -czf KherryStudio-linux-x64-native.tar.gz -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KherryStudio-linux-x64-native
+          path: KherryStudio-linux-x64-native.tar.gz
