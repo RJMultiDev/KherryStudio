@@ -26,7 +26,7 @@ kotlin {
         commonMain {
             kotlin.srcDir(rootProject.file("composeApp/src/commonMain/kotlin"))
             dependencies {
-                implementation("rj.compose:cmp-win-native:0.1.5")
+                implementation("rj.compose:cmp-pc-native:0.1.5")
                 implementation("rj.compose:windowsPersistence:0.1.5")
                 implementation("rj.compose:windowsFileKit:0.1.5")
                 implementation("rj.compose:windowsMarkdownRenderer:0.1.5")

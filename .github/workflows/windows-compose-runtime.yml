@@ -46,11 +46,11 @@ jobs:
         with:
           node-version: "22"
       - name: Compile Foundation and animation for mingwX64
-        run: .\gradlew.bat :cmp-win-native:windowsComposeFoundation:compileKotlinMingwX64 :cmp-win-native:windowsFileKit:compileKotlinMingwX64 :cmp-win-native:windowsMarkdownRenderer:compileKotlinMingwX64
+        run: .\gradlew.bat :cmp-pc-native:windowsComposeFoundation:compileKotlinMingwX64 :cmp-pc-native:windowsFileKit:compileKotlinMingwX64 :cmp-pc-native:windowsMarkdownRenderer:compileKotlinMingwX64
       - name: Compile Compose UI prerequisite libraries for mingwX64
-        run: .\gradlew.bat :cmp-win-native:windowsComposePrerequisites:compileKotlinMingwX64
+        run: .\gradlew.bat :cmp-pc-native:windowsComposePrerequisites:compileKotlinMingwX64
       - name: Link mingwX64 executable
-        run: .\gradlew.bat :cmp-win-native:windowsComposeRuntime:linkDebugExecutableMingwX64
+        run: .\gradlew.bat :cmp-pc-native:windowsComposeRuntime:linkDebugExecutableMingwX64
       - name: Verify Win32 window and Compose recomposition
         run: .\native-compose\experiments\windows-compose-runtime\build\bin\mingwX64\debugExecutable\CmpWinRuntimeSmoke.exe --smoke
       - name: Prepare the Windows x64 runtime
@@ -70,7 +70,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsSkiko:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
+          .\gradlew.bat :cmp-pc-native:windowsSkiko:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-skiko/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/CmpWinSkiko.dll","$bridge/icudtl.dat" $bin
@@ -79,7 +79,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsComposeGraphics:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
+          .\gradlew.bat :cmp-pc-native:windowsComposeGraphics:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-compose-graphics/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/CmpWinSkiko.dll","$bridge/icudtl.dat" $bin
@@ -88,7 +88,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsComposeMaterial3:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
+          .\gradlew.bat :cmp-pc-native:windowsComposeMaterial3:linkDebugExecutableMingwX64 "-PwindowsSkikoImportLibrary=$bridge/CmpWinSkiko.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-compose-material3/build/bin/mingwX64/debugExecutable'
           Copy-Item "$bridge/CmpWinSkiko.dll","$bridge/icudtl.dat" $bin
@@ -97,7 +97,7 @@ jobs:
         shell: pwsh
         run: |
           $bridge = Join-Path $env:RUNNER_TEMP skia-bridge/Release
-          .\gradlew.bat :cmp-win-native:windowsPersistence:linkDebugExecutableMingwX64 "-PwindowsSqliteImportLibrary=$bridge/CmpWinSQLite.lib"
+          .\gradlew.bat :cmp-pc-native:windowsPersistence:linkDebugExecutableMingwX64 "-PwindowsSqliteImportLibrary=$bridge/CmpWinSQLite.lib"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $bin = 'native-compose/experiments/windows-persistence/build/bin/mingwX64/debugExecutable'
           $database = Join-Path $env:RUNNER_TEMP "kherry-room-$([guid]::NewGuid()).db"

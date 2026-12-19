@@ -53,4 +53,4 @@ GitHub Actions 上传 Android Debug APK、Windows JVM MSI、Linux DEB、Windows 
 
 初次检出使用 `git clone --recurse-submodules https://github.com/RJMultiDev/KherryStudio.git`。已有检出先运行 `git submodule sync --recursive`，再运行 `git submodule update --init --recursive`。
 
-[`cmp-win-native`](https://github.com/RJMultiDev/cmp-win-native) 提供共享的 Win32 Compose 实现。应用入口和 MSI 打包位于 `windowsNativeApp`。
+[`cmp-pc-native`](https://github.com/RJMultiDev/cmp-pc-native) 提供 Windows、Linux 和 macOS 三端原生 Compose 入口。当前应用已接入 Windows 与 macOS，Linux 应用仍使用 JVM。应用入口和 MSI 打包位于 `windowsNativeApp`。

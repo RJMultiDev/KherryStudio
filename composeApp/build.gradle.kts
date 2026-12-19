@@ -82,7 +82,7 @@ kotlin {
             implementation(libs.ktor.client.darwin)
         }
         macosMain.dependencies {
-            implementation("rj.compose:cmp-win-native:0.1.5")
+            implementation("rj.compose:cmp-pc-native:0.1.5")
         }
         iosMain.dependencies {
             implementation(libs.mermaid.renderer)
