@@ -49,8 +49,26 @@ Android 的目标 API 为 37（Android 17）。连接局域网模型时，Androi
 
 GitHub Actions 上传 Android Debug APK、Windows JVM MSI、Linux DEB、Windows x64 Native MSI 和便携包、iOS ARM64 真机 Release IPA 和 macOS Apple Silicon 原生应用 ZIP。CI 生成的 IPA 未签名，安装前需要为 `dev.rjmultidev.kherrystudio` 配置 Apple 签名和适用的描述文件。
 
-### Windows 原生 Compose
+### 原生桌面 Compose
 
 初次检出使用 `git clone --recurse-submodules https://github.com/RJMultiDev/KherryStudio.git`。已有检出先运行 `git submodule sync --recursive`，再运行 `git submodule update --init --recursive`。
 
-[`cmp-pc-native`](https://github.com/RJMultiDev/cmp-pc-native) 提供 Windows、Linux 和 macOS 三端原生 Compose 入口。当前应用已接入 Windows 与 macOS，Linux 应用仍使用 JVM。应用入口和 MSI 打包位于 `windowsNativeApp`。
+[`cmp-pc-native`](https://github.com/RJMultiDev/cmp-pc-native) 提供 Windows、Linux 和 macOS 三端原生 Compose 入口。三端使用 `application { Window(...) { Studio(...) } }`。Windows 原生入口和 MSI 打包位于 `windowsNativeApp`，macOS 使用 JetBrains AppKit 窗口。Linux 同时提供 JVM DEB 和实验性的 x64 原生压缩包。
+
+#### Linux x64 原生版
+
+下载 Actions 中的 `KherryStudio-linux-x64-native`，解开压缩包和其中的 tar.gz，运行 `./launch.sh`。启动脚本会从自身目录加载 `libCmpLinux.so`。Ubuntu 24.04 需要 SDL2、Fontconfig、GL、D-Bus、libcurl 和系统字体。
+
+本地构建需要 JDK 21。先按 [Linux 准备指南](native-compose/docs/native-desktop.md) 安装构建工具，另装 `libcurl4-openssl-dev libdbus-1-dev`，然后在仓库根目录执行：
+
+```bash
+./native-compose/tools/prepare-linux.sh
+./gradlew :linuxNativeApp:linkDebugExecutableLinuxX64
+LD_LIBRARY_PATH="$PWD/native-compose/build/linux" linuxNativeApp/build/bin/linuxX64/debugExecutable/KherryStudio.kexe
+```
+
+原生版与 JVM 版共用 XDG 数据目录下的 `KherryStudio/studio.db`。试用时可以设置独立的 `XDG_DATA_HOME`。原生版暂缺 Node.js、Codex OAuth、PDF 提取、录音、语音播放、图片拖放和独立窗口等功能。Mermaid 显示源码。
+
+#### Android Native 实验
+
+[NDK 28.2 原生画布示例](https://github.com/RJMultiDev/cmp-pc-native#android-native-实验) 位于独立库中。KherryStudio 的 Android APK 仍使用官方 Android Compose。
